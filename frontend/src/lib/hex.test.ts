@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { axialToOffset, floodFill, key, line, neighbours, offsetToAxial, pixelToAxial, toPixel, visibleRange } from "./hex";
+import { axialToOffset, floodFill, key, line, neighbours, offsetToAxial, parseHexLabel, pixelToAxial, toPixel, visibleRange } from "./hex";
 
 describe("hex maths", () => {
   it("round-trips offset and axial coordinates", () => {
@@ -47,5 +47,21 @@ describe("hex maths", () => {
     const r = visibleRange({ x: 0, y: 0, w: 400, h: 300 }, 40, "pointy", 200, 200);
     expect(r.c1 - r.c0).toBeLessThan(12);
     expect(r.r1 - r.r0).toBeLessThan(12);
+  });
+});
+
+describe("parseHexLabel", () => {
+  it("reads the printed four-digit label as column then row", () => {
+    expect(parseHexLabel("0712")).toEqual([7, 12]);
+    expect(parseHexLabel(" 0003 ")).toEqual([0, 3]);
+    expect(parseHexLabel("101112")).toEqual([101, 112]);
+  });
+  it("accepts separators", () => {
+    expect(parseHexLabel("7,12")).toEqual([7, 12]);
+    expect(parseHexLabel("7 12")).toEqual([7, 12]);
+    expect(parseHexLabel("07.12")).toEqual([7, 12]);
+  });
+  it("rejects anything else", () => {
+    for (const t of ["", "712", "abcd", "1,2,3", "-1,2"]) expect(parseHexLabel(t)).toBeNull();
   });
 });

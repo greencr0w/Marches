@@ -141,3 +141,16 @@ export function visibleRange(
     r1: clamp(Math.ceil((view.y + view.h) / rowH) + 2, rows),
   };
 }
+
+/** "0712", "07 12", "7,12" or "7.12" -> [7, 12]; four or more bare digits split in half. */
+export function parseHexLabel(text: string): [number, number] | null {
+  const t = text.trim();
+  let m = t.match(/^(\d{1,3})\s*[\s,.:/-]\s*(\d{1,3})$/);
+  if (m) return [+m[1], +m[2]];
+  m = t.match(/^\d{4}$|^\d{6}$/);
+  if (m) {
+    const half = t.length / 2;
+    return [+t.slice(0, half), +t.slice(half)];
+  }
+  return null;
+}

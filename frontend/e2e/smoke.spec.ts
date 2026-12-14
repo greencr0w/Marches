@@ -86,6 +86,13 @@ test("DM and player main flows", async ({ browser }) => {
   await player.goto(`/c/${camp.id}/map`);
   await expect(player.locator("svg[role=application]")).toBeVisible();
   await expect(player).toHaveTitle(/World map/);
+  // Saving a picture gives a real PNG of what the player can see.
+  await player.getByText("Save picture", { exact: true }).click();
+  const download = player.waitForEvent("download");
+  await player.getByRole("button", { name: "PNG image" }).click();
+  const png = await (await download).createReadStream();
+  const head: Buffer = await new Promise((resolve) => png.once("data", (b) => resolve(b as Buffer)));
+  expect(head.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
 
   // ---- Phone: the campaign menu folds away -------------------------------------------------
   const phone = await browser.newContext({ ...devices["iPhone 13"], storageState: await pCtx.storageState() });

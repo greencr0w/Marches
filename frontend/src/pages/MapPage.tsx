@@ -3,10 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import { GameIconSvg, MapPatternDefs, terrainFill } from "../art/MapArt";
 import { terrainArt } from "../art/terrain";
-import HexMap from "../components/HexMap";
+import HexMap, { type HexMapControls } from "../components/HexMap";
 import { ErrorText } from "../components/ui";
 import { api } from "../lib/api";
-import { type Axial, axialToOffset, floodFill, key } from "../lib/hex";
+import { type Axial, axialToOffset, floodFill, key, offsetToAxial, parseHexLabel } from "../lib/hex";
 import { useAction, useJournal, useMapView, useMaps, useTiles } from "../lib/queries";
 import type { Campaign, Cell, MapSummary, MapView, Marker, Tile, Visibility } from "../lib/types";
 
@@ -36,6 +36,7 @@ export default function MapPage() {
   const [paintVis, setPaintVis] = useState<Visibility>("unknown");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showCoords, setShowCoords] = useState(false);
+  const mapControls = useRef<HexMapControls>(null);
 
   // Edits show at once (optimistic) and are saved in one request per stroke or fill.
   const [pending, setPending] = useState<Map<string, Cell | null>>(new Map());
@@ -234,6 +235,7 @@ export default function MapPage() {
           onHexClick={onHexClick}
           painting={painting}
           describe={describe}
+          controls={mapControls}
         />
         <div className="absolute top-2 left-2 flex flex-wrap gap-2 text-xs">
           <label className="flex items-center gap-1 rounded bg-parchment-50/90 px-2 py-1 shadow">
@@ -244,6 +246,14 @@ export default function MapPage() {
               <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> See what players see
             </label>
           )}
+          <GoToHex
+            orientation={v.map.orientation}
+            onGo={(a) => {
+              setSelected(new Set([key(a.q, a.r)]));
+              mapControls.current?.goTo(a);
+            }}
+          />
+          <SavePicture controls={mapControls} dmView={dmView} />
           {dmView && (
             <button className="rounded bg-parchment-50/90 px-2 py-1 shadow disabled:opacity-50" disabled={!undo.length} onClick={undoLast} title="Undo (Ctrl+Z)">
               ↶ Undo
@@ -346,6 +356,68 @@ export default function MapPage() {
         <KnownPlaces view={v} cells={cells} onPick={(a) => setSelected(new Set([key(a.q, a.r)]))} />
       </aside>
     </div>
+  );
+}
+
+/** Jump to a hex by its four-digit label, as printed on the map (column then row). */
+function GoToHex({ orientation, onGo }: { orientation: MapSummary["orientation"]; onGo: (a: Axial) => void }) {
+  const [text, setText] = useState("");
+  const parsed = parseHexLabel(text);
+  return (
+    <form
+      className="flex items-center gap-1 rounded bg-parchment-50/90 px-2 py-0.5 shadow"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (parsed) onGo(offsetToAxial(parsed[0], parsed[1], orientation));
+      }}
+    >
+      <input
+        className="w-14 bg-transparent px-1 tabular-nums outline-none placeholder:text-ink-500"
+        aria-label="Go to hex (column and row, e.g. 0712)"
+        placeholder="0712"
+        inputMode="numeric"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button className="disabled:opacity-50" disabled={!parsed} title="Go to hex">
+        Go
+      </button>
+    </form>
+  );
+}
+
+function SavePicture({ controls, dmView }: { controls: React.RefObject<HexMapControls | null>; dmView: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const menu = useRef<HTMLDetailsElement>(null);
+  const run = async (format: "png" | "svg") => {
+    setBusy(true);
+    setError(null);
+    try {
+      await controls.current?.exportImage(format);
+      if (menu.current) menu.current.open = false;
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details ref={menu} className="relative rounded bg-parchment-50/90 shadow">
+      <summary className="cursor-pointer list-none px-2 py-1" title={dmView ? "Saves the DM view, secrets included. Tick See what players see for a copy to share." : "Saves the map as you see it"}>
+        {busy ? "Saving…" : dmView ? "Save picture (DM view)" : "Save picture"}
+      </summary>
+      <div className="absolute z-10 mt-1 w-52 space-y-1 rounded border border-ink-700/20 bg-parchment-50 p-2 shadow">
+        <button className="btn w-full justify-center" disabled={busy} onClick={() => run("png")}>
+          PNG image
+        </button>
+        <button className="btn w-full justify-center" disabled={busy} onClick={() => run("svg")}>
+          SVG (scales for print)
+        </button>
+        {dmView && <p className="text-ink-500">Includes DM-only hexes and markers.</p>}
+        <ErrorText error={error} />
+      </div>
+    </details>
   );
 }
 

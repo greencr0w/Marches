@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { MapArtDefs, terrainFill } from "../art/MapArt";
 import { MARKER_ART, terrainArt } from "../art/terrain";
 import { mediaUrl } from "../lib/api";
+import { download, fileStem, fitSize, standaloneSvg, svgToPng } from "../lib/exportSvg";
 import {
   type Axial,
   axialToOffset,
@@ -53,6 +54,15 @@ interface Props {
   };
   /** Spoken to screen readers when the keyboard cursor moves. */
   describe?: (a: Axial) => string;
+  /** Actions the page can trigger: saving a picture, jumping to a hex. */
+  controls?: Ref<HexMapControls>;
+}
+
+export interface HexMapControls {
+  /** Download the whole map as the viewer sees it (never more than the API sent). */
+  exportImage: (format: "png" | "svg") => Promise<void>;
+  /** Move the keyboard cursor to a hex and scroll it into view. */
+  goTo: (a: Axial) => void;
 }
 
 interface View {
@@ -63,7 +73,7 @@ interface View {
 }
 
 export default function HexMap(props: Props) {
-  const { map, cells, markers, tiles, dmView, selected, showCoords, onHexClick, painting, describe } = props;
+  const { map, cells, markers, tiles, dmView, selected, showCoords, onHexClick, painting, describe, controls } = props;
   const o = map.orientation;
   const hexPoints = useMemo(() => corners(SIZE, o).map((p) => p.join(",")).join(" "), [o]);
   // Inset outline whose outer edge meets the hex edge: a cheap bevel with no clip-path.
@@ -87,6 +97,9 @@ export default function HexMap(props: Props) {
 
   const [view, setView] = useState<View>(bounds);
   useEffect(() => setView(bounds), [bounds]);
+  // While saving a picture the whole map is drawn at full detail, then the view goes back.
+  const [exportBox, setExportBox] = useState<View | null>(null);
+  const shown = exportBox ?? view;
 
   const svgRef = useRef<SVGSVGElement>(null);
   const [pxPerUnit, setPxPerUnit] = useState(1);
@@ -100,9 +113,9 @@ export default function HexMap(props: Props) {
   const range = useMemo(() => {
     const step = SIZE * 4;
     const snap = (n: number) => Math.floor(n / step) * step;
-    const v = { x: snap(view.x) - step, y: snap(view.y) - step, w: view.w + step * 3, h: view.h + step * 3 };
+    const v = { x: snap(shown.x) - step, y: snap(shown.y) - step, w: shown.w + step * 3, h: shown.h + step * 3 };
     return { ...visibleRange(v, SIZE, o, map.cols, map.rows), box: v };
-  }, [view.x, view.y, view.w, view.h, o, map.cols, map.rows]);
+  }, [shown.x, shown.y, shown.w, shown.h, o, map.cols, map.rows]);
 
   // ---- pointer input: pan, pinch-zoom, click, paint strokes --------------------------------
 
@@ -281,7 +294,9 @@ export default function HexMap(props: Props) {
     return [...fog.values()];
   }, [dmView, cells, cellByKey]);
 
-  const detail = { labels: hexPx >= MIN_PX_LABELS, glyphs: hexPx >= MIN_PX_GLYPHS, grid: hexPx >= MIN_PX_EMPTY_GRID };
+  const detail = exportBox
+    ? { labels: true, glyphs: true, grid: true }
+    : { labels: hexPx >= MIN_PX_LABELS, glyphs: hexPx >= MIN_PX_GLYPHS, grid: hexPx >= MIN_PX_EMPTY_GRID };
   const inBox = (a: Axial) => {
     const [x, y] = toPixel(a, SIZE, o);
     const b = range.box;
@@ -317,12 +332,61 @@ export default function HexMap(props: Props) {
   );
   const visibleFog = useMemo(() => fogRing.filter(inBox), [fogRing, range.box]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ---- picture export ----------------------------------------------------------------------
+
+  const exportDrawn = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (exportBox && exportDrawn.current) {
+      const done = exportDrawn.current;
+      exportDrawn.current = null;
+      done();
+    }
+  }, [exportBox]);
+
+  useImperativeHandle(controls, () => ({
+    async exportImage(format) {
+      // Everything placed (DM) or everything known plus its fog edge (players); a blank
+      // DM map exports its editable area.
+      const hexes = dmView ? (cells.length ? cells : corners4(map.cols, map.rows, o)) : [...cells, ...fogRing];
+      if (!hexes.length) throw new Error("Nothing on this map to save yet");
+      const pts = hexes.map((a) => toPixel(a, SIZE, o));
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      const pad = SIZE * 1.5;
+      const box = {
+        x: Math.min(...xs) - pad,
+        y: Math.min(...ys) - pad,
+        w: Math.max(...xs) - Math.min(...xs) + pad * 2,
+        h: Math.max(...ys) - Math.min(...ys) + pad * 2,
+      };
+      await new Promise<void>((resolve) => {
+        exportDrawn.current = resolve;
+        setExportBox(box);
+      });
+      try {
+        const size = fitSize(box.w, box.h, 2);
+        const markup = await standaloneSvg(svgRef.current!, box, size, map.name);
+        const stem = `${fileStem(map.name)}${dmView ? "-dm" : ""}`;
+        if (format === "svg") download(new Blob([markup], { type: "image/svg+xml" }), `${stem}.svg`);
+        else download(await svgToPng(markup, size), `${stem}.png`);
+      } finally {
+        setExportBox(null);
+      }
+    },
+    goTo(a) {
+      setCursor(a);
+      centreOn(a);
+      setAnnounce(describe?.(a) ?? "");
+      svgRef.current?.focus();
+    },
+  }));
+
   return (
     <>
       <svg
         ref={svgRef}
         className={`h-full w-full touch-none bg-map-bg select-none ${painting ? "cursor-crosshair" : "cursor-grab"}`}
-        viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
+        viewBox={`${shown.x} ${shown.y} ${shown.w} ${shown.h}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -350,7 +414,7 @@ export default function HexMap(props: Props) {
         {dmView && !detail.grid && gridArea && (
           <rect {...{ x: gridArea.x, y: gridArea.y, width: gridArea.w, height: gridArea.h }} fill="none" style={{ stroke: GRID }} strokeWidth={4} />
         )}
-        <EmptyHexes hexes={dmView ? emptyGrid : visibleFog} points={hexPoints} fog={!dmView} o={o} coords={showCoords && dmView && detail.labels} label={coordLabel} />
+        <EmptyHexes hexes={dmView ? (exportBox ? [] : emptyGrid) : visibleFog} points={hexPoints} fog={!dmView} o={o} coords={showCoords && dmView && detail.labels} label={coordLabel} />
         <CellLayer
           cells={visibleCells}
           tiles={tiles}
@@ -363,7 +427,7 @@ export default function HexMap(props: Props) {
           coords={showCoords && detail.labels}
           label={coordLabel}
         />
-        {[...selected].map((k) => {
+        {!exportBox && [...selected].map((k) => {
           const [q, r] = k.split(",").map(Number);
           const [x, y] = toPixel({ q, r }, SIZE, o);
           return <polygon key={k} transform={`translate(${x},${y})`} points={hexPoints} fill="none" style={{ stroke: SELECT }} strokeWidth={4} pointerEvents="none" />;
@@ -384,7 +448,7 @@ export default function HexMap(props: Props) {
             </g>
           );
         })}
-        {focused && cursor && (
+        {focused && cursor && !exportBox && (
           <polygon
             transform={`translate(${toPixel(cursor, SIZE, o).join(",")})`}
             points={hexPoints}
@@ -396,7 +460,7 @@ export default function HexMap(props: Props) {
           />
         )}
         {/* Paper grain over everything; oversized so letterboxing never shows an edge. */}
-        <rect x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="url(#grain)" pointerEvents="none" />
+        <rect x={shown.x - shown.w} y={shown.y - shown.h} width={shown.w * 3} height={shown.h * 3} fill="url(#grain)" pointerEvents="none" />
       </svg>
       <div id="hexmap-live" aria-live="polite" className="sr-only">
         {announce}
