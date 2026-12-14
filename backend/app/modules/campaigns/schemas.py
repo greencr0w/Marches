@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -23,6 +23,8 @@ class CampaignPatch(BaseModel):
     char_limit_per_player: int | None = Field(default=None, ge=0, le=50)
     default_starting_xp: int | None = Field(default=None, ge=0, le=10_000_000)
     default_starting_gold: int | None = Field(default=None, ge=0, le=10_000_000)
+    signup_requires_approval: bool | None = None
+    waitlist_policy: Literal["fifo", "fewest_recent"] | None = None
 
     @field_validator("timezone")
     @classmethod
@@ -48,6 +50,8 @@ class CampaignOut(BaseModel):
     char_limit_per_player: int
     default_starting_xp: int
     default_starting_gold: int
+    signup_requires_approval: bool
+    waitlist_policy: str
 
 
 class JoinIn(BaseModel):

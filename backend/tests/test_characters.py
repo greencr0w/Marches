@@ -127,3 +127,8 @@ def test_bad_timezone(world):
     r = world["admin"].patch(f"/api/campaigns/{world['cid']}", json={"timezone": "Mars/Olympus"})
     assert r.status_code == 422
     settings(world, timezone="Europe/London")
+
+
+def test_dm_created_characters_are_approved(world):
+    r = world["dm"].post(C(world), json={"name": "Made by DM", "owner_id": world["p1"].user["id"]})
+    assert r.json()["status"] == "active" and r.json()["owner_id"] == world["p1"].user["id"]

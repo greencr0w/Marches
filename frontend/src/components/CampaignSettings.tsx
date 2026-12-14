@@ -15,6 +15,8 @@ export function CampaignSettings({ c }: { c: Campaign }) {
     char_limit_per_player: c.char_limit_per_player,
     default_starting_xp: c.default_starting_xp,
     default_starting_gold: c.default_starting_gold,
+    signup_requires_approval: c.signup_requires_approval,
+    waitlist_policy: c.waitlist_policy,
   });
   const save = useAction(() => api.patch(`/campaigns/${c.id}`, s), [["campaign", c.id], ["campaigns"]]);
   const num = (k: keyof typeof s) => (e: React.ChangeEvent<HTMLInputElement>) => setS({ ...s, [k]: +e.target.value });
@@ -59,6 +61,22 @@ export function CampaignSettings({ c }: { c: Campaign }) {
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={s.char_auto_approve} onChange={(e) => setS({ ...s, char_auto_approve: e.target.checked })} />
         Approve new characters automatically
+      </label>
+      <h3 className="pt-2 font-semibold">Adventures</h3>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={s.signup_requires_approval}
+          onChange={(e) => setS({ ...s, signup_requires_approval: e.target.checked })}
+        />
+        New adventures need the DM to approve each signup (DMs can change this per adventure)
+      </label>
+      <label className="block space-y-1 text-sm">
+        <span className="text-xs font-semibold text-ink-500 uppercase">When a seat opens, promote from the waitlist</span>
+        <select className="input sm:w-96" value={s.waitlist_policy} onChange={(e) => setS({ ...s, waitlist_policy: e.target.value as Campaign["waitlist_policy"] })}>
+          <option value="fifo">First come, first served</option>
+          <option value="fewest_recent">Whoever has played least in the last 30 days</option>
+        </select>
       </label>
       <button className="btn btn-primary" onClick={() => save.mutate(undefined)} disabled={save.isPending}>
         Save settings

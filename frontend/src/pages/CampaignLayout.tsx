@@ -1,4 +1,5 @@
 import { NavLink, Outlet, useParams } from "react-router-dom";
+import NotificationBell from "../components/NotificationBell";
 import { RoleBadge } from "../components/ui";
 import { useCampaignLive } from "../lib/live";
 import { useCampaign, useMe } from "../lib/queries";
@@ -29,6 +30,9 @@ export default function CampaignLayout() {
           <NavLink end to={`/c/${cid}`} className={link}>
             Dashboard
           </NavLink>
+          <NavLink to={`/c/${cid}/adventures`} className={link}>
+            Adventures
+          </NavLink>
           <NavLink to={`/c/${cid}/characters`} className={link}>
             Characters
           </NavLink>
@@ -42,7 +46,10 @@ export default function CampaignLayout() {
             {c.my_role === "admin" ? "Administration" : "Members"}
           </NavLink>
         </nav>
-        <span className="ml-auto text-sm text-ink-500">{me.display_name}</span>
+        <span className="ml-auto flex items-center gap-2 text-sm text-ink-500">
+          <NotificationBell />
+          {me.display_name}
+        </span>
       </header>
       <main className="min-h-0 flex-1 overflow-auto">
         <Outlet context={c} />

@@ -38,6 +38,7 @@ def clean(engine):
     with engine.begin() as conn:
         # DELETE, not TRUNCATE ... CASCADE, which would also wipe the built-in tiles.
         for table in ("journal_links", "journal_entries", "map_markers", "hex_cells", "maps",
+                      "signups", "adventures", "availability", "notifications",
                       "characters", "character_attribute_defs", "audit_logs", "campaign_members"):
             conn.execute(text(f"DELETE FROM {table}"))
         conn.execute(text("DELETE FROM tile_definitions WHERE campaign_id IS NOT NULL"))

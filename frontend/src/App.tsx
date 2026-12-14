@@ -1,5 +1,8 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useMe } from "./lib/queries";
+import AdventurePage from "./pages/AdventurePage";
+import AdventuresPage from "./pages/AdventuresPage";
+import AvailabilityPage from "./pages/AvailabilityPage";
 import CampaignLayout from "./pages/CampaignLayout";
 import CharacterPage from "./pages/CharacterPage";
 import CharactersPage from "./pages/CharactersPage";
@@ -19,6 +22,10 @@ export default function App() {
       <Route path="/" element={<Campaigns />} />
       <Route path="/c/:cid" element={<CampaignLayout />}>
         <Route index element={<Dashboard />} />
+        <Route path="adventures" element={<AdventuresPage />} />
+        <Route path="adventures/new" element={<AdventurePage />} />
+        <Route path="adventures/:advId" element={<AdventurePage />} />
+        <Route path="availability" element={<AvailabilityPage />} />
         <Route path="map" element={<MapPage />} />
         <Route path="characters" element={<CharactersPage />} />
         <Route path="characters/new" element={<CharacterPage />} />

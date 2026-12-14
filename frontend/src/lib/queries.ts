@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import type {
+  Adventure,
+  AvailabilityView,
   AttributeDef,
   AuditEntry,
   Campaign,
@@ -9,6 +11,7 @@ import type {
   MapSummary,
   MapView,
   Member,
+  Notification,
   Ruleset,
   Tile,
   User,
@@ -102,3 +105,26 @@ export const useAttributeDefs = (cid: string) =>
 
 export const useRulesets = () =>
   useQuery({ queryKey: ["rulesets"], queryFn: () => api.get<Ruleset[]>("/rulesets"), staleTime: Infinity });
+
+export interface AdventureFilter {
+  when?: "upcoming" | "past" | "all";
+  level?: string;
+  tag?: string;
+  dm_id?: string;
+  q?: string;
+}
+
+export const useAdventures = (cid: string, f: AdventureFilter = {}) =>
+  useQuery({
+    queryKey: ["adventures", cid, f],
+    queryFn: () => api.get<Adventure[]>(`/campaigns/${cid}/adventures?${qs({ ...f })}`),
+  });
+
+export const useAdventure = (id: string) =>
+  useQuery({ queryKey: ["adventures", "one", id], queryFn: () => api.get<Adventure>(`/adventures/${id}`) });
+
+export const useAvailability = (cid: string) =>
+  useQuery({ queryKey: ["availability", cid], queryFn: () => api.get<AvailabilityView>(`/campaigns/${cid}/availability`) });
+
+export const useNotifications = () =>
+  useQuery({ queryKey: ["notifications"], queryFn: () => api.get<Notification[]>("/notifications"), refetchInterval: 120_000 });

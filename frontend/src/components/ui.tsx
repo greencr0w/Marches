@@ -68,3 +68,37 @@ export function Portrait({ id, name, size = 48 }: { id: string | null; name: str
     </div>
   );
 }
+
+const ADV_STATE: Record<string, [string, string]> = {
+  draft: ["Draft", "bg-parchment-200 text-ink-700"],
+  scheduled: ["Scheduled", "bg-parchment-300 text-ink-900"],
+  open: ["Open", "bg-moss-600 text-parchment-50"],
+  full: ["Full", "bg-amber-200 text-amber-900"],
+  completed: ["Completed", "bg-ink-700 text-parchment-50"],
+  cancelled: ["Cancelled", "bg-blood-600/15 text-blood-600"],
+};
+
+export function AdventureStateBadge({ state }: { state: string }) {
+  const [label, style] = ADV_STATE[state] ?? [state, ""];
+  return <span className={`badge ${style}`}>{label}</span>;
+}
+
+const SIGNUP: Record<string, [string, string]> = {
+  pending: ["Awaiting DM", "bg-amber-200 text-amber-900"],
+  confirmed: ["Confirmed", "bg-moss-600 text-parchment-50"],
+  waitlisted: ["Waitlist", "bg-parchment-300 text-ink-900"],
+  attended: ["Attended", "bg-ink-700 text-parchment-50"],
+  no_show: ["No-show", "bg-blood-600/15 text-blood-600"],
+  withdrawn: ["Withdrawn", "bg-parchment-200 text-ink-500"],
+  rejected: ["Not accepted", "bg-parchment-200 text-ink-500"],
+};
+
+export function SignupBadge({ status, position }: { status: string; position?: number | null }) {
+  const [label, style] = SIGNUP[status] ?? [status, ""];
+  return (
+    <span className={`badge ${style}`}>
+      {label}
+      {status === "waitlisted" && position ? ` #${position}` : ""}
+    </span>
+  );
+}

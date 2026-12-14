@@ -193,8 +193,8 @@ def create_character(campaign_id: uuid.UUID, body: CharacterIn, user: CurrentUse
         attributes=attrs, starting_xp=camp.default_starting_xp, starting_gold=camp.default_starting_gold,
         status=CharacterStatus.pending.value,
     )
-    if camp.char_auto_approve or body.is_placeholder:
-        _activate(c, m)
+    if camp.char_auto_approve or body.is_placeholder or m.is_dm:
+        _activate(c, m)  # DMs don't need to approve their own work
     db.add(c)
     db.flush()
     audit(db, "character.create", actor_id=user.id, campaign_id=campaign_id, target_type="character",

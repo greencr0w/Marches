@@ -41,6 +41,17 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   and gold lock on approval. Each player has a configurable character limit; DMs can add placeholder
   characters that skip it. Statuses: active, retired, deceased, missing; nothing approved is ever
   deleted. Level comes from the ruleset's XP ladder (D&D 5e 2014).
+- **Adventures and signups**: DMs post adventures with a time (entered in the campaign's time
+  zone, shown to each player in theirs too), length, seats, level range, starting hex, destination,
+  tags and a game-table link that only the party sees. Publish now, at a set time, or keep as a
+  draft; clone to run again; log sessions that happened before Marches. Players sign up with an
+  eligible character (level range and double-booking are checked). Signups are automatic or
+  DM-approved. When the table is full, players join a **waitlist that promotes automatically**
+  when a seat opens, first come first served or whoever has played least in the last 30 days.
+  DMs see a fairness column (new player, last played, sessions this month), mark attendance when
+  the adventure is done, and can check a weekly **availability heatmap**.
+- **Notifications** in the app for confirmations, promotions, approvals, cancellations and
+  reschedules (the Discord bot will deliver the same ones as DMs).
 - **World map**: a hex grid (pointy- or flat-top, axial coordinates) where DMs place
   terrain tiles from a library, rotate them, and keep them fogged, revealed or DM-only.
   Bulk reveal after a session; points of interest with their own visibility; DM notes per hex;
@@ -56,8 +67,8 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 ## Roadmap
 
 1. **Foundations**: sign-in, campaigns, roles, audit log *(done)*
-2. **Characters and sessions**: characters and approval *(done)*; adventures, signups and
-   waiting lists, rewards ledger, Discord integration
+2. **Characters and sessions**: characters, adventures, signups and waitlists *(done)*;
+   rewards ledger, Discord integration
 3. **Journals and knowledge**: catch-up views, search, links to NPCs and places *(started)*
 4. **World maps**: tile placement, fog of war, progressive reveal *(started)*; regional image maps, annotations, imports
 5. **Hubs and world**: hub towns with their own DMs, NPCs, factions, quests, rumours

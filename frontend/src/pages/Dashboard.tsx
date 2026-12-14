@@ -1,6 +1,7 @@
 import { Link, useOutletContext } from "react-router-dom";
 import { CharStatusBadge, Empty, Portrait } from "../components/ui";
-import { useCharacters, useJournal, useMe, useMembers } from "../lib/queries";
+import { useAdventures, useCharacters, useJournal, useMe, useMembers } from "../lib/queries";
+import { AdventureCard } from "./AdventuresPage";
 import type { Campaign } from "../lib/types";
 
 export default function Dashboard() {
@@ -12,6 +13,7 @@ export default function Dashboard() {
   const mine = useJournal(c.id, { kind: "recollection" });
   const members = useMembers(c.id);
   const myChars = useCharacters(c.id, { mine: true });
+  const upcoming = useAdventures(c.id, { when: "upcoming" });
   const pendingChars = useCharacters(c.id, { status: "pending" }, isDm);
   const myNotes = mine.data?.filter((e) => e.author_id === me.id) ?? [];
 
@@ -27,6 +29,21 @@ export default function Dashboard() {
           <Link className="btn" to={`/c/${c.id}/journal?compose=1`}>
             Write session notes
           </Link>
+        </div>
+      </section>
+
+      <section className="card md:col-span-2">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">Coming up</h2>
+          <Link className="btn" to={`/c/${c.id}/adventures`}>
+            All adventures
+          </Link>
+        </div>
+        {upcoming.data?.length === 0 && <Empty>No adventures scheduled yet.</Empty>}
+        <div className="mt-2 space-y-2">
+          {upcoming.data?.slice(0, 3).map((a) => (
+            <AdventureCard key={a.id} a={a} cid={c.id} />
+          ))}
         </div>
       </section>
 

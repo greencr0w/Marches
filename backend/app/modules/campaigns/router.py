@@ -36,6 +36,8 @@ def _out(m: Membership) -> CampaignOut:
         char_limit_per_player=c.char_limit_per_player,
         default_starting_xp=c.default_starting_xp,
         default_starting_gold=c.default_starting_gold,
+        signup_requires_approval=c.signup_requires_approval,
+        waitlist_policy=c.waitlist_policy,
     )
 
 

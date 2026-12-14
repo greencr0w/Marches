@@ -41,6 +41,11 @@ class Campaign(IdMixin, TimestampMixin, Base):
     default_starting_xp: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     default_starting_gold: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
+    # Adventure rules
+    signup_requires_approval: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # fifo = first come first served; fewest_recent = fewest sessions in the last 30 days, then first come
+    waitlist_policy: Mapped[str] = mapped_column(String(20), default="fifo", server_default="fifo")
+
     members: Mapped[list["CampaignMember"]] = relationship(back_populates="campaign", cascade="all, delete-orphan")
 
 
