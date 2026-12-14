@@ -122,7 +122,7 @@ function ReviewPanel({ ch }: { ch: Character }) {
     [["characters"]],
   );
   return (
-    <section className="card space-y-2 border-amber-400">
+    <section className="card space-y-2 border-warn-text/60">
       <h2 className="font-semibold">Approve this character?</h2>
       <div className="flex flex-wrap gap-3 text-sm">
         <label>

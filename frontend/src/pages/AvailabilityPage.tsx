@@ -60,7 +60,11 @@ export default function AvailabilityPage() {
                       key={h}
                       title={`${d} ${h}:00 · ${n} free`}
                       className={`h-7 w-7 cursor-pointer rounded-sm ${mine.has(slot) ? "ring-2 ring-moss-600" : ""}`}
-                      style={{ background: n ? `rgba(79,122,65,${0.15 + (0.75 * n) / max})` : "#efe6cf" }}
+                      style={{
+                        background: n
+                          ? `color-mix(in oklab, var(--th-a600) ${Math.round(15 + (75 * n) / max)}%, var(--th-s200))`
+                          : "var(--th-s200)",
+                      }}
                       onPointerDown={() => {
                         const on = !mine.has(slot);
                         setPainting(on);
