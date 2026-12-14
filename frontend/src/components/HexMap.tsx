@@ -57,6 +57,8 @@ interface Props {
   describe?: (a: Axial) => string;
   /** Player cartography: routes and suspected sites, drawn in their own hand-drawn style. */
   sketches?: Sketch[];
+  /** Hexes ("q,r") that have a close-up map the viewer can open. */
+  closeUps?: Set<string>;
   /** The route or site being drawn right now. */
   draft?: { kind: Sketch["kind"]; points: Axial[] } | null;
   /** Actions the page can trigger: saving a picture, jumping to a hex. */
@@ -78,7 +80,7 @@ interface View {
 }
 
 export default function HexMap(props: Props) {
-  const { map, cells, markers, tiles, dmView, selected, showCoords, onHexClick, painting, describe, controls, sketches, draft } = props;
+  const { map, cells, markers, tiles, dmView, selected, showCoords, onHexClick, painting, describe, controls, sketches, draft, closeUps } = props;
   const o = map.orientation;
   const hexPoints = useMemo(() => corners(SIZE, o).map((p) => p.join(",")).join(" "), [o]);
   // Inset outline whose outer edge meets the hex edge: a cheap bevel with no clip-path.
@@ -432,6 +434,19 @@ export default function HexMap(props: Props) {
           coords={showCoords && detail.labels}
           label={coordLabel}
         />
+        {closeUps &&
+          [...closeUps].map((k) => {
+            const [q, r] = k.split(",").map(Number);
+            if (!inBox({ q, r })) return null;
+            const [x, y] = toPixel({ q, r }, SIZE, o);
+            return (
+              <g key={`cu-${k}`} transform={`translate(${x + SIZE * 0.42},${y + SIZE * 0.42})`} pointerEvents="none">
+                <title>Has a close-up map</title>
+                <circle r={9} style={{ fill: "var(--th-s50)", stroke: INK }} strokeWidth={1.2} />
+                <use href="#gi-treasure-map" x={-7} y={-7} width={14} height={14} style={{ fill: INK }} />
+              </g>
+            );
+          })}
         {sketches && sketches.length > 0 && <SketchLayer sketches={sketches} o={o} labels={detail.labels} />}
         {draft && draft.points.length > 0 && !exportBox && (
           <SketchLayer sketches={[{ id: "draft", kind: draft.kind, label: "", points: draft.points.map((a) => [a.q, a.r]), status: "draft" }]} o={o} labels={false} drawing />
@@ -445,7 +460,11 @@ export default function HexMap(props: Props) {
           const [x, y] = toPixel(m, SIZE, o);
           return (
             <g key={m.id} transform={`translate(${x},${y - SIZE * 0.15})`} pointerEvents="none">
-              <circle r={12} style={{ fill: "var(--th-s50)", stroke: m.visibility === "revealed" ? INK : SELECT }} strokeWidth={1.5} />
+              <circle
+                r={m.kind === "party" ? 14 : 12}
+                style={{ fill: "var(--th-s50)", stroke: m.visibility !== "revealed" ? SELECT : m.kind === "party" ? "var(--th-a700)" : INK }}
+                strokeWidth={m.kind === "party" ? 3 : 1.5}
+              />
               <use
                 href={`#gi-${MARKER_ART[m.kind]}`}
                 x={-9}

@@ -20,7 +20,7 @@ class HexMap(IdMixin, TimestampMixin, Base):
 
     campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(120))
-    kind: Mapped[str] = mapped_column(String(20), default="hex")
+    kind: Mapped[str] = mapped_column(String(20), default="hex")  # hex | image
     orientation: Mapped[str] = mapped_column(String(10), default="pointy")  # pointy | flat
     hex_scale_miles: Mapped[float] = mapped_column(default=6.0)
     # Editable area in offset coordinates (columns x rows). Not a hard limit on the world.
@@ -28,8 +28,19 @@ class HexMap(IdMixin, TimestampMixin, Base):
     rows: Mapped[int] = mapped_column(Integer, default=31)
     # False = DM prep map: players don't see it listed or opened at all.
     visible_to_players: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Picture maps (kind "image"): an uploaded regional map, city plan or dungeon with pins.
+    image_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("media_files.id", ondelete="SET NULL"))
+    image_width: Mapped[int | None] = mapped_column(Integer)
+    image_height: Mapped[int | None] = mapped_column(Integer)
+    # The hex this map is a close-up of, e.g. a city plan for the city's hex on the world map.
+    parent_map_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("maps.id", ondelete="SET NULL"), index=True)
+    parent_q: Mapped[int | None] = mapped_column(Integer)
+    parent_r: Mapped[int | None] = mapped_column(Integer)
 
-    __table_args__ = (CheckConstraint("orientation in ('pointy','flat')", name="orientation"),)
+    __table_args__ = (
+        CheckConstraint("orientation in ('pointy','flat')", name="orientation"),
+        CheckConstraint("kind in ('hex','image')", name="kind"),
+    )
 
 
 class TileDefinition(IdMixin, TimestampMixin, Base):
@@ -73,14 +84,21 @@ class HexCell(IdMixin, TimestampMixin, Base):
 
 
 class MapMarker(IdMixin, TimestampMixin, Base):
-    """A point of interest on a hex. Its visibility is independent of the hex's terrain."""
+    """A point of interest on a hex, or a pin on a picture map. Its visibility is independent of
+    the hex's terrain."""
 
     __tablename__ = "map_markers"
 
     map_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("maps.id", ondelete="CASCADE"), index=True)
     q: Mapped[int] = mapped_column(Integer)
     r: Mapped[int] = mapped_column(Integer)
-    kind: Mapped[str] = mapped_column(String(30), default="poi")  # settlement, dungeon, landmark, poi
+    # Pins on picture maps: position as a fraction of the picture's width and height (q = r = 0).
+    x: Mapped[float | None] = mapped_column()
+    y: Mapped[float | None] = mapped_column()
+    kind: Mapped[str] = mapped_column(String(30), default="poi")  # settlement, dungeon, landmark, poi, party
+    # Where the marker leads: another map (a close-up, a dungeon level) and/or a chronicle entry.
+    link_map_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("maps.id", ondelete="SET NULL"))
+    link_entry_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("journal_entries.id", ondelete="SET NULL"))
     label: Mapped[str] = mapped_column(String(120))
     description: Mapped[str] = mapped_column(Text, default="")
     visibility: Mapped[str] = mapped_column(String(10), default=Visibility.unknown.value)

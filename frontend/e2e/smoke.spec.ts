@@ -53,6 +53,21 @@ test("DM and player main flows", async ({ browser }) => {
     clear: [],
   });
 
+  // ---- DM: a picture map (a town plan) with a pin --------------------------------------------
+  // 1x1 PNG: the pin flow doesn't care what the picture shows.
+  const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  await dm.getByTitle("New map").click();
+  await dm.getByLabel("New map name").fill("Thornwick");
+  await dm.getByText("Picture with pins").click();
+  await dm.getByLabel("Map picture").setInputFiles({ name: "town.png", mimeType: "image/png", buffer: tinyPng });
+  await dm.getByRole("button", { name: "Create map" }).click();
+  await dm.getByRole("button", { name: "+ Add pin" }).click();
+  const pic = (await dm.locator("svg[role=application]").boundingBox())!;
+  await dm.mouse.click(pic.x + pic.width / 2, pic.y + pic.height / 2);
+  await dm.getByLabel("Marker name").fill("Old well");
+  await dm.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(dm.locator("aside").getByText("Old well").first()).toBeVisible();
+
   // ---- DM: an adventure with two seats --------------------------------------------------------
   const start = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10) + "T19:30";
   const adv = await api<{ id: string }>(dmCtx, "POST", `/campaigns/${camp.id}/adventures`, {

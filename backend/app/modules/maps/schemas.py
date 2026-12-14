@@ -9,11 +9,16 @@ VisibilityT = Literal["unknown", "revealed", "dm_only"]
 
 class MapIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+    kind: Literal["hex", "image"] = "hex"
     orientation: Literal["pointy", "flat"] = "pointy"
     hex_scale_miles: float = Field(default=6.0, gt=0, le=1000)
     cols: int = Field(default=31, ge=1, le=200)
     rows: int = Field(default=31, ge=1, le=200)
     visible_to_players: bool = True
+    image_id: uuid.UUID | None = None  # required for picture maps: upload to /media/maps first
+    parent_map_id: uuid.UUID | None = None
+    parent_q: int | None = None
+    parent_r: int | None = None
 
 
 class MapPatch(BaseModel):
@@ -22,19 +27,33 @@ class MapPatch(BaseModel):
     cols: int | None = Field(default=None, ge=1, le=200)
     rows: int | None = Field(default=None, ge=1, le=200)
     visible_to_players: bool | None = None
+    image_id: uuid.UUID | None = None
+    # Send all three (or all three as null to unlink).
+    parent_map_id: uuid.UUID | None = None
+    parent_q: int | None = None
+    parent_r: int | None = None
 
 
 class MapSummary(BaseModel):
+    """For players, parent_* is null unless the parent hex is revealed to them."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     campaign_id: uuid.UUID
     name: str
+    kind: Literal["hex", "image"]
     orientation: str
     hex_scale_miles: float
     cols: int
     rows: int
     visible_to_players: bool
+    image_id: uuid.UUID | None = None
+    image_width: int | None = None
+    image_height: int | None = None
+    parent_map_id: uuid.UUID | None = None
+    parent_q: int | None = None
+    parent_r: int | None = None
 
 
 class TileOut(BaseModel):
@@ -100,32 +119,54 @@ class CellOut(BaseModel):
     revealed_at: datetime | None
 
 
+MarkerKindT = Literal["settlement", "dungeon", "landmark", "poi", "party"]
+Fraction = Field(default=None, ge=0, le=1)
+
+
 class MarkerIn(BaseModel):
-    q: int
-    r: int
-    kind: Literal["settlement", "dungeon", "landmark", "poi"] = "poi"
+    # Hex maps place markers by hex; picture maps by x and y, fractions of the picture's size.
+    q: int = 0
+    r: int = 0
+    x: float | None = Fraction
+    y: float | None = Fraction
+    kind: MarkerKindT = "poi"
     label: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=10000)
     visibility: VisibilityT = "unknown"
+    link_map_id: uuid.UUID | None = None
+    link_entry_id: uuid.UUID | None = None
 
 
 class MarkerPatch(BaseModel):
-    kind: Literal["settlement", "dungeon", "landmark", "poi"] | None = None
+    kind: MarkerKindT | None = None
     label: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=10000)
     visibility: VisibilityT | None = None
+    # Moving a marker, e.g. the party's position after a session.
+    q: int | None = None
+    r: int | None = None
+    x: float | None = Fraction
+    y: float | None = Fraction
+    link_map_id: uuid.UUID | None = None
+    link_entry_id: uuid.UUID | None = None
 
 
 class MarkerOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    """Links are null for viewers who can't open what they point at."""
 
     id: uuid.UUID
     q: int
     r: int
+    x: float | None
+    y: float | None
     kind: str
     label: str
     description: str
     visibility: VisibilityT
+    link_map_id: uuid.UUID | None = None
+    link_map_name: str | None = None
+    link_entry_id: uuid.UUID | None = None
+    link_entry_title: str | None = None
 
 
 class MapView(BaseModel):

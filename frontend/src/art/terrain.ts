@@ -71,6 +71,7 @@ export const MARKER_ART: Record<Marker["kind"], GameIcon> = {
   dungeon: "dungeon-gate",
   landmark: "stone-tower",
   poi: "position-marker",
+  party: "campfire",
 };
 
 /** How much of a tile's colour shows through the theme's map colour (see terrainFill).
