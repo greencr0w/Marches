@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { GameIconSvg } from "../art/MapArt";
 import type { EntryKind, EntryStatus, Role } from "../lib/types";
 
 export function RoleBadge({ role }: { role: Role }) {
@@ -37,7 +38,12 @@ export function ErrorText({ error }: { error: unknown }) {
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="py-6 text-center text-sm text-ink-500 italic">{children}</p>;
+  return (
+    <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-ink-500 italic">
+      <GameIconSvg name="scroll-unfurled" className="h-8 w-8 opacity-40" />
+      <p>{children}</p>
+    </div>
+  );
 }
 
 const CHAR_STATUS: Record<string, [string, string]> = {

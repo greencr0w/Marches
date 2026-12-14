@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import { useAction, useCampaigns, useMe } from "../lib/queries";
 import type { Campaign } from "../lib/types";
 import ThemePicker from "../theme/ThemePicker";
+import { GameIconSvg } from "../art/MapArt";
 
 export default function Campaigns() {
   const me = useMe().data!;
@@ -30,7 +31,10 @@ export default function Campaigns() {
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-6">
       <header className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold">Marches</h1>
+        <h1 className="flex items-center gap-2 text-4xl">
+          <GameIconSvg name="compass" className="h-8 w-8 text-moss-700" />
+          Marches
+        </h1>
         <div className="flex items-center gap-3 text-sm">
           <span>{me.display_name}</span>
           <ThemePicker />
@@ -95,6 +99,12 @@ export default function Campaigns() {
           <ErrorText error={create.error} />
         </section>
       )}
+
+      <footer className="text-center text-xs text-ink-500">
+        <Link to="/credits" className="underline hover:text-moss-700">
+          Art and font credits
+        </Link>
+      </footer>
     </div>
   );
 }
