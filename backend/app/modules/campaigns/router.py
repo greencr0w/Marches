@@ -2,6 +2,8 @@ import uuid
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import selectinload
 
 from app.core.audit import AuditLog, audit
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
@@ -84,14 +86,21 @@ def join_campaign(body: JoinIn, user: CurrentUser, db: DB) -> CampaignOut:
     c = db.scalar(select(Campaign).where(Campaign.join_code == body.code.strip()))
     if c is None or c.archived:
         raise HTTPException(404, "That invite code isn't valid")
-    existing = db.scalar(select(CampaignMember).filter_by(campaign_id=c.id, user_id=user.id))
-    if existing is None:
-        db.add(CampaignMember(campaign_id=c.id, user_id=user.id, role=Role.player.value))
+    # ON CONFLICT DO NOTHING: a double click or two tabs joining at once must not fail.
+    added = db.scalar(
+        pg_insert(CampaignMember)
+        .values(id=uuid.uuid4(), campaign_id=c.id, user_id=user.id, role=Role.player.value)
+        .on_conflict_do_nothing(index_elements=["campaign_id", "user_id"])
+        .returning(CampaignMember.id)
+    )
+    if added is not None:
         audit(db, "member.join", actor_id=user.id, campaign_id=c.id, target_type="user", target_id=user.id)
         enqueue(db, c.id, "member", user.id)
         db.commit()
         role = Role.player
     else:
+        db.rollback()
+        existing = db.scalar(select(CampaignMember).filter_by(campaign_id=c.id, user_id=user.id))
         role = Role(existing.role)
     return _out(Membership(c, user, role))
 
@@ -126,7 +135,9 @@ def rotate_join_code(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> Campa
 @router.get("/{campaign_id}/members", response_model=list[MemberOut])
 def list_members(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> list[MemberOut]:
     get_membership(db, campaign_id, user)
-    rows = db.scalars(select(CampaignMember).where(CampaignMember.campaign_id == campaign_id)).all()
+    rows = db.scalars(
+        select(CampaignMember).where(CampaignMember.campaign_id == campaign_id).options(selectinload(CampaignMember.user))
+    ).all()
     return [
         MemberOut(
             user_id=r.user_id,
