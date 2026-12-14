@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { axialToOffset, floodFill, key, line, neighbours, offsetToAxial, parseHexLabel, pixelToAxial, toPixel, visibleRange } from "./hex";
+import { axialToOffset, floodFill, key, line, neighbours, offsetToAxial, parseHexLabel, pixelToAxial, routeRuns, toPixel, visibleRange } from "./hex";
 
 describe("hex maths", () => {
   it("round-trips offset and axial coordinates", () => {
@@ -63,5 +63,14 @@ describe("parseHexLabel", () => {
   });
   it("rejects anything else", () => {
     for (const t of ["", "712", "abcd", "1,2,3", "-1,2"]) expect(parseHexLabel(t)).toBeNull();
+  });
+});
+
+describe("routeRuns", () => {
+  it("keeps a connected route as one run", () => {
+    expect(routeRuns([[0, 0], [1, 0], [1, 1]])).toEqual([[[0, 0], [1, 0], [1, 1]]]);
+  });
+  it("splits where fog removed hexes from the middle", () => {
+    expect(routeRuns([[0, 0], [1, 0], [3, 0], [4, 0]])).toEqual([[[0, 0], [1, 0]], [[3, 0], [4, 0]]]);
   });
 });

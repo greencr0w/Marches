@@ -154,3 +154,16 @@ export function parseHexLabel(text: string): [number, number] | null {
   }
   return null;
 }
+
+/** Consecutive points that touch, as separate runs: a route clipped by fog becomes several lines. */
+export function routeRuns(points: [number, number][]): [number, number][][] {
+  const runs: [number, number][][] = [];
+  for (const p of points) {
+    const run = runs.at(-1);
+    const last = run?.at(-1);
+    const touches = last && (Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]) + Math.abs(p[0] + p[1] - last[0] - last[1])) / 2 === 1;
+    if (run && touches) run.push(p);
+    else runs.push([p]);
+  }
+  return runs;
+}

@@ -284,3 +284,22 @@ export interface BalanceRow {
   level: number;
   balances: Record<string, number>;
 }
+
+export type SketchStatus = "draft" | "submitted" | "accepted" | "rejected";
+
+/** Player cartography: a route or a suspected site, kept apart from DM-confirmed map data. */
+export interface Sketch {
+  id: string;
+  map_id: string;
+  kind: "route" | "site";
+  label: string;
+  note: string;
+  points: [number, number][];
+  status: SketchStatus;
+  author_id: string | null;
+  author_name: string;
+  mine: boolean;
+  review_note: string;
+  reviewed_at: string | null;
+  created_at: string;
+}

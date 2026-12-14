@@ -146,3 +146,47 @@ class RevealIn(BaseModel):
 
 
 CellBatchIn.model_rebuild()
+
+
+# ---- player cartography ----------------------------------------------------
+
+SketchKindT = Literal["route", "site"]
+SketchStatusT = Literal["draft", "submitted", "accepted", "rejected"]
+Point = tuple[int, int]
+
+
+class SketchIn(BaseModel):
+    kind: SketchKindT
+    label: str = Field(min_length=1, max_length=120)
+    note: str = Field(default="", max_length=2000)
+    points: list[Point] = Field(min_length=1, max_length=500)
+    submit: bool = False  # send straight to the DMs instead of keeping a draft
+
+
+class SketchPatch(BaseModel):
+    label: str | None = Field(default=None, min_length=1, max_length=120)
+    note: str | None = Field(default=None, max_length=2000)
+    points: list[Point] | None = Field(default=None, min_length=1, max_length=500)
+
+
+class SketchReview(BaseModel):
+    accept: bool
+    note: str = Field(default="", max_length=2000)
+    # Accepting a suspected site can also place an official, revealed marker on that hex.
+    make_marker: Literal["settlement", "dungeon", "landmark", "poi"] | None = None
+
+
+class SketchOut(BaseModel):
+    id: uuid.UUID
+    map_id: uuid.UUID
+    kind: SketchKindT
+    label: str
+    note: str
+    points: list[Point]
+    status: SketchStatusT
+    author_id: uuid.UUID | None
+    author_name: str
+    mine: bool
+    review_note: str
+    reviewed_at: datetime | None
+    created_at: datetime

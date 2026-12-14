@@ -86,6 +86,12 @@ test("DM and player main flows", async ({ browser }) => {
   await player.goto(`/c/${camp.id}/map`);
   await expect(player.locator("svg[role=application]")).toBeVisible();
   await expect(player).toHaveTitle(/World map/);
+  // Player cartography: mark a suspected site on an explored hex and send it to the DMs.
+  await player.getByRole("button", { name: "Mark a suspected site" }).click();
+  await player.locator("svg[role=application]").press("Enter");
+  await player.getByLabel("Sketch name").fill("Wolf den");
+  await player.getByRole("button", { name: "Send to DMs" }).click();
+  await expect(player.getByText("(site, waiting for a DM)")).toBeVisible();
   // Saving a picture gives a real PNG of what the player can see.
   await player.getByText("Save picture", { exact: true }).click();
   const download = player.waitForEvent("download");

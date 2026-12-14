@@ -15,6 +15,7 @@ import type {
   LedgerEntry,
   MapSummary,
   MapView,
+  Sketch,
   Member,
   Notification,
   Ruleset,
@@ -60,6 +61,14 @@ export const useMapView = (mapId: string | undefined, asPlayer: boolean) =>
   useQuery({
     queryKey: ["map", mapId, asPlayer],
     queryFn: () => api.get<MapView>(`/maps/${mapId}${asPlayer ? "?as_player=true" : ""}`),
+    enabled: !!mapId,
+  });
+
+/** Player cartography on a map. Lives under the map's query key so live map updates refresh it. */
+export const useSketches = (mapId: string | undefined, asPlayer: boolean) =>
+  useQuery({
+    queryKey: ["map", mapId, "sketches", asPlayer],
+    queryFn: () => api.get<Sketch[]>(`/maps/${mapId}/sketches${asPlayer ? "?as_player=true" : ""}`),
     enabled: !!mapId,
   });
 

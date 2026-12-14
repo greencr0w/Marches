@@ -13,10 +13,11 @@ import {
   neighbours,
   offsetToAxial,
   pixelToAxial,
+  routeRuns,
   toPixel,
   visibleRange,
 } from "../lib/hex";
-import type { Cell, MapSummary, Marker, Tile } from "../lib/types";
+import type { Cell, MapSummary, Marker, Sketch, Tile } from "../lib/types";
 
 const SIZE = 40; // hex radius in SVG units
 // Woodcut style (src/art): every colour comes from the active theme. Tile colours are
@@ -54,6 +55,10 @@ interface Props {
   };
   /** Spoken to screen readers when the keyboard cursor moves. */
   describe?: (a: Axial) => string;
+  /** Player cartography: routes and suspected sites, drawn in their own hand-drawn style. */
+  sketches?: Sketch[];
+  /** The route or site being drawn right now. */
+  draft?: { kind: Sketch["kind"]; points: Axial[] } | null;
   /** Actions the page can trigger: saving a picture, jumping to a hex. */
   controls?: Ref<HexMapControls>;
 }
@@ -73,7 +78,7 @@ interface View {
 }
 
 export default function HexMap(props: Props) {
-  const { map, cells, markers, tiles, dmView, selected, showCoords, onHexClick, painting, describe, controls } = props;
+  const { map, cells, markers, tiles, dmView, selected, showCoords, onHexClick, painting, describe, controls, sketches, draft } = props;
   const o = map.orientation;
   const hexPoints = useMemo(() => corners(SIZE, o).map((p) => p.join(",")).join(" "), [o]);
   // Inset outline whose outer edge meets the hex edge: a cheap bevel with no clip-path.
@@ -427,6 +432,10 @@ export default function HexMap(props: Props) {
           coords={showCoords && detail.labels}
           label={coordLabel}
         />
+        {sketches && sketches.length > 0 && <SketchLayer sketches={sketches} o={o} labels={detail.labels} />}
+        {draft && draft.points.length > 0 && !exportBox && (
+          <SketchLayer sketches={[{ id: "draft", kind: draft.kind, label: "", points: draft.points.map((a) => [a.q, a.r]), status: "draft" }]} o={o} labels={false} drawing />
+        )}
         {!exportBox && [...selected].map((k) => {
           const [q, r] = k.split(",").map(Number);
           const [x, y] = toPixel({ q, r }, SIZE, o);
@@ -592,6 +601,84 @@ const CellLayer = memo(function CellLayer(p: {
                 paintOrder="stroke"
               >
                 {p.label(c)}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </g>
+  );
+});
+
+// Player cartography is drawn in the accent ink with a dashed, hand-drawn line, so it never
+// reads as DM-confirmed terrain. Pending sketches are fainter; sent-back ones use the danger ink.
+const PLAYER_INK = "var(--th-a700)";
+const SKETCH_HALO = "color-mix(in oklab, var(--th-s50) 80%, transparent)";
+
+type SketchLike = Pick<Sketch, "id" | "kind" | "label" | "points" | "status">;
+
+const SketchLayer = memo(function SketchLayer(p: { sketches: SketchLike[]; o: MapSummary["orientation"]; labels: boolean; drawing?: boolean }) {
+  return (
+    <g pointerEvents="none">
+      {p.sketches.map((s) => {
+        const ink = p.drawing || s.status === "rejected" ? "var(--th-d600)" : PLAYER_INK;
+        const faint = s.status === "submitted" || (s.status === "draft" && !p.drawing);
+        const opacity = faint ? 0.6 : 1;
+        const px = s.points.map(([q, r]) => toPixel({ q, r }, SIZE, p.o));
+        if (s.kind === "site") {
+          const [x, y] = px[0];
+          return (
+            <g key={s.id} transform={`translate(${x},${y})`} opacity={opacity}>
+              <title>{s.label}</title>
+              <circle r={SIZE * 0.66} fill="none" style={{ stroke: SKETCH_HALO }} strokeWidth={6} />
+              <circle r={SIZE * 0.66} fill="none" style={{ stroke: ink }} strokeWidth={2.5} strokeDasharray="7 5" strokeLinecap="round" />
+              <g transform={`translate(${SIZE * 0.47},${-SIZE * 0.47})`}>
+                <circle r={9} style={{ fill: "var(--th-s50)", stroke: ink }} strokeWidth={1.5} />
+                <text textAnchor="middle" dominantBaseline="central" fontSize={13} fontWeight={700} style={{ fill: ink }}>
+                  ?
+                </text>
+              </g>
+              {p.labels && s.label && (
+                <text y={SIZE * 0.86} textAnchor="middle" fontSize={10} fontStyle="italic" style={{ fill: ink, stroke: SKETCH_HALO }} strokeWidth={3} paintOrder="stroke" className="font-display">
+                  {s.label}?
+                </text>
+              )}
+            </g>
+          );
+        }
+        const runs = routeRuns(s.points);
+        const longest = runs.reduce((a, b) => (b.length > a.length ? b : a), runs[0]);
+        const mid = longest[Math.floor((longest.length - 1) / 2)];
+        const next = longest[Math.floor((longest.length - 1) / 2) + 1];
+        const [mx, my] = toPixel({ q: mid[0], r: mid[1] }, SIZE, p.o);
+        const [nx, ny] = next ? toPixel({ q: next[0], r: next[1] }, SIZE, p.o) : [mx, my];
+        return (
+          <g key={s.id} opacity={opacity}>
+            <title>{s.label}</title>
+            {runs.map((run, i) => {
+              const pts = run.map(([q, r]) => toPixel({ q, r }, SIZE, p.o).join(",")).join(" ");
+              return (
+                <g key={i}>
+                  <polyline points={pts} fill="none" style={{ stroke: SKETCH_HALO }} strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />
+                  <polyline points={pts} fill="none" style={{ stroke: ink }} strokeWidth={3.5} strokeDasharray={faint ? "3 7" : "12 7"} strokeLinecap="round" strokeLinejoin="round" />
+                </g>
+              );
+            })}
+            {p.drawing &&
+              px.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={i === px.length - 1 ? 6 : 4} style={{ fill: ink, stroke: "var(--th-s50)" }} strokeWidth={1.5} />)}
+            {p.labels && s.label && (
+              <text
+                x={(mx + nx) / 2}
+                y={(my + ny) / 2 - 8}
+                textAnchor="middle"
+                fontSize={11}
+                fontStyle="italic"
+                style={{ fill: ink, stroke: SKETCH_HALO }}
+                strokeWidth={3}
+                paintOrder="stroke"
+                className="font-display"
+              >
+                {s.label}
               </text>
             )}
           </g>
