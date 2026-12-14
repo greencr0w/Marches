@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, IdMixin, TimestampMixin
@@ -25,6 +25,8 @@ class HexMap(IdMixin, TimestampMixin, Base):
     # Editable area in offset coordinates (columns x rows). Not a hard limit on the world.
     cols: Mapped[int] = mapped_column(Integer, default=31)
     rows: Mapped[int] = mapped_column(Integer, default=31)
+    # False = DM prep map: players don't see it listed or opened at all.
+    visible_to_players: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
     __table_args__ = (CheckConstraint("orientation in ('pointy','flat')", name="orientation"),)
 
@@ -44,6 +46,8 @@ class TileDefinition(IdMixin, TimestampMixin, Base):
     color: Mapped[str] = mapped_column(String(9), default="#cccccc")
     glyph: Mapped[str] = mapped_column(String(8), default="")
     image_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("media_files.id", ondelete="SET NULL"))
+    # Hidden from players' tile list until a revealed hex uses it (e.g. "Lich's tower").
+    dm_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class HexCell(IdMixin, TimestampMixin, Base):

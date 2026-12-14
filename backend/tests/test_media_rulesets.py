@@ -16,6 +16,9 @@ def test_tile_image_upload_and_access(world, make_user):
     r = dm.post(f"/api/campaigns/{world['cid']}/media/tiles", files={"file": ("t.png", png(), "image/png")})
     assert r.status_code == 201, r.text
     mid = r.json()["id"]
+    assert p1.get(f"/api/media/{mid}").status_code == 404  # not on any tile yet: DM's eyes only
+    dm.post(f"/api/campaigns/{world['cid']}/tiles", json={"key": "fen", "name": "Fen", "category": "wetland",
+                                                            "image_id": mid})
     got = p1.get(f"/api/media/{mid}")
     assert got.status_code == 200 and got.headers["content-type"] == "image/png"
     assert make_user("outsider").get(f"/api/media/{mid}").status_code == 404

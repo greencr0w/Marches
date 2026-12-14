@@ -25,6 +25,7 @@ from app.modules.maps.schemas import (
     RevealIn,
     TileIn,
     TileOut,
+    TilePatch,
 )
 from app.modules.media.models import MediaFile
 
@@ -35,7 +36,10 @@ def _load_map(db: Session, map_id: uuid.UUID, user) -> tuple[HexMap, Membership]
     m = db.get(HexMap, map_id)
     if m is None:
         raise HTTPException(404, "Map not found")
-    return m, get_membership(db, m.campaign_id, user)
+    mem = get_membership(db, m.campaign_id, user)
+    if not m.visible_to_players and not mem.is_dm:
+        raise HTTPException(404, "Map not found")
+    return m, mem
 
 
 def _check_bounds(hm: HexMap, q: int, r: int) -> None:
@@ -55,8 +59,11 @@ def _cell_out(c: HexCell, dm: bool) -> CellOut:
 
 @router.get("/campaigns/{campaign_id}/maps", response_model=list[MapSummary])
 def list_maps(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> list[HexMap]:
-    get_membership(db, campaign_id, user)
-    return list(db.scalars(select(HexMap).where(HexMap.campaign_id == campaign_id).order_by(HexMap.created_at)))
+    m = get_membership(db, campaign_id, user)
+    q = select(HexMap).where(HexMap.campaign_id == campaign_id)
+    if not m.is_dm:
+        q = q.where(HexMap.visible_to_players.is_(True))
+    return list(db.scalars(q.order_by(HexMap.created_at)))
 
 
 @router.post("/campaigns/{campaign_id}/maps", response_model=MapSummary, status_code=201)
@@ -248,11 +255,38 @@ def delete_marker(marker_id: uuid.UUID, user: CurrentUser, db: DB) -> None:
 
 @router.get("/campaigns/{campaign_id}/tiles", response_model=list[TileOut])
 def list_tiles(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> list[TileDefinition]:
-    get_membership(db, campaign_id, user)
+    m = get_membership(db, campaign_id, user)
     q = select(TileDefinition).where(
         or_(TileDefinition.campaign_id.is_(None), TileDefinition.campaign_id == campaign_id)
     )
+    if not m.is_dm:
+        q = q.where(or_(TileDefinition.dm_only.is_(False), TileDefinition.id.in_(revealed_tile_ids(campaign_id))))
     return list(db.scalars(q.order_by(TileDefinition.category, TileDefinition.name)))
+
+
+def revealed_tile_ids(campaign_id: uuid.UUID):
+    """Tiles on a hex players can see, on a map they can see."""
+    return (
+        select(HexCell.tile_id).join(HexMap, HexMap.id == HexCell.map_id)
+        .where(HexMap.campaign_id == campaign_id, HexMap.visible_to_players.is_(True),
+               HexCell.visibility == Visibility.revealed.value, HexCell.tile_id.is_not(None))
+    )
+
+
+@router.patch("/tiles/{tile_id}", response_model=TileOut)
+def update_tile(tile_id: uuid.UUID, body: TilePatch, user: CurrentUser, db: DB) -> TileDefinition:
+    t = db.get(TileDefinition, tile_id)
+    if t is None or t.campaign_id is None:
+        raise HTTPException(404, "Tile not found (built-in tiles can't be changed)")
+    require(get_membership(db, t.campaign_id, user), Role.dm)
+    changes = body.model_dump(exclude_unset=True)
+    for k, v in changes.items():
+        setattr(t, k, v)
+    audit(db, "tile.update", actor_id=user.id, campaign_id=t.campaign_id, target_type="tile", target_id=t.id,
+          fields=sorted(changes))
+    db.commit()
+    publish(t.campaign_id, "map.updated")
+    return t
 
 
 @router.post("/campaigns/{campaign_id}/tiles", response_model=TileOut, status_code=201)
@@ -281,3 +315,4 @@ def delete_tile(tile_id: uuid.UUID, user: CurrentUser, db: DB) -> None:
     db.delete(t)
     audit(db, "tile.delete", actor_id=user.id, campaign_id=t.campaign_id, target_type="tile", target_id=t.id)
     db.commit()
+    publish(t.campaign_id, "map.updated")

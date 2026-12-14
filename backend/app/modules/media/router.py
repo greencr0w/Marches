@@ -131,13 +131,24 @@ def remove_orphans(db, older_than: timedelta = timedelta(days=1)) -> int:
     return len(rows)
 
 
+def _tile_image_public(db, mf: MediaFile) -> bool:
+    """A tile picture is visible to players when its tile is, by the same rule as the tile list."""
+    from app.modules.maps.models import TileDefinition
+    from app.modules.maps.router import revealed_tile_ids
+
+    return db.scalar(select(TileDefinition.id).where(
+        TileDefinition.image_id == mf.id,
+        (TileDefinition.dm_only.is_(False)) | TileDefinition.id.in_(revealed_tile_ids(mf.campaign_id)),
+    ).limit(1)) is not None
+
+
 @router.get("/media/{media_id}")
 def get_media(media_id: uuid.UUID, user: CurrentUser, db: DB) -> FileResponse:
     mf = db.get(MediaFile, media_id)
     if mf is None:
         raise HTTPException(404, "Not found")
     m = get_membership(db, mf.campaign_id, user)
-    if mf.visibility == "dm" and not m.is_dm:
+    if not m.is_dm and (mf.visibility == "dm" or (mf.kind == "tile" and not _tile_image_public(db, mf))):
         raise HTTPException(404, "Not found")
     path = (_root() / mf.path).resolve()
     if not path.is_relative_to(_root()) or not path.is_file():

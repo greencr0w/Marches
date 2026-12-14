@@ -203,3 +203,29 @@ def test_health_reports_schema_and_background(engine):
     body = TestClient(app).get("/api/health").json()
     assert body["checks"]["database"] == "ok" and body["checks"]["schema"]
     assert "publish_due" in body["checks"]["background"]
+
+
+# ---- what players can see -----------------------------------------------------
+
+
+def test_prep_maps_are_hidden_from_players(world):
+    dm, p1 = world["dm"], world["p1"]
+    prep = dm.post(f"/api/campaigns/{world['cid']}/maps", json={"name": "Lich's Tower",
+                                                                 "visible_to_players": False}).json()
+    assert [m["name"] for m in p1.get(f"/api/campaigns/{world['cid']}/maps").json()] == ["World map"]
+    assert p1.get(f"/api/maps/{prep['id']}").status_code == 404
+    assert dm.get(f"/api/maps/{prep['id']}").status_code == 200
+    dm.patch(f"/api/maps/{prep['id']}", json={"visible_to_players": True})
+    assert p1.get(f"/api/maps/{prep['id']}").status_code == 200
+
+
+def test_dm_only_tiles_appear_once_revealed(world):
+    dm, p1 = world["dm"], world["p1"]
+    t = dm.post(f"/api/campaigns/{world['cid']}/tiles", json={"key": "lich", "name": "Lich's tower",
+                                                                "category": "special", "dm_only": True}).json()
+    names = lambda u: {x["name"] for x in u.get(f"/api/campaigns/{world['cid']}/tiles").json()}
+    assert "Lich's tower" in names(dm) and "Lich's tower" not in names(p1)
+    dm.put(f"/api/maps/{world['map']}/cells/0/0", json={"tile_id": t["id"], "visibility": "unknown"})
+    assert "Lich's tower" not in names(p1)
+    dm.post(f"/api/maps/{world['map']}/reveal", json={"cells": [{"q": 0, "r": 0}]})
+    assert "Lich's tower" in names(p1)
