@@ -9,6 +9,7 @@ import CharacterPage from "./pages/CharacterPage";
 import CharactersPage from "./pages/CharactersPage";
 import Campaigns from "./pages/Campaigns";
 import Dashboard from "./pages/Dashboard";
+import HubsPage from "./pages/HubsPage";
 import JournalPage from "./pages/JournalPage";
 import Login from "./pages/Login";
 import MapPage from "./pages/MapPage";
@@ -41,6 +42,8 @@ export default function App() {
           }
         />
         <Route path="adventures/:advId" element={<AdventurePage />} />
+        <Route path="hubs" element={<HubsPage />} />
+        <Route path="hubs/:hubId" element={<HubsPage />} />
         <Route path="availability" element={<AvailabilityPage />} />
         <Route path="map" element={<MapPage />} />
         <Route path="characters" element={<CharactersPage />} />

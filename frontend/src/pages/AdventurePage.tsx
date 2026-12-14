@@ -3,9 +3,9 @@ import { RewardsPanel } from "../components/Ledger";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { AdventureStateBadge, Empty, ErrorText, Portrait, SignupBadge } from "../components/ui";
 import { api } from "../lib/api";
-import { useAction, useAdventure, useCharacters, useMapView, useMaps, useMe, useMembers } from "../lib/queries";
+import { useAction, useAdventure, useCharacters, useHubs, useLeads, useMapView, useMaps, useMe, useMembers } from "../lib/queries";
 import { relative, sessionTime } from "../lib/time";
-import type { Adventure, Campaign, Signup } from "../lib/types";
+import type { Adventure, Campaign, PrereqKind, Signup } from "../lib/types";
 
 export default function AdventurePage() {
   const c = useOutletContext<Campaign>();
@@ -46,6 +46,11 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
           <span>
             {a.min_players}–{a.max_players} players
           </span>
+          {a.hub_id && a.hub_name && (
+            <Link className="underline" to={`/c/${campaign.id}/hubs/${a.hub_id}`}>
+              From {a.hub_name}
+            </Link>
+          )}
           {a.start_hex_label && <span>Starts at {a.start_hex_label}</span>}
           {a.destination && <span>Heading for {a.destination}</span>}
           {a.tags.map((t) => (
@@ -56,6 +61,7 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
         </div>
         {a.state === "scheduled" && a.publish_at && <p className="text-sm text-ink-500">Opens for signups {sessionTime(a.publish_at, a.timezone)}.</p>}
         {a.cancelled_reason && <p className="text-sm text-blood-600">Cancelled: {a.cancelled_reason}</p>}
+        {campaign.my_role !== "player" && <GateSummary a={a} />}
         {a.summary && <div className="pt-2 font-serif whitespace-pre-wrap">{a.summary}</div>}
         {a.vtt_url && (
           <a href={a.vtt_url} target="_blank" rel="noopener noreferrer" className="inline-block text-sm text-moss-700 underline">
@@ -68,6 +74,37 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
       <SignupList a={a} />
       {a.can_manage && a.status === "completed" && <RewardsPanel a={a} campaign={campaign} />}
       {a.can_manage && <DmActions a={a} campaign={campaign} onEdit={() => setEditing(true)} />}
+    </div>
+  );
+}
+
+const PREREQ_LABEL: Record<PrereqKind, string> = {
+  hub: "Hub discovered",
+  hex: "Hex revealed",
+  rumour: "Rumour known",
+  quest: "Quest known",
+  quest_done: "Quest completed",
+};
+
+/** DMs: why players can or can't see this adventure yet. */
+function GateSummary({ a }: { a: Adventure }) {
+  if (a.prerequisites.length === 0 && !a.gate_override) return null;
+  return (
+    <div className="rounded bg-parchment-200 p-2 text-sm">
+      <p className="font-semibold">
+        {a.visible_to_players
+          ? a.gate_override && a.prerequisites.some((p) => !p.met)
+            ? "Shown to players by DM override"
+            : "Unlocked: players can see this"
+          : "Hidden from players until:"}
+      </p>
+      <ul className="mt-1 space-y-0.5">
+        {a.prerequisites.map((p) => (
+          <li key={p.kind + p.id}>
+            {p.met ? "✓" : "○"} {PREREQ_LABEL[p.kind]}: {p.label}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -321,7 +358,13 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
     tags: existing?.tags.join(", ") ?? "",
     signup_mode: existing?.signup_mode ?? (campaign.signup_requires_approval ? "approval" : "auto"),
     dm_id: existing?.dm_id ?? me.id,
+    hub_id: existing?.hub_id ?? "",
+    gate_override: existing?.gate_override ?? false,
   });
+  // The hub itself is listed among an adventure's gates; only the extra ones are edited here.
+  const [prereqs, setPrereqs] = useState<{ kind: PrereqKind; id: string }[]>(
+    (existing?.prerequisites ?? []).filter((p) => !(p.kind === "hub" && p.id === existing?.hub_id)).map(({ kind, id }) => ({ kind, id })),
+  );
   const [publish, setPublish] = useState<"draft" | "now" | "schedule">("now");
   const [publishAt, setPublishAt] = useState("");
   const [party, setParty] = useState<Set<string>>(new Set());
@@ -333,6 +376,8 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
       ...f,
       starts_at_local: f.starts_at_local || null,
       start_hex_id: f.start_hex_id || null,
+      hub_id: f.hub_id || null,
+      prerequisites: prereqs,
       tags: f.tags.split(",").map((t) => t.trim()).filter(Boolean),
       dm_id: campaign.my_role === "admin" ? f.dm_id : undefined,
     };
@@ -398,6 +443,18 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
             <input className="input" value={f.destination} onChange={set("destination")} placeholder="The Old Barrow" />
           </label>
         </div>
+        {!log && (
+          <GateFields
+            campaign={campaign}
+            hubId={f.hub_id}
+            setHubId={(v) => setF({ ...f, hub_id: v })}
+            override={f.gate_override}
+            setOverride={(v) => setF({ ...f, gate_override: v })}
+            prereqs={prereqs}
+            setPrereqs={setPrereqs}
+            hexes={hexes}
+          />
+        )}
         <label className={`block ${field}`}>
           <span className={lbl}>Pitch</span>
           <textarea className="input min-h-28 font-serif" value={f.summary} onChange={set("summary")} />
@@ -491,5 +548,87 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
         <ErrorText error={save.error} />
       </div>
     </div>
+  );
+}
+
+type PrereqDraft = { kind: PrereqKind; id: string };
+
+function GateFields(props: {
+  campaign: Campaign;
+  hubId: string;
+  setHubId: (v: string) => void;
+  override: boolean;
+  setOverride: (v: boolean) => void;
+  prereqs: PrereqDraft[];
+  setPrereqs: (v: PrereqDraft[]) => void;
+  hexes: { id: string; label: string }[];
+}) {
+  const { campaign, hubId, setHubId, override, setOverride, prereqs, setPrereqs, hexes } = props;
+  const hubs = useHubs(campaign.id).data ?? [];
+  const leads = useLeads(campaign.id).data ?? [];
+  const [kind, setKind] = useState<PrereqKind>("rumour");
+  const options: { id: string; label: string }[] =
+    kind === "hub"
+      ? hubs.map((h) => ({ id: h.id, label: h.name }))
+      : kind === "hex"
+        ? hexes
+        : leads.filter((x) => x.kind === (kind === "rumour" ? "rumour" : "quest")).map((x) => ({ id: x.id, label: x.title }));
+  const name = (p: PrereqDraft) =>
+    (p.kind === "hub" ? hubs.find((h) => h.id === p.id)?.name : p.kind === "hex" ? hexes.find((h) => h.id === p.id)?.label : leads.find((x) => x.id === p.id)?.title) ?? "…";
+  const lbl = "text-xs font-semibold text-ink-500 uppercase";
+  return (
+    <fieldset className="space-y-2 rounded border border-ink-700/20 p-3 text-sm">
+      <legend className={`${lbl} px-1`}>Who can see it</legend>
+      <label className="block space-y-1">
+        <span className={lbl}>Starting hub</span>
+        <select className="input" value={hubId} onChange={(e) => setHubId(e.target.value)}>
+          <option value="">— (no hub: not gated by one)</option>
+          {hubs.map((h) => (
+            <option key={h.id} value={h.id}>
+              {h.name}
+              {h.discovered ? "" : " (undiscovered)"}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="space-y-1">
+        <span className={lbl}>Also requires</span>
+        {prereqs.map((p, i) => (
+          <div key={p.kind + p.id} className="flex items-center gap-2">
+            <span>
+              {PREREQ_LABEL[p.kind]}: {name(p)}
+            </span>
+            <button type="button" className="text-blood-600 underline" onClick={() => setPrereqs(prereqs.filter((_, j) => j !== i))}>
+              remove
+            </button>
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-2">
+          <select className="input w-44" value={kind} onChange={(e) => setKind(e.target.value as PrereqKind)}>
+            {Object.entries(PREREQ_LABEL).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+          <select
+            className="input w-56"
+            value=""
+            onChange={(e) => e.target.value && setPrereqs([...prereqs.filter((p) => !(p.kind === kind && p.id === e.target.value)), { kind, id: e.target.value }])}
+          >
+            <option value="">Add…</option>
+            {options.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} />
+        Show to players anyway (DM override)
+      </label>
+    </fieldset>
   );
 }

@@ -63,6 +63,9 @@ export default function CampaignLayout() {
           <NavLink to={`/c/${cid}/adventures`} className={link}>
             Adventures
           </NavLink>
+          <NavLink to={`/c/${cid}/hubs`} className={link}>
+            Hubs
+          </NavLink>
           <NavLink to={`/c/${cid}/characters`} className={link}>
             Characters
           </NavLink>

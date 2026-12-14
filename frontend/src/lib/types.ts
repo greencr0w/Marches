@@ -226,6 +226,55 @@ export interface Adventure {
   my_signup: Signup | null;
   signups: Signup[] | null;
   can_manage: boolean;
+  hub_id: string | null;
+  hub_name: string | null;
+  /** DMs only: every gate and whether players have met it. Empty for players. */
+  prerequisites: Prereq[];
+  gate_override: boolean;
+  visible_to_players: boolean;
+}
+
+export type PrereqKind = "hex" | "hub" | "rumour" | "quest" | "quest_done";
+
+export interface Prereq {
+  kind: PrereqKind;
+  id: string;
+  label: string;
+  met: boolean;
+}
+
+export interface Hub {
+  id: string;
+  campaign_id: string;
+  name: string;
+  summary: string;
+  image_id: string | null;
+  hex_id: string | null;
+  hex_label: string | null;
+  map_id: string | null;
+  discovered: boolean;
+  discovered_at: string | null;
+  dms: { user_id: string; name: string }[];
+  open_adventures: number;
+  known_leads: number;
+  dm_notes: string;
+  discover_with_hex: boolean;
+  can_manage: boolean;
+}
+
+export interface Lead {
+  id: string;
+  campaign_id: string;
+  hub_id: string | null;
+  hub_name: string | null;
+  kind: "quest" | "rumour";
+  title: string;
+  body: string;
+  status: "open" | "completed" | "failed";
+  known: boolean;
+  known_at: string | null;
+  dm_notes: string;
+  can_manage: boolean;
 }
 
 export interface Notification {

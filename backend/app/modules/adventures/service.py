@@ -72,18 +72,30 @@ def publish_due(db: Session, campaign_id: uuid.UUID | None = None) -> list[Adven
         adv.status = AdventureStatus.open.value
         adv.published_at = now
         announce_open(db, adv)
-    if due:
+    # Gated adventures are announced when players can first see them (hub found, rumour heard...).
+    from app.modules.hubs.gating import announce_unlocked
+
+    unlocked = announce_unlocked(db, campaign_id)
+    if due or unlocked or db.dirty:
         db.commit()
         flush_events(db)
     return due
 
 
 def announce_open(db: Session, adv: Adventure) -> None:
-    """An adventure just opened: tell members who opted in and have a character who qualifies."""
+    """An adventure just opened: tell members who opted in and have a character who qualifies.
+
+    Does nothing while the adventure is still gated (hub undiscovered, prerequisites unmet):
+    hubs.gating.announce_unlocked calls this again once players can see it.
+    """
     from app.modules.characters.models import Character, CharacterStatus
     from app.modules.characters.progress import xp_totals
+    from app.modules.hubs.gating import evaluate, players_can_see
     from app.rulesets import get_ruleset
 
+    if adv.announced_at is not None or not players_can_see(adv, evaluate(db, [adv])[adv.id]):
+        return
+    adv.announced_at = utcnow()
     enqueue(db, adv.campaign_id, "adventure", adv.id)
     opted = set(db.scalars(select(CampaignMember.user_id).where(
         CampaignMember.campaign_id == adv.campaign_id, CampaignMember.notify_new_adventures.is_(True),

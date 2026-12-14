@@ -10,7 +10,9 @@ import type {
   Campaign,
   Character,
   Currency,
+  Hub,
   JournalEntry,
+  Lead,
   Ledger,
   LedgerEntry,
   MapSummary,
@@ -136,6 +138,7 @@ export interface AdventureFilter {
   tag?: string;
   dm_id?: string;
   q?: string;
+  hub_id?: string;
 }
 
 export const useAdventures = (cid: string, f: AdventureFilter = {}) =>
@@ -165,3 +168,9 @@ export const useBalances = (cid: string, enabled = true) =>
 
 export const useAdventureRewards = (advId: string, enabled = true) =>
   useQuery({ queryKey: ["characters", "rewards", advId], queryFn: () => api.get<LedgerEntry[]>(`/adventures/${advId}/rewards`), enabled });
+
+export const useHubs = (cid: string) =>
+  useQuery({ queryKey: ["hubs", cid], queryFn: () => api.get<Hub[]>(`/campaigns/${cid}/hubs`) });
+
+export const useLeads = (cid: string, f: { hub_id?: string; kind?: string } = {}) =>
+  useQuery({ queryKey: ["hubs", "leads", cid, f], queryFn: () => api.get<Lead[]>(`/campaigns/${cid}/leads?${qs(f)}`) });
