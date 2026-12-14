@@ -5,9 +5,13 @@ import type {
   AvailabilityView,
   AttributeDef,
   AuditEntry,
+  BalanceRow,
   Campaign,
   Character,
+  Currency,
   JournalEntry,
+  Ledger,
+  LedgerEntry,
   MapSummary,
   MapView,
   Member,
@@ -128,3 +132,16 @@ export const useAvailability = (cid: string) =>
 
 export const useNotifications = () =>
   useQuery({ queryKey: ["notifications"], queryFn: () => api.get<Notification[]>("/notifications"), refetchInterval: 120_000 });
+
+export const useCurrencies = (cid: string) =>
+  useQuery({ queryKey: ["currencies", cid], queryFn: () => api.get<Currency[]>(`/campaigns/${cid}/currencies`) });
+
+// Under "characters" so the live characters.updated event refreshes them too.
+export const useLedger = (charId: string, enabled = true) =>
+  useQuery({ queryKey: ["characters", "ledger", charId], queryFn: () => api.get<Ledger>(`/characters/${charId}/ledger`), enabled });
+
+export const useBalances = (cid: string, enabled = true) =>
+  useQuery({ queryKey: ["characters", "balances", cid], queryFn: () => api.get<BalanceRow[]>(`/campaigns/${cid}/balances`), enabled });
+
+export const useAdventureRewards = (advId: string, enabled = true) =>
+  useQuery({ queryKey: ["characters", "rewards", advId], queryFn: () => api.get<LedgerEntry[]>(`/adventures/${advId}/rewards`), enabled });

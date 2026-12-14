@@ -145,6 +145,7 @@ export interface Character {
   created_at: string;
   can_edit: boolean;
   can_review: boolean;
+  balances: Record<string, number> | null;
 }
 
 export interface AttributeDef {
@@ -240,4 +241,44 @@ export interface AvailabilityView {
   mine: number[];
   heatmap: number[];
   respondents: number;
+}
+
+export interface Currency {
+  id: string;
+  key: string;
+  name: string;
+  system: boolean;
+  transferable: boolean;
+  reset_period: "none" | "weekly" | "monthly";
+  reset_to: number;
+  last_reset_at: string | null;
+}
+
+export interface LedgerEntry {
+  id: string;
+  created_at: string;
+  character_id: string;
+  character_name: string;
+  currency: string;
+  amount: number;
+  kind: "reward" | "manual" | "correction" | "transfer" | "reset" | "purchase";
+  reason: string;
+  author_name: string | null;
+  adventure_id: string | null;
+  adventure_title: string | null;
+  corrects_id: string | null;
+  corrected: boolean;
+}
+
+export interface Ledger {
+  balances: Record<string, number>;
+  entries: LedgerEntry[];
+}
+
+export interface BalanceRow {
+  character_id: string;
+  character_name: string;
+  owner_name: string | null;
+  level: number;
+  balances: Record<string, number>;
 }

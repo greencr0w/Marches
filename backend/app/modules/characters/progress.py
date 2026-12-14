@@ -1,4 +1,4 @@
-"""XP and money totals for characters. Starting values plus the rewards ledger (added in 2c)."""
+"""XP totals for characters: starting XP plus the rewards ledger."""
 
 import uuid
 
@@ -8,4 +8,8 @@ from app.modules.characters.models import Character
 
 
 def xp_totals(db: Session, chars: list[Character]) -> dict[uuid.UUID, int]:
-    return {c.id: c.starting_xp for c in chars}
+    from app.modules.ledger.models import XP
+    from app.modules.ledger.service import balances
+
+    bal = balances(db, chars)
+    return {c.id: bal.get(c.id, {}).get(XP, c.starting_xp) for c in chars}

@@ -8,6 +8,7 @@ celery_app = Celery("marches", broker=get_settings().redis_url, backend=None)
 celery_app.conf.update(task_ignore_result=True, timezone="UTC", broker_connection_retry_on_startup=True)
 celery_app.conf.beat_schedule = {
     "publish-scheduled-adventures": {"task": "marches.publish_due", "schedule": 60.0},
+    "currency-resets": {"task": "marches.currency_resets", "schedule": 15 * 60.0},
 }
 
 
@@ -29,6 +30,23 @@ def publish_due_task() -> int:
         for adv in due:
             publish(adv.campaign_id, "adventures.updated", adventure_id=adv.id)
         return len(due)
+    finally:
+        db.close()
+
+
+@celery_app.task(name="marches.currency_resets")
+def currency_resets_task() -> int:
+    import app.models  # noqa: F401
+    from app.core.db import get_db
+    from app.modules.ledger.service import apply_reset, due_resets
+
+    db = next(get_db())
+    try:
+        n = 0
+        for cur in due_resets(db):
+            n += apply_reset(db, cur, author_id=None)
+        db.commit()
+        return n
     finally:
         db.close()
 

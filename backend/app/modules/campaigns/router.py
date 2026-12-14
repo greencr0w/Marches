@@ -15,6 +15,7 @@ from app.modules.campaigns.schemas import (
     MemberOut,
     MemberPatch,
 )
+from app.modules.ledger.service import ensure_system_currencies
 from app.modules.maps.models import HexMap
 from app.rulesets import get_ruleset
 
@@ -68,6 +69,7 @@ def create_campaign(body: CampaignIn, user: CurrentUser, db: DB) -> CampaignOut:
     db.flush()
     db.add(CampaignMember(campaign_id=c.id, user_id=user.id, role=Role.admin.value))
     db.add(HexMap(campaign_id=c.id, name="World map"))
+    ensure_system_currencies(db, c.id)
     audit(db, "campaign.create", actor_id=user.id, campaign_id=c.id, target_type="campaign", target_id=c.id)
     db.commit()
     return _out(Membership(c, user, Role.admin))

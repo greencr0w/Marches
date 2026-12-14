@@ -80,6 +80,7 @@ class CharacterOut(BaseModel):
     starting_gold: int
     xp: int
     level: int
+    balances: dict[str, int] | None  # owner and DMs only
     attributes: dict[str, Any]
     review_note: str
     approved_at: datetime | None

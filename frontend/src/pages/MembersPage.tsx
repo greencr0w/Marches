@@ -1,5 +1,6 @@
 import { useOutletContext } from "react-router-dom";
 import { AttributeEditor, CampaignSettings } from "../components/CampaignSettings";
+import { CurrencyEditor } from "../components/Ledger";
 import { ErrorText, RoleBadge } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction, useAudit, useMembers } from "../lib/queries";
@@ -64,6 +65,7 @@ export default function MembersPage() {
 
       {isAdmin && <CampaignSettings key={c.id + c.timezone} c={c} />}
       {isAdmin && <AttributeEditor cid={c.id} />}
+      {isAdmin && <CurrencyEditor cid={c.id} />}
 
       {isAdmin && (
         <section className="card">

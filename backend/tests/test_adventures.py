@@ -1,23 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-import pytest
 from sqlalchemy import text
-
-
-@pytest.fixture
-def party(world, make_user):
-    """world + auto-approved characters for p1, p2 and two more players."""
-    admin = world["admin"]
-    admin.patch(f"/api/campaigns/{world['cid']}", json={"char_auto_approve": True, "timezone": "Europe/London"})
-    for name in ("p3", "p4"):
-        u = make_user(name)
-        code = admin.get(f"/api/campaigns/{world['cid']}").json()["join_code"]
-        u.post("/api/campaigns/join", json={"code": code})
-        world[name] = u
-    for p in ("p1", "p2", "p3", "p4"):
-        c = world[p].post(f"/api/campaigns/{world['cid']}/characters", json={"name": f"{p}-hero"}).json()
-        world[p + "c"] = c["id"]
-    return world
 
 
 def future(days=3, hour=19):

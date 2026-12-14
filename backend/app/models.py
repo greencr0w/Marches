@@ -5,6 +5,7 @@ from app.modules.adventures.models import Adventure, Availability, Signup  # noq
 from app.modules.campaigns.models import Campaign, CampaignMember  # noqa: F401
 from app.modules.characters.models import Character, CharacterAttributeDef  # noqa: F401
 from app.modules.journals.models import JournalEntry, JournalLink  # noqa: F401
+from app.modules.ledger.models import Currency, LedgerEntry  # noqa: F401
 from app.modules.maps.models import HexCell, HexMap, MapMarker, TileDefinition  # noqa: F401
 from app.modules.media.models import MediaFile  # noqa: F401
 from app.modules.notifications.models import Notification  # noqa: F401

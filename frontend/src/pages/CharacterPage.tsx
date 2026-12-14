@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { LedgerPanel } from "../components/Ledger";
 import { CharStatusBadge, ErrorText, Portrait } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction, useAttributeDefs, useCharacter, useMe, useMembers, useRulesets } from "../lib/queries";
@@ -79,6 +80,8 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
         Started with {x.starting_xp.toLocaleString()} XP and {x.starting_gold.toLocaleString()} gp
         {x.approved_at && `, approved ${new Date(x.approved_at).toLocaleDateString()}`}.
       </section>
+
+      {x.balances && <LedgerPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />}
 
       {x.can_edit && <Actions campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} onEdit={() => setEditing(true)} />}
     </div>

@@ -18,7 +18,6 @@ from app.modules.characters.models import (
     CharacterAttributeDef,
     CharacterStatus,
 )
-from app.modules.characters.progress import xp_totals
 from app.modules.characters.schemas import (
     AttributeDefIn,
     AttributeDefOut,
@@ -29,6 +28,8 @@ from app.modules.characters.schemas import (
     ReviewIn,
     StatusIn,
 )
+from app.modules.ledger.models import XP
+from app.modules.ledger.service import balances
 from app.modules.media.models import MediaFile
 from app.modules.users.models import User
 from app.rulesets import get_ruleset
@@ -51,14 +52,14 @@ def _visible(c: Character, m: Membership) -> bool:
 
 def to_out(db: Session, m: Membership, chars: list[Character]) -> list[CharacterOut]:
     ruleset = get_ruleset(m.campaign.ruleset_key)
-    xp = xp_totals(db, chars)
+    bal = balances(db, chars)
     owner_ids = {c.owner_id for c in chars if c.owner_id}
     names = (
         {u.id: u.display_name for u in db.scalars(select(User).where(User.id.in_(owner_ids)))} if owner_ids else {}
     )
     out = []
     for c in chars:
-        total = xp.get(c.id, c.starting_xp)
+        total = bal.get(c.id, {}).get(XP, c.starting_xp)
         out.append(
             CharacterOut(
                 id=c.id, campaign_id=c.campaign_id, owner_id=c.owner_id,
@@ -66,6 +67,7 @@ def to_out(db: Session, m: Membership, chars: list[Character]) -> list[Character
                 char_class=c.char_class, background=c.background, biography=c.biography, sheet_url=c.sheet_url,
                 portrait_id=c.portrait_id, status=c.status, is_placeholder=c.is_placeholder,
                 starting_xp=c.starting_xp, starting_gold=c.starting_gold, xp=total, level=ruleset.level_for_xp(total),
+                balances=bal.get(c.id) if _can_edit(c, m) else None,
                 attributes=c.attributes or {}, review_note=c.review_note if _can_edit(c, m) else "",
                 approved_at=c.approved_at, created_at=c.created_at, can_edit=_can_edit(c, m),
                 can_review=m.is_dm and c.status == CharacterStatus.pending.value,

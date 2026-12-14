@@ -21,8 +21,10 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 |---|---|
 | ![Placing terrain tiles from the tile library](docs/screenshots/dm-tiles.png) | ![A DM reviewing player notes](docs/screenshots/dm-review.png) |
 | *DMs place and rotate tiles from a library, with custom art.* | *Player notes stay private until a DM approves them.* |
-| ![Members, roles and the audit log](docs/screenshots/admin.png) | |
-| *A site admin manages roles; every change is in the audit log.* | |
+| ![Members, roles and the audit log](docs/screenshots/admin.png) | ![A character's purse and ledger history](docs/screenshots/character-ledger.png) |
+| *A site admin manages roles; every change is in the audit log.* | *Every XP and gold change has a reason and an author.* |
+| ![Handing out rewards after a session](docs/screenshots/dm-rewards.png) | |
+| *After a session the DM rewards everyone who attended in one go.* | |
 
 > Status: early development. This is milestone 1 of the
 > [proposal](#roadmap), plus working prototypes of the map and the chronicle.
@@ -50,6 +52,13 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   when a seat opens, first come first served or whoever has played least in the last 30 days.
   DMs see a fairness column (new player, last played, sessions this month), mark attendance when
   the adventure is done, and can check a weekly **availability heatmap**.
+- **Rewards ledger**: every change to XP, gold or a custom currency is an entry with a reason,
+  an author and (for rewards) the adventure it came from. After a session the DM hands out rewards
+  to everyone who attended in one form, with extras per character; levels follow from XP.
+  Mistakes are fixed with correction entries, never edits, so the history stays honest. Players
+  can give gold (or any currency the admin allows) to other characters. Admins can add currencies
+  such as downtime days, with an optional weekly or monthly reset in the campaign's time zone.
+  Balances are visible only to the character's player and the DMs.
 - **Notifications** in the app for confirmations, promotions, approvals, cancellations and
   reschedules (the Discord bot will deliver the same ones as DMs).
 - **World map**: a hex grid (pointy- or flat-top, axial coordinates) where DMs place
@@ -67,12 +76,12 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 ## Roadmap
 
 1. **Foundations**: sign-in, campaigns, roles, audit log *(done)*
-2. **Characters and sessions**: characters, adventures, signups and waitlists *(done)*;
-   rewards ledger, Discord integration
+2. **Characters and sessions**: characters, adventures, signups and waitlists, rewards ledger
+   *(done)*; Discord integration
 3. **Journals and knowledge**: catch-up views, search, links to NPCs and places *(started)*
 4. **World maps**: tile placement, fog of war, progressive reveal *(started)*; regional image maps, annotations, imports
 5. **Hubs and world**: hub towns with their own DMs, NPCs, factions, quests, rumours
-6. **Economy and downtime**: item catalogue, merchants, currency ledger, trades, crafting
+6. **Economy and downtime**: item catalogue, merchants, trades, crafting (the currency ledger is done)
 7. **Integrations**: D&D Beyond where possible, VTT links, optional AI summaries, more rulesets
 8. **Production release**: security review, load and restore tests, documentation
 
