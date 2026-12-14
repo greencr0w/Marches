@@ -53,6 +53,7 @@ export interface MapSummary {
   hex_scale_miles: number;
   cols: number;
   rows: number;
+  visible_to_players: boolean;
 }
 
 export interface Tile {
@@ -64,6 +65,7 @@ export interface Tile {
   color: string;
   glyph: string;
   image_id: string | null;
+  dm_only: boolean;
 }
 
 export interface Cell {

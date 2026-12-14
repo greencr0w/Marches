@@ -13,6 +13,7 @@ class MapIn(BaseModel):
     hex_scale_miles: float = Field(default=6.0, gt=0, le=1000)
     cols: int = Field(default=31, ge=1, le=200)
     rows: int = Field(default=31, ge=1, le=200)
+    visible_to_players: bool = True
 
 
 class MapPatch(BaseModel):
@@ -20,6 +21,7 @@ class MapPatch(BaseModel):
     hex_scale_miles: float | None = Field(default=None, gt=0, le=1000)
     cols: int | None = Field(default=None, ge=1, le=200)
     rows: int | None = Field(default=None, ge=1, le=200)
+    visible_to_players: bool | None = None
 
 
 class MapSummary(BaseModel):
@@ -32,6 +34,7 @@ class MapSummary(BaseModel):
     hex_scale_miles: float
     cols: int
     rows: int
+    visible_to_players: bool
 
 
 class TileOut(BaseModel):
@@ -45,6 +48,7 @@ class TileOut(BaseModel):
     color: str
     glyph: str
     image_id: uuid.UUID | None
+    dm_only: bool
 
 
 class TileIn(BaseModel):
@@ -54,6 +58,14 @@ class TileIn(BaseModel):
     color: str = Field(default="#cccccc", pattern=r"^#[0-9a-fA-F]{6}$")
     glyph: str = Field(default="", max_length=8)
     image_id: uuid.UUID | None = None
+    dm_only: bool = False
+
+
+class TilePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    glyph: str | None = Field(default=None, max_length=8)
+    dm_only: bool | None = None
 
 
 class CellIn(BaseModel):
@@ -62,6 +74,18 @@ class CellIn(BaseModel):
     visibility: VisibilityT = "unknown"
     label: str = Field(default="", max_length=120)
     dm_notes: str = Field(default="", max_length=10000)
+
+
+class CellAt(CellIn):
+    q: int
+    r: int
+
+
+class CellBatchIn(BaseModel):
+    """Several hexes in one go: a painted stroke, a flood fill, or an undo."""
+
+    set: list[CellAt] = Field(default_factory=list, max_length=5000)
+    clear: list["Coord"] = Field(default_factory=list, max_length=5000)
 
 
 class CellOut(BaseModel):
@@ -119,3 +143,6 @@ class Coord(BaseModel):
 class RevealIn(BaseModel):
     cells: list[Coord] = Field(min_length=1, max_length=2000)
     reveal: bool = True
+
+
+CellBatchIn.model_rebuild()

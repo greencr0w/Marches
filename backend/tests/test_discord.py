@@ -234,3 +234,25 @@ def test_character_threads(world, engine):
     bot.ack(items=[{"id": item["id"], "ok": True}])
     world["dm"].post(f"/api/campaigns/{cid}/characters", json={"name": "Old Tom", "is_placeholder": True})
     assert [i["action"] for i in bot.outbox()["items"]] == ["skip"]
+
+
+def test_partial_failure_keeps_the_new_thread(linked):
+    """The post was created but the event step failed: the retry must edit that post, not make another."""
+    bot = linked["bot"]
+    bot.ack(items=[{"id": i["id"], "ok": True} for i in bot.outbox()["items"]])
+    a = create(linked, starts_at_local=(datetime.now(UTC) + timedelta(days=3)).strftime("%Y-%m-%dT19:30"))
+    item = bot.outbox()["items"][0]
+    bot.ack(items=[{"id": item["id"], "ok": False, "error": "event refused", "thread_id": "777777777777777777"}])
+    retry = bot.outbox()["items"][0]
+    assert retry["id"] == item["id"] and retry["thread_id"] == "777777777777777777"
+    assert a["id"] in retry["link"]
+
+
+def test_dms_are_handed_out_once(linked):
+    bot = linked["bot"]
+    a = create(linked, signup_mode="approval")
+    signup(linked, "p1", a["id"])
+    first = [n for n in bot.outbox()["notifications"] if n["kind"] == "signup.pending"]
+    assert len(first) == 1
+    # No acknowledgement arrives (the bot crashed, or a second bot polls): still not sent again.
+    assert not [n for n in bot.outbox()["notifications"] if n["kind"] == "signup.pending"]

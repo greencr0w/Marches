@@ -46,14 +46,19 @@ services:
   marches-api:
     <<: *backend
     container_name: marches-api
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    # Applies any pending database migrations first (under a lock), then starts the API, so an
+    # upgrade can't run new code on an old schema.
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips "*"
     mem_limit: 1g
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status==200 else 1)"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 30s
+      start_period: 60s
     networks:
       - internal
       - egress
@@ -62,7 +67,8 @@ services:
   marches-migrate:
     <<: *backend
     container_name: marches-migrate
-    # One-shot: applies Alembic migrations, then exits. Run before starting/upgrading the api.
+    # One-shot: applies Alembic migrations, then exits. The API also does this on start;
+    # this is for running them by hand (e.g. to see the output before an upgrade).
     command: ["alembic", "upgrade", "head"]
     restart: "no"
     profiles: ["migrate"]
@@ -73,6 +79,15 @@ services:
     # Explicit concurrency: Celery's default is one process per core (24 on this host).
     command: ["celery", "-A", "app.worker", "worker", "--concurrency=2", "--loglevel=INFO"]
     mem_limit: 1g
+    depends_on:
+      marches-api:
+        condition: service_healthy  # waits for migrations
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.worker inspect ping -d celery@$$HOSTNAME --timeout 10 | grep -q pong"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 60s
 
   marches-scheduler:
     <<: *backend
@@ -80,6 +95,16 @@ services:
     command: ["celery", "-A", "app.worker", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
     mem_limit: 256m
     volumes: []
+    depends_on:
+      marches-api:
+        condition: service_healthy
+    # Healthy while the every-minute job keeps running (needs this scheduler and the worker).
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.cli", "check-heartbeat", "publish_due"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
 
   marches-discord-bot:
     image: ghcr.io/greencr0w/marches-discord-bot:${MARCHES_VERSION}
@@ -89,6 +114,13 @@ services:
     environment:
       MARCHES_API_URL: http://marches-api:8000/api
     mem_limit: 256m
+    # The bot touches this file every poll (and every minute while idle without tokens).
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time()-os.path.getmtime('/tmp/marches-bot-alive')<180 else 1)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     depends_on:
       marches-api:
         condition: service_healthy
@@ -143,18 +175,39 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: ${POSTGRES_DB}
       KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
-    # Nightly custom-format dump + tarball of uploads, pruned after KEEP_DAYS.
+      BACKUP_AT: ${BACKUP_AT:-03:30}
+      TZ: ${BACKUP_TZ:-Europe/London}
+    # Daily at BACKUP_AT: custom-format dump + tarball of uploads, checked, then pruned after KEEP_DAYS.
+    # /backups/LAST_OK is touched only when both succeed; the healthcheck turns red if it's over 26 h old.
     # These are LOCAL copies: sync ./backups off this server (see README).
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        while true; do
+        run() {
           ts=$$(date +%Y-%m-%d_%H%M)
-          pg_dump -Fc -f /backups/marches-db-$$ts.dump && echo "db dump ok $$ts"
-          tar -czf /backups/marches-storage-$$ts.tar.gz -C /storage . && echo "storage archive ok $$ts"
-          find /backups -type f -mtime +$$KEEP_DAYS -delete
-          sleep 86400
+          if pg_dump -Fc -f /backups/marches-db-$$ts.dump.part \
+             && pg_restore --list /backups/marches-db-$$ts.dump.part > /dev/null \
+             && mv /backups/marches-db-$$ts.dump.part /backups/marches-db-$$ts.dump \
+             && tar -czf /backups/marches-storage-$$ts.tar.gz -C /storage . ; then
+            touch /backups/LAST_OK && echo "backup ok $$ts"
+          else
+            rm -f /backups/*.part; echo "BACKUP FAILED $$ts" >&2
+          fi
+          find /backups -type f -name 'marches-*' -mtime +$$KEEP_DAYS -delete
+        }
+        [ -f /backups/LAST_OK ] || run   # first start: take one straight away
+        while true; do
+          now=$$(date +%s); target=$$(date -d "$$BACKUP_AT" +%s)
+          [ $$target -le $$now ] && target=$$((target + 86400))
+          sleep $$((target - now))
+          run
         done
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /backups/LAST_OK -mmin -1560 2>/dev/null)\""]
+      interval: 10m
+      timeout: 10s
+      retries: 1
+      start_period: 10m
     volumes:
       - ./backups:/backups
       - ./storage:/storage:ro

@@ -112,16 +112,18 @@ class MarchesBot(discord.Client):
         except ApiError as e:
             log.warning("Outbox unavailable: %s", e.message)
             return
-        sent = []
+        touch_heartbeat()
+        # Marches marks DMs as sent when it hands them out, so they need no acknowledgement.
         for n in box["notifications"]:
             await self.send_dm(n)
-            sent.append(n["id"])  # also when DMs are closed: retrying won't help
-        acks = [await self.run_item(item) for item in box["items"]]
-        if sent or acks:
+        # Acknowledge each item as soon as it's done: if the bot stops halfway through a batch, the
+        # finished ones must not be redone (that would mean duplicate forum posts and messages).
+        for item in box["items"]:
+            ack = await self.run_item(item)
             try:
-                await self.api.call("POST", "/bot/outbox/ack", json={"notifications": sent, "items": acks})
+                await self.api.call("POST", "/bot/outbox/ack", json={"items": [ack]})
             except ApiError as e:
-                log.warning("Could not acknowledge outbox: %s", e.message)
+                log.warning("Could not acknowledge outbox item %s: %s", item["id"], e.message)
 
     async def send_dm(self, n: dict) -> None:
         try:
@@ -135,10 +137,12 @@ class MarchesBot(discord.Client):
 
     async def run_item(self, item: dict) -> dict:
         ack: dict[str, Any] = {"id": item["id"], "ok": True}
+        made: dict[str, Any] = {}  # ids of what was created, kept even if a later step fails
         try:
             action = item.get("action")
             if action == "upsert":
-                ack.update(await self.upsert_thread(item))
+                await self.upsert_thread(item, made)
+                ack.update(made)
             elif action == "roles":
                 await self.apply_roles(item)
             elif action == "sync":
@@ -150,11 +154,10 @@ class MarchesBot(discord.Client):
                 await self.archive_thread(item)
         except (discord.HTTPException, ApiError, ValueError, KeyError) as e:
             log.warning("Outbox item %s (%s) failed: %s", item["id"], item.get("kind"), e)
-            ack = {"id": item["id"], "ok": False, "error": str(e)[:1900]}
+            ack = {"id": item["id"], "ok": False, "error": str(e)[:1900], **made}
         return ack
 
-    async def upsert_thread(self, p: dict) -> dict:
-        out: dict[str, Any] = {}
+    async def upsert_thread(self, p: dict, out: dict[str, Any]) -> None:
         view = build_view(p.get("buttons", []), p.get("link"))
         thread: Any = None
         if p.get("thread_id"):
@@ -186,7 +189,6 @@ class MarchesBot(discord.Client):
                 out["event_id"] = event_id
         if p.get("archive"):
             await thread.edit(archived=True, locked=True)
-        return out
 
     async def upsert_event(self, guild: discord.Guild, event_id: str | None, ev: dict) -> str | None:
         """Returns the event id to store, or "" once deleted."""
@@ -450,12 +452,25 @@ def build_commands(bot: MarchesBot) -> app_commands.Group:
     return group
 
 
+HEARTBEAT = os.environ.get("HEARTBEAT_FILE", "/tmp/marches-bot-alive")
+
+
+def touch_heartbeat() -> None:
+    """The container healthcheck looks at this file's age."""
+    try:
+        with open(HEARTBEAT, "w") as f:
+            f.write(str(time.time()))
+    except OSError as e:
+        log.warning("Could not write heartbeat: %s", e)
+
+
 def main() -> None:
     if not TOKEN or len(BOT_API_TOKEN) < 32:
         # Idle instead of exiting so `restart: unless-stopped` doesn't crash-loop before setup.
         log.warning("DISCORD_BOT_TOKEN or BOT_API_TOKEN (32+ characters) is not set; the bot is idle.")
         while True:
-            time.sleep(3600)
+            touch_heartbeat()
+            time.sleep(60)
     MarchesBot().run(TOKEN, log_handler=None)
 
 

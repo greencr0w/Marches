@@ -2,7 +2,8 @@ import uuid
 from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select, type_coerce
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -37,6 +38,7 @@ from app.modules.adventures.service import (
     adventure_link,
     announce_open,
     check_conflict,
+    confirmed_count,
     counts,
     fairness,
     fill_seats,
@@ -80,8 +82,14 @@ def _load(db: Session, adv_id: uuid.UUID, user: User) -> tuple[Adventure, Member
     return adv, m
 
 
+def _lock(db: Session, adv: Adventure) -> None:
+    """Serialise seat changes on one adventure: without this, simultaneous signups all see a free seat."""
+    db.refresh(adv, with_for_update=True)
+
+
 def _manage(db: Session, adv_id: uuid.UUID, user: User) -> tuple[Adventure, Membership]:
     adv, m = _load(db, adv_id, user)
+    _lock(db, adv)
     if not _can_manage(adv, m):
         raise HTTPException(403, "Only this adventure's DM or a campaign admin can do that")
     return adv, m
@@ -102,17 +110,29 @@ def _check_hex(db: Session, campaign_id: uuid.UUID, hex_id: uuid.UUID | None) ->
         raise HTTPException(422, "Unknown starting hex")
 
 
+class _Lookups:
+    """Characters, players and XP for a batch of signups, fetched in a few queries."""
+
+    def __init__(self, db: Session, signups: list[Signup]):
+        ids = {s.character_id for s in signups}
+        self.chars = {c.id: c for c in db.scalars(select(Character).where(Character.id.in_(ids)))} if ids else {}
+        uids = {s.user_id for s in signups}
+        self.users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(uids)))} if uids else {}
+        self.xp = xp_totals(db, list(self.chars.values()))
+
+
 def _signup_out(
-    db: Session, adv: Adventure, m: Membership, signups: list[Signup], *, with_fairness: bool
+    db: Session, adv: Adventure, m: Membership, signups: list[Signup], *, with_fairness: bool,
+    lookups: _Lookups | None = None,
 ) -> list[SignupOut]:
     if not signups:
         return []
-    chars = {c.id: c for c in db.scalars(select(Character).where(Character.id.in_({s.character_id for s in signups})))}
-    users = {u.id: u for u in db.scalars(select(User).where(User.id.in_({s.user_id for s in signups})))}
-    xp = xp_totals(db, list(chars.values()))
+    lk = lookups or _Lookups(db, signups)
+    chars, users, xp = lk.chars, lk.users, lk.xp
     ruleset = get_ruleset(m.campaign.ruleset_key)
     fair = fairness(db, adv.campaign_id, {s.user_id for s in signups}) if with_fairness else {}
-    order = {s.id: i + 1 for i, s in enumerate(waitlist(db, adv))}
+    needs_order = any(s.status == SignupStatus.waitlisted.value for s in signups)
+    order = {s.id: i + 1 for i, s in enumerate(waitlist(db, adv))} if needs_order else {}
     manage = _can_manage(adv, m)
     out = []
     for s in signups:
@@ -137,6 +157,7 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
         Signup.adventure_id.in_([a.id for a in advs]), Signup.user_id == m.user.id,
         Signup.status.in_((*ACTIVE_SIGNUP, SignupStatus.attended.value, SignupStatus.no_show.value)),
     ))}
+    mine_lookups = _Lookups(db, list(mine.values()))
     out = []
     for a in advs:
         c = n[a.id]
@@ -157,7 +178,7 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
             state=state(a, c.get("confirmed", 0)), publish_at=a.publish_at, signup_mode=a.signup_mode,
             cancelled_reason=a.cancelled_reason, confirmed=c.get("confirmed", 0),
             waitlisted=c.get("waitlisted", 0), pending=c.get("pending", 0),
-            my_signup=_signup_out(db, a, m, [my], with_fairness=False)[0] if my else None,
+            my_signup=_signup_out(db, a, m, [my], with_fairness=False, lookups=mine_lookups)[0] if my else None,
             signups=signups, can_manage=_can_manage(a, m),
         ))
     return out
@@ -203,13 +224,34 @@ def list_adventures(
         stmt = stmt.where(Adventure.level_min <= level, Adventure.level_max >= level)
     if q:
         stmt = stmt.where(Adventure.title.ilike(f"%{q.strip()[:80]}%"))
-    advs = list(db.scalars(stmt.limit(min(max(limit, 1), 300))))
     if tag:
-        advs = [a for a in advs if tag in (a.tags or [])]
-    out = _out(db, m, advs)
+        stmt = stmt.where(type_coerce(Adventure.tags, JSONB).contains([tag]))
     if state_filter:
-        out = [a for a in out if a.state == state_filter]
-    return out
+        stmt = _where_state(stmt, state_filter, now)
+    advs = list(db.scalars(stmt.limit(min(max(limit, 1), 300))))
+    return _out(db, m, advs)
+
+
+def _where_state(stmt, state_filter: str, now):
+    """SQL version of service.state(), so filters apply before the row limit."""
+    seats = (
+        select(func.count()).select_from(Signup)
+        .where(Signup.adventure_id == Adventure.id, Signup.status == SignupStatus.confirmed.value)
+        .scalar_subquery()
+    )
+    draft = Adventure.status == AdventureStatus.draft.value
+    is_open = Adventure.status == AdventureStatus.open.value
+    match state_filter:
+        case "scheduled":
+            return stmt.where(draft, Adventure.publish_at.is_not(None), Adventure.publish_at > now)
+        case "draft":
+            return stmt.where(draft, or_(Adventure.publish_at.is_(None), Adventure.publish_at <= now))
+        case "full":
+            return stmt.where(is_open, seats >= Adventure.max_players)
+        case "open":
+            return stmt.where(is_open, seats < Adventure.max_players)
+        case _:
+            return stmt.where(Adventure.status == state_filter)
 
 
 @router.get("/adventures/{adv_id}", response_model=AdventureOut)
@@ -276,6 +318,18 @@ def update_adventure(adv_id: uuid.UUID, body: AdventurePatch, user: CurrentUser,
         setattr(adv, k, v)
     if adv.min_players > adv.max_players or adv.level_min > adv.level_max:
         raise HTTPException(422, "Minimums can't exceed maximums")
+    if "max_players" in changes and adv.status == AdventureStatus.open.value:
+        confirmed = confirmed_count(db, adv)
+        if adv.max_players < confirmed:
+            raise HTTPException(
+                409, f"{confirmed} players are already confirmed; remove some before lowering the seats to "
+                     f"{adv.max_players}")
+    if changes.get("signup_mode") == "auto":
+        # Nobody is left waiting on a DM decision that no longer exists.
+        for s in db.scalars(select(Signup).where(
+            Signup.adventure_id == adv.id, Signup.status == SignupStatus.pending.value
+        ).order_by(Signup.queued_at)):
+            seat_or_waitlist(db, adv, s)
     fill_seats(db, adv)  # more seats may have opened
     if adv.status == AdventureStatus.open.value and old_start != adv.starts_at:
         for s in db.scalars(select(Signup).where(Signup.adventure_id == adv.id, Signup.status.in_(ACTIVE_SIGNUP))):
@@ -372,6 +426,9 @@ def log_past_session(campaign_id: uuid.UUID, body: LogIn, user: CurrentUser, db:
         raise HTTPException(422, "Unknown character")
     if len({c.owner_id for c in chars}) != len(chars):
         raise HTTPException(422, "Only one character per player")
+    if body.dm_id and body.dm_id != user.id:
+        require(m, Role.admin)
+        _check_dm(db, campaign_id, body.dm_id)
     start = parse_local(body.starts_at_local, m.campaign.timezone)
     data = body.model_dump(exclude={"starts_at_local", "publish", "publish_at_local", "dm_id", "signup_mode",
                                     "character_ids"})
@@ -396,6 +453,7 @@ def log_past_session(campaign_id: uuid.UUID, body: LogIn, user: CurrentUser, db:
 @router.post("/adventures/{adv_id}/signups", response_model=AdventureOut, status_code=201)
 def sign_up(adv_id: uuid.UUID, body: SignupIn, user: CurrentUser, db: DB) -> AdventureOut:
     adv, m = _load(db, adv_id, user)
+    _lock(db, adv)
     if adv.status != AdventureStatus.open.value:
         raise HTTPException(409, "Signups aren't open for this adventure")
     if adv.dm_id == user.id:
@@ -434,6 +492,8 @@ def _load_signup(db: Session, signup_id: uuid.UUID, user: User) -> tuple[Signup,
     if s is None:
         raise HTTPException(404, "Signup not found")
     adv, m = _load(db, s.adventure_id, user)
+    _lock(db, adv)
+    db.refresh(s)
     return s, adv, m
 
 

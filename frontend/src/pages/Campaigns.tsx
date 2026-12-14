@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Empty, ErrorText, RoleBadge } from "../components/ui";
 import { api } from "../lib/api";
@@ -18,10 +18,14 @@ export default function Campaigns() {
   const join = useAction((c: string) => api.post<Campaign>("/campaigns/join", { code: c }), [["campaigns"]]);
   const create = useAction((n: string) => api.post<Campaign>("/campaigns", { name: n }), [["campaigns"]]);
 
-  const logout = async () => {
-    await api.post("/auth/logout");
+  const logout = async (everywhere = false) => {
+    if (everywhere && !window.confirm("Sign out on every device, including this one?")) return;
+    await api.post(`/auth/logout${everywhere ? "?everywhere=true" : ""}`);
     qc.setQueryData(["me"], null);
   };
+  useEffect(() => {
+    document.title = "Your campaigns · Marches";
+  }, []);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-6">
@@ -30,8 +34,11 @@ export default function Campaigns() {
         <div className="flex items-center gap-3 text-sm">
           <span>{me.display_name}</span>
           <ThemePicker />
-          <button className="btn" onClick={logout}>
+          <button className="btn" onClick={() => logout()}>
             Sign out
+          </button>
+          <button className="text-xs underline" onClick={() => logout(true)} title="Also signs out other browsers and phones">
+            Sign out everywhere
           </button>
         </div>
       </header>

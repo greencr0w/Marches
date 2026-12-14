@@ -12,6 +12,11 @@ class Settings(BaseSettings):
     public_url: str = "http://localhost:5173"
     storage_path: str = "./storage"
     max_upload_mb: int = 25
+    # Total uploads per campaign, and uploads per person per hour.
+    campaign_storage_mb: int = 2000
+    uploads_per_hour: int = 30
+    # Serve the interactive API docs at /api/docs (always on with DEV_LOGIN).
+    api_docs: bool = False
 
     discord_client_id: str = ""
     discord_client_secret: str = ""

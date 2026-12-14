@@ -1,4 +1,6 @@
+import logging
 import secrets
+import threading
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -12,7 +14,8 @@ from sqlalchemy.orm import Session
 from app.core.audit import audit
 from app.core.config import get_settings
 from app.core.db import utcnow
-from app.core.deps import DB, CurrentUser
+from app.core.deps import DB, CurrentUser, user_from_request
+from app.core.events import _client as _redis
 from app.core.passwords import DUMMY_HASH, check_strength, hash_password, verify_password
 from app.core.security import (
     check_state,
@@ -56,7 +59,15 @@ def me(user: CurrentUser) -> User:
 
 
 @router.post("/logout", status_code=204)
-def logout(response: Response) -> None:
+def logout(request: Request, response: Response, db: DB, everywhere: bool = False) -> None:
+    """Sign out here. With everywhere=true, also invalidate every other session cookie (other
+    devices, or a cookie that may have been copied)."""
+    if everywhere:
+        user = user_from_request(request, db)
+        if user is not None:
+            user.session_version += 1
+            audit(db, "user.logout.everywhere", actor_id=user.id, target_type="user", target_id=user.id)
+            db.commit()
     clear_session(response)
 
 
@@ -91,12 +102,23 @@ def discord_login() -> RedirectResponse:
     return resp
 
 
+def _login_error(reason: str) -> RedirectResponse:
+    """Back to the sign-in page with a message, instead of a bare JSON error in the browser."""
+    resp = RedirectResponse(get_settings().public_url.rstrip("/") + "/login?" + urlencode({"error": reason}), 302)
+    resp.delete_cookie(STATE_COOKIE)
+    return resp
+
+
 @router.get("/discord/callback")
-def discord_callback(request: Request, db: DB, code: str = "", state: str = "") -> RedirectResponse:
+def discord_callback(
+    request: Request, db: DB, code: str = "", state: str = "", error: str = ""
+) -> RedirectResponse:
     s = get_settings()
+    if error:
+        return _login_error("cancelled" if error == "access_denied" else "discord")
     expected = check_state(request.cookies.get(STATE_COOKIE, ""))
     if not code or not state or expected is None or not secrets.compare_digest(expected, state):
-        raise HTTPException(400, "Sign-in expired or was tampered with. Please try again.")
+        return _login_error("expired")
     try:
         with httpx.Client(timeout=10) as client:
             tok = client.post(
@@ -114,8 +136,8 @@ def discord_callback(request: Request, db: DB, code: str = "", state: str = "") 
             )
             profile.raise_for_status()
             d = profile.json()
-    except httpx.HTTPError as exc:
-        raise HTTPException(502, "Discord did not accept the sign-in") from exc
+    except (httpx.HTTPError, KeyError, ValueError):
+        return _login_error("discord")
 
     user = db.scalar(select(User).where(User.discord_id == d["id"]))
     if user is None:
@@ -157,8 +179,49 @@ def dev_login(body: DevLoginIn, response: Response, db: DB) -> User:
     return user
 
 
-MAX_FAILURES = 5
+# Throttling, per client IP (needs Redis; SWAG adds a coarser limit in front):
+IP_FAILURES = 20  # wrong passwords from one address, any account, per window
+PAIR_FAILURES = 5  # wrong passwords for one account from one address, per window
+WINDOW = timedelta(minutes=15)
+# Account-wide lock, whatever the address. High, so that strangers can't easily lock the admin out,
+# while a slow spread-out guessing attempt still gets stopped.
+MAX_FAILURES = 50
 LOCKOUT = timedelta(minutes=15)
+# Each scrypt check uses about 32 MB; cap how many run at once so a burst can't exhaust memory.
+_HASHING = threading.BoundedSemaphore(4)
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _throttled(ip: str, username: str) -> bool:
+    r = _redis()
+    if r is None:
+        return False
+    try:
+        return int(r.get(f"marches:loginfail:ip:{ip}") or 0) >= IP_FAILURES or int(
+            r.get(f"marches:loginfail:pair:{ip}:{username.lower()}") or 0
+        ) >= PAIR_FAILURES
+    except Exception:  # noqa: BLE001  Redis down: fall back to the account lock only
+        return False
+
+
+def _record_failure(ip: str, username: str) -> None:
+    r = _redis()
+    if r is None:
+        return
+    try:
+        for key in (f"marches:loginfail:ip:{ip}", f"marches:loginfail:pair:{ip}:{username.lower()}"):
+            r.incr(key)
+            r.expire(key, int(WINDOW.total_seconds()), nx=True)
+    except Exception as exc:  # noqa: BLE001  Redis down: the account lock still applies
+        logging.getLogger(__name__).warning("login throttle unavailable: %s", exc)
+
+
+def _check(password: str, stored: str) -> bool:
+    with _HASHING:
+        return verify_password(password, stored)
 
 
 class PasswordLoginIn(BaseModel):
@@ -167,18 +230,25 @@ class PasswordLoginIn(BaseModel):
 
 
 @router.post("/login", response_model=UserOut)
-def password_login(body: PasswordLoginIn, response: Response, db: DB) -> User:
+def password_login(body: PasswordLoginIn, request: Request, response: Response, db: DB) -> User:
     """Sign-in for local accounts (e.g. a site admin who never uses Discord).
-    Locks the account for 15 minutes after 5 wrong passwords."""
+    Throttles by address (5 wrong tries per account, 20 overall, per 15 minutes) and locks the
+    account itself after 50 wrong tries in a row."""
     bad = HTTPException(401, "Wrong username or password")
+    too_many = HTTPException(429, "Too many wrong passwords. Try again in a few minutes.")
+    ip = _client_ip(request)
+    if _throttled(ip, body.username):
+        raise too_many
     user = db.scalar(select(User).where(User.username == body.username, User.password_hash.is_not(None)))
     if user is None:
-        verify_password(body.password, DUMMY_HASH)
+        _check(body.password, DUMMY_HASH)
+        _record_failure(ip, body.username)
         raise bad
     now = utcnow()
     if user.locked_until and user.locked_until > now:
-        raise HTTPException(429, "Too many wrong passwords. Try again in a few minutes.")
-    if not verify_password(body.password, user.password_hash or ""):
+        raise too_many
+    if not _check(body.password, user.password_hash or ""):
+        _record_failure(ip, body.username)
         user.failed_logins += 1
         if user.failed_logins >= MAX_FAILURES:
             user.failed_logins, user.locked_until = 0, now + LOCKOUT
@@ -201,7 +271,7 @@ class PasswordChangeIn(BaseModel):
 def change_password(body: PasswordChangeIn, user: CurrentUser, response: Response, db: DB) -> None:
     if not user.password_hash:
         raise HTTPException(400, "This account signs in with Discord and has no password")
-    if not verify_password(body.current_password, user.password_hash):
+    if not _check(body.current_password, user.password_hash):
         raise HTTPException(403, "Current password is wrong")
     if problem := check_strength(body.new_password):
         raise HTTPException(422, problem)

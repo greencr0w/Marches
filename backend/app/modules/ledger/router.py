@@ -1,11 +1,13 @@
 import uuid
 from collections import defaultdict
+from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.audit import audit
+from app.core.db import utcnow
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
 from app.core.events import publish
 from app.modules.adventures.models import Adventure, AdventureStatus, Signup, SignupStatus
@@ -71,6 +73,17 @@ def _load_char(db: Session, char_id: uuid.UUID, user: User) -> tuple[Character, 
 
 def _summary(amounts: dict[str, int], curs: dict[str, Currency]) -> str:
     return ", ".join(f"{v:+,} {k if k != XP else 'XP'}" for k, v in amounts.items() if v and k in curs)
+
+
+DOUBLE_SUBMIT = timedelta(seconds=15)
+
+
+def _just_written(db: Session, **match: object) -> bool:
+    """True when an identical entry was written moments ago: almost always a double click or a retry."""
+    stmt = select(LedgerEntry.id).where(LedgerEntry.created_at > utcnow() - DOUBLE_SUBMIT)
+    for k, v in match.items():
+        stmt = stmt.where(getattr(LedgerEntry, k) == v)
+    return db.scalar(stmt.limit(1)) is not None
 
 
 def _done(db: Session, campaign_id: uuid.UUID) -> None:
@@ -212,6 +225,10 @@ def distribute_rewards(adv_id: uuid.UUID, body: RewardsIn, user: CurrentUser, db
     unknown = ({*body.everyone} | {k for a in body.per_character.values() for k in a}) - set(curs)
     if unknown:
         raise HTTPException(422, f"Unknown currency: {', '.join(sorted(unknown))}")
+    db.refresh(adv, with_for_update=True)  # one hand-out at a time per adventure
+    if _just_written(db, adventure_id=adv.id, kind=EntryKind.reward.value, author_id=user.id):
+        raise HTTPException(409, "Rewards for this adventure were handed out a moment ago. "
+                                 "Check the list before giving a second round.")
     reason = body.reason or f"Rewards: {adv.title}"
     written: list[LedgerEntry] = []
     for char_id, owner in attended.items():
@@ -264,6 +281,10 @@ def adjust(char_id: uuid.UUID, body: AdjustIn, user: CurrentUser, db: DB) -> Ent
         raise HTTPException(422, "Unknown currency")
     if body.amount == 0:
         raise HTTPException(422, "Amount can't be zero")
+    db.refresh(c, with_for_update=True)
+    if _just_written(db, character_id=c.id, currency_id=cur.id, amount=body.amount, kind=EntryKind.manual.value,
+                     author_id=user.id):
+        raise HTTPException(409, "That exact change was just made. Check the history before repeating it.")
     e = LedgerEntry(campaign_id=c.campaign_id, character_id=c.id, currency_id=cur.id, amount=body.amount,
                     kind=EntryKind.manual.value, reason=body.reason, author_id=user.id)
     db.add(e)
@@ -280,7 +301,8 @@ def adjust(char_id: uuid.UUID, body: AdjustIn, user: CurrentUser, db: DB) -> Ent
 @router.post("/ledger/{entry_id}/correct", response_model=list[EntryOut], status_code=201)
 def correct(entry_id: uuid.UUID, body: CorrectIn, user: CurrentUser, db: DB) -> list[EntryOut]:
     """Fix a mistake without rewriting history: a reversing entry, plus the right amount if non-zero."""
-    orig = db.get(LedgerEntry, entry_id)
+    # Lock the entry so two quick clicks can't both pass the "already corrected" check.
+    orig = db.scalar(select(LedgerEntry).where(LedgerEntry.id == entry_id).with_for_update())
     if orig is None:
         raise HTTPException(404, "Entry not found")
     require(get_membership(db, orig.campaign_id, user), Role.dm)
@@ -301,6 +323,12 @@ def correct(entry_id: uuid.UUID, body: CorrectIn, user: CurrentUser, db: DB) -> 
                                adventure_id=orig.adventure_id, corrects_id=orig.id))
     db.add_all(out)
     db.flush()
+    ch = db.get(Character, orig.character_id)
+    cur = db.get(Currency, orig.currency_id)
+    if ch is not None and cur is not None:
+        notify(db, ch.owner_id, orig.campaign_id, "ledger.correct",
+               f"{ch.name}: an entry of {orig.amount:+,} {cur.key} was corrected to {body.new_amount:+,} "
+               f"({body.reason}).", f"/c/{orig.campaign_id}/characters/{ch.id}")
     audit(db, "ledger.correct", actor_id=user.id, campaign_id=orig.campaign_id, target_type="ledger",
           target_id=orig.id, old=orig.amount, new=body.new_amount, reason=body.reason)
     _done(db, orig.campaign_id)
@@ -324,6 +352,9 @@ def transfer(char_id: uuid.UUID, body: TransferIn, user: CurrentUser, db: DB) ->
     cur = _cur_map(db, src.campaign_id).get(body.currency)
     if cur is None or not cur.transferable or cur.key == XP:
         raise HTTPException(422, "That can't be transferred")
+    if _just_written(db, character_id=src.id, currency_id=cur.id, amount=-body.amount,
+                     kind=EntryKind.transfer.value, author_id=user.id):
+        raise HTTPException(409, "That transfer was just made. Check the history before repeating it.")
     if balances(db, [src])[src.id].get(cur.key, 0) < body.amount:
         raise HTTPException(409, f"{src.name} doesn't have {body.amount} {cur.key}")
     group = uuid.uuid4()

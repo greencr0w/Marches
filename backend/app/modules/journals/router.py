@@ -51,7 +51,7 @@ def _hexes_visible_to(db: Session, m: Membership, hex_ids: set[uuid.UUID]) -> se
         .where(HexCell.id.in_(hex_ids), HexMap.campaign_id == m.campaign.id)
     )
     if not m.is_dm:
-        q = q.where(HexCell.visibility == Visibility.revealed.value)
+        q = q.where(HexCell.visibility == Visibility.revealed.value, HexMap.visible_to_players.is_(True))
     return set(db.scalars(q))
 
 

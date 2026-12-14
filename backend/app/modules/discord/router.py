@@ -16,6 +16,7 @@ from app.core.audit import audit
 from app.core.config import get_settings
 from app.core.db import utcnow
 from app.core.deps import DB, CurrentUser, get_membership, require
+from app.core.heartbeat import beat
 from app.core.security import bot_token_ok
 from app.modules.adventures.models import Adventure, Signup, SignupStatus
 from app.modules.campaigns.models import Campaign, CampaignMember, Role
@@ -167,13 +168,19 @@ def _buttons(db, n: Notification) -> list[dict]:
 @bot.get("/outbox")
 def bot_outbox(db: DB, limit: int = 25) -> dict:
     now = utcnow()
+    beat("discord_bot")
     limit = min(max(limit, 1), 100)
+    # DMs are handed out once (marked sent as they leave): a lost acknowledgement or a second bot
+    # must never send the same DM twice. A bot crash mid-batch can drop a DM, which is the lesser harm.
     notes = db.execute(
         select(Notification, User.discord_id).join(User, User.id == Notification.user_id)
         .where(Notification.discord_sent_at.is_(None), Notification.created_at > now - DM_MAX_AGE,
                User.discord_id.is_not(None), User.discord_dms.is_(True))
         .order_by(Notification.created_at).limit(limit)
+        .with_for_update(of=Notification, skip_locked=True)
     ).all()
+    for n, _ in notes:
+        n.discord_sent_at = now
     items = list(db.scalars(
         select(DiscordOutbox).where(
             DiscordOutbox.done_at.is_(None), DiscordOutbox.attempts < MAX_ATTEMPTS,
@@ -219,6 +226,9 @@ def bot_ack(body: AckIn, db: DB) -> None:
         it = db.get(DiscordOutbox, a.id)
         if it is None or it.done_at:
             continue
+        # Keep what the bot did create even when a later step failed, so a retry edits that forum
+        # post instead of making a second one.
+        _remember_ids(db, it, a)
         if not a.ok:
             it.attempts += 1
             it.last_error = a.error
@@ -227,14 +237,17 @@ def bot_ack(body: AckIn, db: DB) -> None:
                 it.done_at = now  # give up; last_error says why
             continue
         it.done_at = now
-        if it.kind == "adventure" and (adv := db.get(Adventure, it.ref_id)):
-            if a.thread_id:
-                adv.discord_message_id = a.thread_id
-            if a.event_id is not None:
-                adv.discord_event_id = a.event_id or None
-        elif it.kind == "character" and a.thread_id and (ch := db.get(Character, it.ref_id)):
-            ch.discord_thread_id = a.thread_id
     db.commit()
+
+
+def _remember_ids(db, it: DiscordOutbox, a: "ItemAck") -> None:
+    if it.kind == "adventure" and (adv := db.get(Adventure, it.ref_id)):
+        if a.thread_id:
+            adv.discord_message_id = a.thread_id
+        if a.event_id is not None:
+            adv.discord_event_id = a.event_id or None
+    elif it.kind == "character" and a.thread_id and (ch := db.get(Character, it.ref_id)):
+        ch.discord_thread_id = a.thread_id
 
 
 @bot.get("/campaigns/{campaign_id}/members")

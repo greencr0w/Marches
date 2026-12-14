@@ -62,7 +62,8 @@ attaches `marches-deploy-X.Y.Z.tar.gz` to the release. Pushes to `main` publish 
 
 ## Discord app (once per deployment)
 
-At https://discord.com/developers/applications:
+The full walkthrough, with a smoke test to run on a throwaway server first, is in
+[docs/discord-setup.md](../docs/discord-setup.md). In short, at https://discord.com/developers/applications:
 
 - *OAuth2*: copy the client id and secret into `.env` and add the redirect
   `https://<MARCHES_DOMAIN>/api/auth/discord/callback`.
@@ -74,19 +75,35 @@ At https://discord.com/developers/applications:
 
 After editing `.env`, apply it with `./update.sh`.
 
+## Checking it worked
+
+- `docker compose ps`: every service should say `healthy`. The API applies migrations itself when it
+  starts (under a lock, so a second migrate from `update.sh` is harmless). The worker answers a ping;
+  the scheduler is healthy while its every-minute job keeps running; the bot while it polls; the
+  backup service while the last good backup is under 26 hours old.
+- `curl -s https://<domain>/api/health`: `status` is `ok`, `checks.schema` shows the migration
+  version, and `checks.background` how long ago each background job last ran.
+
 ## Security notes
 
 - Marches publishes no ports except the bundled Caddy's (when used). Postgres and Redis are on an
   `internal: true` network, unreachable from outside.
 - `.env` is created mode 600. `BOT_API_TOKEN`, `SECRET_KEY` and the DB password are random per install.
 - Uploaded media is served through the API with permission checks, never straight from disk,
-  so DM-only maps and secret handouts can't be fetched by URL.
+  so DM-only maps and secret handouts can't be fetched by URL. Uploads are re-encoded, which strips
+  EXIF data such as a phone photo's GPS location.
+- Password sign-in is throttled per address and per account. SWAG users can add the optional nginx
+  limit described in `swag/marches.subdomain.conf`.
+- The frontend sends a Content-Security-Policy, X-Frame-Options and related headers from its own nginx.
 - Create the site admin before anyone signs in, or the first Discord user also becomes a site admin.
 
 ## Backups
 
-`marches-backup` writes a nightly `pg_dump` and a tarball of `storage/` into `./backups`,
-keeping `BACKUP_KEEP_DAYS` (14) days. `update.sh` also takes a dump before every upgrade.
+`marches-backup` runs daily at `BACKUP_AT` in `BACKUP_TZ` (03:30 London time by default) and once when
+first started. It writes a `pg_dump` (checked with `pg_restore --list`) and a tarball of `storage/`
+into `./backups`, keeping `BACKUP_KEEP_DAYS` (14) days, and touches `backups/LAST_OK` only when both
+succeed. Its healthcheck turns **unhealthy** when that file is over 26 hours old, so a failing backup
+shows in `docker compose ps`. `update.sh` also takes a dump before every upgrade.
 **These are still on the same server.** Copy them off it, e.g. rclone to object storage from cron:
 
 ```cron
@@ -94,6 +111,19 @@ keeping `BACKUP_KEEP_DAYS` (14) days. `update.sh` also takes a dump before every
 ```
 
 Test a restore before going live (`./restore.sh` on a scratch install is the easiest way).
+
+Or a quick drill inside the running database container, which leaves the real database alone:
+
+```sh
+docker compose exec -T marches-db createdb -U marches marches_restore_test
+docker compose exec -T marches-db pg_restore -U marches -d marches_restore_test < backups/marches-db-<ts>.dump
+docker compose exec -T marches-db psql -U marches -d marches_restore_test -c "select count(*) from campaigns"
+docker compose exec -T marches-db dropdb -U marches marches_restore_test
+```
+
+To restore for real: stop the app (`docker compose stop marches-api marches-worker marches-scheduler
+marches-discord-bot`), drop and recreate the `marches` database, `pg_restore` the dump into it, unpack the
+matching `marches-storage-<ts>.tar.gz` into `./storage`, then `docker compose up -d`.
 
 ## Resource budget
 

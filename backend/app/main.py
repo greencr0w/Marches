@@ -5,8 +5,10 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.api import ws
+from app.core import heartbeat
 from app.core.config import get_settings
 from app.core.db import get_engine
+from app.core.events import _client as _redis_client
 from app.core.security import csrf_ok
 from app.modules.adventures.router import router as adventures_router
 from app.modules.campaigns.router import router as campaigns_router
@@ -23,7 +25,11 @@ from app.rulesets import available_rulesets
 
 logging.basicConfig(level=logging.INFO)
 
-app = FastAPI(title="Marches API", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
+_docs = get_settings().api_docs or get_settings().dev_login
+app = FastAPI(
+    title="Marches API", version="0.1.0", docs_url="/api/docs" if _docs else None, redoc_url=None,
+    openapi_url="/api/openapi.json" if _docs else None,
+)
 
 
 @app.middleware("http")
@@ -40,10 +46,30 @@ api = APIRouter(prefix="/api")
 
 
 @api.get("/health", tags=["meta"])
-def health() -> dict:
+def health() -> JSONResponse:
+    """200 while the API can serve requests (the database answers). "checks" reports the rest:
+    Redis (live updates, jobs) and how long ago each background service last ran."""
     with get_engine().connect() as conn:
         conn.execute(text("select 1"))
-    return {"status": "ok", "version": app.version}
+        version = conn.execute(text("select version_num from alembic_version")).scalar()
+    checks: dict = {"database": "ok", "schema": version}
+    redis_client = _redis_client()
+    if redis_client is None:
+        checks["redis"] = "off"
+    else:
+        try:
+            redis_client.ping()
+            checks["redis"] = "ok"
+        except Exception:  # noqa: BLE001
+            checks["redis"] = "down"
+    ages = heartbeat.ages()
+    checks["background"] = {
+        name: {"seconds_ago": age, "ok": age is not None and age <= heartbeat.LIMITS[name]} for name, age in ages.items()
+    }
+    degraded = checks["redis"] == "down" or (
+        checks["redis"] == "ok" and not all(v["ok"] for k, v in checks["background"].items() if k != "discord_bot")
+    )
+    return JSONResponse({"status": "degraded" if degraded else "ok", "version": app.version, "checks": checks})
 
 
 @api.get("/rulesets", tags=["meta"])

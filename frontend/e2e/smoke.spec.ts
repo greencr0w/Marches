@@ -1,0 +1,101 @@
+import { type BrowserContext, type Page, devices, expect, test } from "@playwright/test";
+
+// One story through the app: a DM sets up a campaign and a map, a player joins, makes a character,
+// signs up for an adventure and sees only the part of the map the DM revealed.
+
+const run = Date.now().toString(36);
+
+async function signIn(page: Page, name: string) {
+  await page.goto("/");
+  await page.getByPlaceholder("Any name").fill(name);
+  await page.getByPlaceholder("Any name").press("Enter");
+  await expect(page.getByText(name).first()).toBeVisible();
+}
+
+/** Calls the API as whoever is signed in to this browser context. */
+async function api<T>(ctx: BrowserContext, method: string, path: string, body?: unknown): Promise<T> {
+  const csrf = (await ctx.cookies()).find((c) => c.name === "marches_csrf")?.value ?? "";
+  const r = await ctx.request.fetch(`/api${path}`, { method, data: body, headers: { "x-csrf-token": csrf } });
+  expect(r.ok(), `${method} ${path}: ${await r.text()}`).toBeTruthy();
+  return r.status() === 204 ? (undefined as T) : r.json();
+}
+
+test("DM and player main flows", async ({ browser }) => {
+  // ---- DM: campaign (the first account to sign in is the site admin) ------------------------
+  const dmCtx = await browser.newContext();
+  const dm = await dmCtx.newPage();
+  await signIn(dm, `dm-${run}`);
+  const camp = await api<{ id: string; join_code: string }>(dmCtx, "POST", "/campaigns", { name: `Marches ${run}` });
+  await api(dmCtx, "PATCH", `/campaigns/${camp.id}`, { char_auto_approve: true });
+
+  // ---- DM: paint a stroke on the map, then reveal it ----------------------------------------
+  await dm.goto(`/c/${camp.id}/map`);
+  await dm.locator("aside").getByTitle("Forest", { exact: true }).click();
+  const box = (await dm.locator("svg[role=application]").boundingBox())!;
+  const batch = dm.waitForResponse((r) => r.url().includes("/cells/batch"));
+  await dm.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await dm.mouse.down();
+  for (let i = 1; i <= 6; i++) await dm.mouse.move(box.x + box.width / 2 + i * 20, box.y + box.height / 2);
+  await dm.mouse.up();
+  expect((await batch).ok()).toBeTruthy();
+  const mapId = (await api<{ id: string }[]>(dmCtx, "GET", `/campaigns/${camp.id}/maps`))[0].id;
+  const painted = (await api<{ cells: { q: number; r: number }[] }>(dmCtx, "GET", `/maps/${mapId}`)).cells;
+  expect(painted.length).toBeGreaterThanOrEqual(3);
+
+  await dm.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await api<{ cells: unknown[] }>(dmCtx, "GET", `/maps/${mapId}`)).cells.length).toBe(0);
+  await api(dmCtx, "POST", `/maps/${mapId}/cells/batch`, {
+    set: painted.slice(0, 2).map((c) => ({ ...c, visibility: "revealed", tile_id: null })),
+    clear: [],
+  });
+  await api(dmCtx, "POST", `/maps/${mapId}/cells/batch`, {
+    set: painted.slice(2).map((c) => ({ ...c, visibility: "unknown", tile_id: null })),
+    clear: [],
+  });
+
+  // ---- DM: an adventure with two seats --------------------------------------------------------
+  const start = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10) + "T19:30";
+  const adv = await api<{ id: string }>(dmCtx, "POST", `/campaigns/${camp.id}/adventures`, {
+    title: "Into the Barrow", starts_at_local: start, max_players: 2, min_players: 1, publish: "now",
+  });
+
+  // ---- Player: join, make a character, sign up --------------------------------------------
+  const pCtx = await browser.newContext();
+  const player = await pCtx.newPage();
+  await signIn(player, `player-${run}`);
+  await player.getByPlaceholder(/invite code/i).fill(camp.join_code);
+  await player.getByRole("button", { name: /join/i }).click();
+  await expect(player).toHaveURL(new RegExp(`/c/${camp.id}`));
+
+  await player.goto(`/c/${camp.id}/characters/new`);
+  await player.getByLabel(/name/i).first().fill("Wren");
+  await player.getByRole("button", { name: /create|save/i }).click();
+  await expect(player.getByText("Wren").first()).toBeVisible();
+
+  await player.goto(`/c/${camp.id}/adventures/${adv.id}`);
+  await player.getByRole("button", { name: "Sign up" }).click();
+  await expect(player.getByText("Confirmed").first()).toBeVisible();
+
+  // Players can't open the new-adventure form.
+  await player.goto(`/c/${camp.id}/adventures/new`);
+  await expect(player).toHaveURL(new RegExp(`/c/${camp.id}/adventures$`));
+
+  // ---- Player: the map shows only the two revealed hexes -----------------------------------
+  const view = await api<{ cells: unknown[] }>(pCtx, "GET", `/maps/${mapId}`);
+  expect(view.cells).toHaveLength(2);
+  await player.goto(`/c/${camp.id}/map`);
+  await expect(player.locator("svg[role=application]")).toBeVisible();
+  await expect(player).toHaveTitle(/World map/);
+
+  // ---- Phone: the campaign menu folds away -------------------------------------------------
+  const phone = await browser.newContext({ ...devices["iPhone 13"], storageState: await pCtx.storageState() });
+  const mobile = await phone.newPage();
+  await mobile.goto(`/c/${camp.id}`);
+  const menu = mobile.getByRole("button", { name: "Menu" });
+  const navLink = mobile.getByRole("link", { name: "Adventures", exact: true });
+  await expect(menu).toBeVisible();
+  await expect(navLink).toBeHidden();
+  await menu.click();
+  await navLink.click();
+  await expect(mobile).toHaveURL(new RegExp(`/c/${camp.id}/adventures`));
+});
