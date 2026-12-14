@@ -18,6 +18,11 @@ def channel(campaign_id: uuid.UUID | str) -> str:
     return f"marches:campaign:{campaign_id}"
 
 
+def user_channel(user_id: uuid.UUID | str) -> str:
+    """Events for one person only (their notifications, their membership changing)."""
+    return f"marches:user:{user_id}"
+
+
 @lru_cache
 def _client():
     url = get_settings().redis_url
@@ -29,11 +34,19 @@ def _client():
 
 
 def publish(campaign_id: uuid.UUID, event_type: str, **ids: object) -> None:
+    _send(channel(campaign_id), event_type, ids)
+
+
+def publish_user(user_id: uuid.UUID, event_type: str, **ids: object) -> None:
+    _send(user_channel(user_id), event_type, ids)
+
+
+def _send(chan: str, event_type: str, ids: dict) -> None:
     client = _client()
     if client is None:
         return
     payload = {"type": event_type, **{k: str(v) for k, v in ids.items()}}
     try:
-        client.publish(channel(campaign_id), json.dumps(payload))
+        client.publish(chan, json.dumps(payload))
     except Exception as exc:  # noqa: BLE001  live updates are best-effort
         log.warning("event publish failed: %s", exc)

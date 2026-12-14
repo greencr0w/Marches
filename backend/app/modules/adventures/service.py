@@ -179,19 +179,70 @@ def confirmed_count(db: Session, adv: Adventure) -> int:
     ) or 0
 
 
+def _still_eligible(db: Session, adv: Adventure, s: Signup) -> str | None:
+    """Why a waitlisted signup can no longer take a seat, or None if it still can."""
+    from app.modules.characters.models import Character, CharacterStatus
+    from app.modules.characters.progress import xp_totals
+    from app.rulesets import get_ruleset
+
+    if db.scalar(select(CampaignMember.id).where(
+        CampaignMember.campaign_id == adv.campaign_id, CampaignMember.user_id == s.user_id,
+    )) is None:
+        return "left the campaign"
+    ch = db.get(Character, s.character_id)
+    if ch is None or ch.status != CharacterStatus.active.value or ch.owner_id != s.user_id:
+        return "character is no longer active"
+    campaign = db.get(Campaign, adv.campaign_id)
+    level = get_ruleset(campaign.ruleset_key).level_for_xp(xp_totals(db, [ch])[ch.id])
+    if not adv.level_min <= level <= adv.level_max:
+        return f"character is no longer level {adv.level_min}-{adv.level_max}"
+    try:
+        check_conflict(db, adv, ch.id)
+    except HTTPException:
+        return "character is booked elsewhere at that time"
+    return None
+
+
 def fill_seats(db: Session, adv: Adventure) -> list[Signup]:
-    """Promote from the waitlist into any free seats, notifying each promoted player."""
+    """Promote from the waitlist into any free seats, notifying each promoted player.
+    Signups that can no longer go (character retired, out of level range, player left) are dropped."""
     if adv.status != AdventureStatus.open.value:
         return []
     free = adv.max_players - confirmed_count(db, adv)
-    promoted = []
-    for s in waitlist(db, adv)[: max(free, 0)]:
+    promoted: list[Signup] = []
+    for s in waitlist(db, adv):
+        if free <= 0:
+            break
+        why = _still_eligible(db, adv, s)
+        if why:
+            s.status, s.decided_at = SignupStatus.withdrawn.value, utcnow()
+            notify(db, s.user_id, adv.campaign_id, "signup.removed",
+                   f"You were taken off the waitlist for “{adv.title}”: {why}.", adventure_link(adv),
+                   adventure_id=adv.id)
+            continue
         s.status = SignupStatus.confirmed.value
         s.decided_at = utcnow()
         promoted.append(s)
+        free -= 1
         notify(db, s.user_id, adv.campaign_id, "signup.promoted",
                f"A seat opened up: you're now in “{adv.title}”.", adventure_link(adv), adventure_id=adv.id)
     return promoted
+
+
+def withdraw_member(db: Session, campaign_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """A player left or was removed: drop their live signups and refill the seats they held."""
+    rows = list(db.execute(
+        select(Signup, Adventure).join(Adventure, Adventure.id == Signup.adventure_id)
+        .where(Adventure.campaign_id == campaign_id, Signup.user_id == user_id, Signup.status.in_(ACTIVE_SIGNUP))
+    ))
+    for s, adv in rows:
+        db.refresh(adv, with_for_update=True)
+        was = s.status
+        s.status, s.decided_at = SignupStatus.withdrawn.value, utcnow()
+        db.flush()
+        if was == SignupStatus.confirmed.value:
+            fill_seats(db, adv)
+        enqueue(db, adv.campaign_id, "adventure", adv.id)
 
 
 def seat_or_waitlist(db: Session, adv: Adventure, s: Signup) -> None:

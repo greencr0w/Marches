@@ -57,9 +57,20 @@ def _period_start(now: datetime, period: str, tz: str) -> datetime:
     return local.replace(day=1)
 
 
-def apply_reset(db: Session, cur: Currency, author_id: uuid.UUID | None, now: datetime | None = None) -> int:
-    """Set every active character's balance of `cur` to cur.reset_to. Returns entries written."""
+def apply_reset(
+    db: Session, cur: Currency, author_id: uuid.UUID | None, now: datetime | None = None, *, only_if_due: bool = False
+) -> int:
+    """Set every active character's balance of `cur` to cur.reset_to. Returns entries written.
+    only_if_due (the scheduled job): skip when someone reset it this period while we waited for the lock."""
+    from app.modules.campaigns.models import Campaign
+
     now = now or utcnow()
+    # Lock the currency: a manual reset and the scheduled one at the same moment would both write entries.
+    db.refresh(cur, with_for_update=True)
+    if only_if_due and cur.last_reset_at is not None:
+        tz = db.scalar(select(Campaign.timezone).where(Campaign.id == cur.campaign_id)) or "UTC"
+        if cur.reset_period in ("weekly", "monthly") and cur.last_reset_at >= _period_start(now, cur.reset_period, tz):
+            return 0
     chars = list(db.scalars(select(Character).where(
         Character.campaign_id == cur.campaign_id, Character.status == CharacterStatus.active.value
     )))

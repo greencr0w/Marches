@@ -3,7 +3,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.core.events import publish
+from app.core.events import publish_user
 from app.modules.notifications.models import Notification
 
 
@@ -21,4 +21,4 @@ def notify(
 
 def flush_events(db: Session) -> None:
     for campaign_id, user_id in db.info.pop("notified", set()):
-        publish(campaign_id, "notifications.updated", user_id=user_id)
+        publish_user(user_id, "notifications.updated", campaign_id=campaign_id)

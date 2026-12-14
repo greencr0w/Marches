@@ -5,6 +5,8 @@ from sqlalchemy import select
 
 from app.core.audit import AuditLog, audit
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
+from app.core.events import publish, publish_user
+from app.modules.adventures.service import withdraw_member
 from app.modules.campaigns.models import Campaign, CampaignMember, Role, new_join_code
 from app.modules.campaigns.schemas import (
     AuditOut,
@@ -18,6 +20,7 @@ from app.modules.campaigns.schemas import (
 from app.modules.discord.outbox import enqueue
 from app.modules.ledger.service import ensure_system_currencies
 from app.modules.maps.models import HexMap
+from app.modules.notifications.service import flush_events
 from app.rulesets import get_ruleset
 
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
@@ -159,6 +162,7 @@ def set_member_role(
     )
     enqueue(db, campaign_id, "member", user_id)
     db.commit()
+    publish_user(user_id, "membership.changed", campaign_id=campaign_id)
     return MemberOut(
         user_id=target.user_id,
         display_name=target.user.display_name,
@@ -178,10 +182,14 @@ def remove_member(campaign_id: uuid.UUID, user_id: uuid.UUID, user: CurrentUser,
         raise HTTPException(404, "Member not found")
     if target.role == Role.admin.value and _admin_count(db, campaign_id) <= 1:
         raise HTTPException(409, "A campaign needs at least one admin")
+    withdraw_member(db, campaign_id, user_id)
     db.delete(target)
     audit(db, "member.remove", actor_id=user.id, campaign_id=campaign_id, target_type="user", target_id=user_id)
     enqueue(db, campaign_id, "member", user_id)
     db.commit()
+    flush_events(db)
+    publish(campaign_id, "adventures.updated")
+    publish_user(user_id, "membership.changed", campaign_id=campaign_id)
 
 
 @router.get("/{campaign_id}/audit", response_model=list[AuditOut])

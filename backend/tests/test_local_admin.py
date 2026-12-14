@@ -52,12 +52,44 @@ def test_local_admin_manages_discord_style_accounts(engine, monkeypatch, make_us
 
 
 def test_wrong_password_and_lockout(engine, monkeypatch):
+    from app.modules.users import router as auth
+
+    monkeypatch.setattr(auth, "MAX_FAILURES", 5)
     create_admin(monkeypatch)
     c = browser()
     assert login(c, "nobody").status_code == 401
     for _ in range(5):
         assert login(c, password="wrong").status_code == 401
     assert login(c).status_code == 429  # locked even with the right password
+
+
+class FakeRedis:
+    def __init__(self):
+        self.d = {}
+
+    def get(self, k):
+        return self.d.get(k)
+
+    def incr(self, k):
+        self.d[k] = self.d.get(k, 0) + 1
+
+    def expire(self, *a, **kw):
+        pass
+
+
+def test_throttle_is_per_address_so_strangers_cannot_lock_the_admin_out(engine, monkeypatch):
+    from app.modules.users import router as auth
+
+    fake = FakeRedis()
+    monkeypatch.setattr(auth, "_redis", lambda: fake)
+    create_admin(monkeypatch)
+    c = browser()
+    for _ in range(5):
+        assert login(c, password="wrong").status_code == 401
+    assert login(c).status_code == 429  # this address is throttled for this account
+    # Someone else, from another address, can still sign in: the account itself isn't locked.
+    monkeypatch.setattr(auth, "_client_ip", lambda request: "203.0.113.9")
+    assert login(browser()).status_code == 200
 
 
 def test_dev_login_cannot_take_over_local_account(engine, monkeypatch, make_user):

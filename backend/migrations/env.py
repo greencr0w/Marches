@@ -1,5 +1,5 @@
 from alembic import context
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 
 import app.models  # noqa: F401  (registers every table)
 from app.core.config import get_settings
@@ -25,6 +25,9 @@ def run_migrations_online() -> None:
     with engine.connect() as conn:
         context.configure(connection=conn, target_metadata=target_metadata)
         with context.begin_transaction():
+            if conn.dialect.name == "postgresql":
+                # Two containers starting at once must not both migrate.
+                conn.execute(text("select pg_advisory_xact_lock(727274)"))
             context.run_migrations()
 
 
