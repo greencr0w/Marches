@@ -29,6 +29,15 @@ class Settings(BaseSettings):
 
     session_max_age_days: int = 30
 
+    # "text" for people, "json" for log shippers (one object per line, with request_id).
+    log_format: str = "text"
+    log_level: str = "INFO"
+    # Database connections per process (pool + overflow); keep the total across processes under
+    # Postgres max_connections. Requests beyond this wait up to db_pool_timeout seconds, then get a 503.
+    db_pool_size: int = 5
+    db_max_overflow: int = 10
+    db_pool_timeout: int = 10
+
     @property
     def secure_cookies(self) -> bool:
         return self.public_url.startswith("https://")
