@@ -36,14 +36,31 @@ build will produce: `ghcr.io/greencr0w/marches-backend`, `marches-frontend` and
 
 ```sh
 cd /opt/marches
+# 1. Note what's running, in case you need to roll back
+grep MARCHES_VERSION .env
+# 2. Take a fresh backup before any upgrade that changes the database
+docker compose exec marches-backup sh -c 'pg_dump -Fc -f /backups/pre-upgrade-$(date +%F_%H%M).dump'
+# 3. Set MARCHES_VERSION in .env to the new tag, then:
 docker compose pull
-docker compose up -d marches-db marches-redis
-docker compose --profile migrate run --rm marches-migrate
 docker compose up -d
 cp swag/marches.subdomain.conf <swag config>/nginx/proxy-confs/ && docker exec swag nginx -s reload
 ```
 
-Check: `docker compose ps` (all healthy) and `curl -I https://marches.horan-hive.co.uk/api/health`.
+The API applies database migrations itself when it starts (under a lock, before it reports healthy),
+and the worker and scheduler wait for it. To see the migration output first, run
+`docker compose --profile migrate run --rm marches-migrate` before `up -d`.
+
+Check it worked:
+
+- `docker compose ps`: every service should say `healthy`. The worker answers a ping; the scheduler is
+  healthy while its every-minute job keeps running; the bot while it polls; the backup service while
+  the last good backup is under 26 hours old.
+- `curl -s https://marches.horan-hive.co.uk/api/health`: `status` is `ok`, `checks.schema` shows the
+  migration version, and `checks.background` how long ago each background job last ran.
+
+Rolling back: set `MARCHES_VERSION` back and `docker compose up -d`. If the upgrade changed the
+database, restore the pre-upgrade dump (see Backups) first, because older code may not understand
+the newer schema.
 
 First deploy only: create the site admin (username + password, no Discord) before anyone signs in:
 
@@ -51,12 +68,18 @@ First deploy only: create the site admin (username + password, no Discord) befor
 docker compose exec -it marches-api python -m app.cli create-admin admin
 ```
 
+Discord: follow [docs/discord-setup.md](../docs/discord-setup.md), including the smoke test on a
+throwaway server before linking your real one.
+
 ## Security notes
 
 - Marches publishes **no ports**. Everything comes in through SWAG on 443.
 - Postgres and Redis are on an `internal: true` network: unreachable from the host's public interfaces.
 - Uploaded media is served through the API (permission-checked), never straight from nginx,
-  so DM-only maps and secret handouts can't be fetched by URL.
+  so DM-only maps and secret handouts can't be fetched by URL. Uploads are re-encoded, which strips
+  EXIF data such as a phone photo's GPS location.
+- Password sign-in is throttled per address and account; see the optional nginx limit in the SWAG conf.
+- The frontend sends a Content-Security-Policy, X-Frame-Options and related headers from its own nginx.
 
 ### Your existing puzzle apps (unrelated to Marches)
 
@@ -72,20 +95,31 @@ ports:
 
 ## Backups
 
-`marches-backup` writes a nightly `pg_dump` and a tarball of `storage/` into `./backups`,
-keeping `BACKUP_KEEP_DAYS` (14) days. **That is still on this server.** Add an off-site copy, e.g.
-with rclone to object storage (Backblaze B2, Hetzner Storage Box, etc.) from the host's cron:
+`marches-backup` runs daily at `BACKUP_AT` (03:30 London time by default) and once when first
+started. It writes a `pg_dump` (checked with `pg_restore --list`) and a tarball of `storage/` into
+`./backups`, keeping `BACKUP_KEEP_DAYS` (14) days. It touches `backups/LAST_OK` only when both
+succeed, and its healthcheck turns **unhealthy** when that file is more than 26 hours old, so a
+failing backup shows up in `docker compose ps` and in any monitoring that watches container health.
+
+**These copies are still on this server.** Set up an off-site copy as part of the first deploy,
+e.g. with rclone to object storage (Backblaze B2, Hetzner Storage Box, etc.) from the host's cron:
 
 ```cron
 30 4 * * * rclone sync /opt/marches/backups remote:marches-backups --max-age 15d
 ```
 
-Restore test (do one before going live):
+Restore drill (do one before going live, then every few months):
 
 ```sh
 docker compose exec -T marches-db createdb -U marches marches_restore_test
 docker compose exec -T marches-db pg_restore -U marches -d marches_restore_test < backups/marches-db-<ts>.dump
+docker compose exec -T marches-db psql -U marches -d marches_restore_test -c "select count(*) from campaigns"
+docker compose exec -T marches-db dropdb -U marches marches_restore_test
 ```
+
+To restore for real: stop the app (`docker compose stop marches-api marches-worker marches-scheduler
+marches-discord-bot`), drop and recreate the `marches` database, `pg_restore` the dump into it, unpack the
+matching `marches-storage-<ts>.tar.gz` into `./storage`, then `docker compose up -d`.
 
 ## Resource budget
 

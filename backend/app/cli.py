@@ -59,6 +59,16 @@ def set_password(username: str, from_stdin: bool) -> None:
     print(f"Password changed for '{username}'. Existing sessions were signed out.")
 
 
+def check_heartbeat(name: str) -> None:
+    """Exit 0 if the background job `name` ran recently (used by Docker healthchecks)."""
+    from app.core import heartbeat
+
+    age = heartbeat.ages().get(name)
+    if age is None or age > heartbeat.LIMITS[name]:
+        sys.exit(f"{name}: last ran {'never' if age is None else f'{age:.0f}s ago'}")
+    print(f"{name}: ran {age:.0f}s ago")
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m app.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -67,7 +77,12 @@ def main(argv: list[str] | None = None) -> None:
         sp = sub.add_parser(name, help=help_)
         sp.add_argument("username")
         sp.add_argument("--password-stdin", action="store_true", help="read the password from stdin")
+    hb = sub.add_parser("check-heartbeat", help="exit non-zero if a background job hasn't run recently")
+    hb.add_argument("name", choices=["publish_due", "reminders", "currency_resets", "discord_bot"])
     args = ap.parse_args(argv)
+    if args.cmd == "check-heartbeat":
+        check_heartbeat(args.name)
+        return
     {"create-admin": create_admin, "set-password": set_password}[args.cmd](args.username, args.password_stdin)
 
 
