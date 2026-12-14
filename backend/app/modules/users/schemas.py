@@ -11,3 +11,4 @@ class UserOut(BaseModel):
     display_name: str
     avatar_url: str | None
     is_superuser: bool
+    has_password: bool

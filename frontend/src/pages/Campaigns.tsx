@@ -66,6 +66,8 @@ export default function Campaigns() {
         <ErrorText error={join.error} />
       </section>
 
+      {me.has_password && <ChangePassword />}
+
       {me.is_superuser && (
         <section className="card space-y-2">
           <h2 className="text-lg font-semibold">New campaign</h2>
@@ -85,5 +87,42 @@ export default function Campaigns() {
         </section>
       )}
     </div>
+  );
+}
+
+function ChangePassword() {
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const change = useAction(
+    () => api.post("/auth/password", { current_password: current, new_password: next }),
+    [],
+  );
+  if (!open)
+    return (
+      <button className="btn" onClick={() => setOpen(true)}>
+        Change password
+      </button>
+    );
+  return (
+    <section className="card space-y-2">
+      <h2 className="text-lg font-semibold">Change password</h2>
+      <input className="input" type="password" autoComplete="current-password" placeholder="Current password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+      <input className="input" type="password" autoComplete="new-password" placeholder="New password (12+ characters)" value={next} onChange={(e) => setNext(e.target.value)} />
+      <div className="flex gap-2">
+        <button
+          className="btn btn-primary"
+          disabled={!current || next.length < 12}
+          onClick={() => change.mutate(undefined, { onSuccess: () => setOpen(false) })}
+        >
+          Save
+        </button>
+        <button className="btn" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+      <p className="text-xs text-ink-500">Other devices signed in to this account will be signed out.</p>
+      <ErrorText error={change.error} />
+    </section>
   );
 }

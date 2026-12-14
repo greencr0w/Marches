@@ -38,6 +38,12 @@ cp swag/marches.subdomain.conf <swag config>/nginx/proxy-confs/ && docker exec s
 
 Check: `docker compose ps` (all healthy) and `curl -I https://marches.horan-hive.co.uk/api/health`.
 
+First deploy only: create the site admin (username + password, no Discord) before anyone signs in:
+
+```sh
+docker compose exec -it marches-api python -m app.cli create-admin admin
+```
+
 ## Security notes
 
 - Marches publishes **no ports**. Everything comes in through SWAG on 443.

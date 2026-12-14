@@ -8,7 +8,9 @@ player-written chronicle.
 ## What works today
 
 - **Sign-in** with Discord (OAuth2), or a development sign-in for local testing.
-  The first account ever created becomes the site administrator.
+  A **local site-admin account** (username and password, no Discord) can be created from
+  the command line; it can create campaigns and grant or remove roles for Discord accounts.
+  If no local admin exists, the first account to sign in becomes the site administrator.
 - **Campaigns** with per-campaign roles (player, DM, admin), invite codes and an audit log.
 - **World map**: a hex grid (pointy- or flat-top, axial coordinates) where DMs place
   terrain tiles from a library, rotate them, and keep them fogged, revealed or DM-only.
@@ -58,6 +60,18 @@ cd ../frontend && npm install && npm run dev
 ```
 
 API docs: http://localhost:8000/api/docs
+
+## Site admin without Discord
+
+Create it before anyone else signs in (otherwise the first Discord user also becomes a site admin):
+
+```sh
+docker compose exec -it marches-api python -m app.cli create-admin admin   # prompts for a password (12+ chars)
+docker compose exec -it marches-api python -m app.cli set-password admin   # reset, unlock, sign out old sessions
+```
+
+Then use "Administrator sign-in" on the login page. Five wrong passwords lock the account for 15 minutes.
+Local accounts can change their own password from the campaigns page.
 
 ## Tests
 

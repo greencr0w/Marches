@@ -7,6 +7,7 @@ export interface User {
   display_name: string;
   avatar_url: string | null;
   is_superuser: boolean;
+  has_password: boolean;
 }
 
 export interface Campaign {

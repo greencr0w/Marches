@@ -12,7 +12,7 @@ export const useMe = () =>
 export const useAuthConfig = () =>
   useQuery({
     queryKey: ["auth-config"],
-    queryFn: () => api.get<{ discord_enabled: boolean; dev_login: boolean }>("/auth/config"),
+    queryFn: () => api.get<{ discord_enabled: boolean; dev_login: boolean; password_login: boolean }>("/auth/config"),
   });
 
 export const useCampaigns = () => useQuery({ queryKey: ["campaigns"], queryFn: () => api.get<Campaign[]>("/campaigns") });

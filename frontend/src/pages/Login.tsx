@@ -9,6 +9,19 @@ export default function Login() {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [error, setError] = useState<unknown>(null);
+  const [user, setUser] = useState("");
+  const [password, setPassword] = useState("");
+  const [pwError, setPwError] = useState<unknown>(null);
+
+  const passwordLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.post("/auth/login", { username: user, password });
+      qc.invalidateQueries();
+    } catch (err) {
+      setPwError(err);
+    }
+  };
 
   const devLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,6 +45,26 @@ export default function Login() {
             Sign in with Discord
           </a>
         )}
+        {cfg.data?.password_login && (
+          <details className="border-t border-ink-700/20 pt-4 text-left" open={!cfg.data.discord_enabled}>
+            <summary className="cursor-pointer text-sm text-ink-500">Administrator sign-in</summary>
+            <form onSubmit={passwordLogin} className="mt-2 space-y-2">
+              <input className="input" autoComplete="username" placeholder="Username" value={user} onChange={(e) => setUser(e.target.value)} />
+              <input
+                className="input"
+                type="password"
+                autoComplete="current-password"
+                placeholder="Password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <button className="btn w-full justify-center" disabled={!user || !password}>
+                Sign in
+              </button>
+              <ErrorText error={pwError} />
+            </form>
+          </details>
+        )}
         {cfg.data?.dev_login && (
           <form onSubmit={devLogin} className="space-y-2 border-t border-ink-700/20 pt-4 text-left">
             <label className="text-xs font-semibold text-ink-500 uppercase">Development sign-in</label>
@@ -42,7 +75,7 @@ export default function Login() {
             <ErrorText error={error} />
           </form>
         )}
-        {cfg.data && !cfg.data.discord_enabled && !cfg.data.dev_login && (
+        {cfg.data && !cfg.data.discord_enabled && !cfg.data.dev_login && !cfg.data.password_login && (
           <p className="text-sm text-blood-600">No sign-in method is configured. Set the Discord variables in .env.</p>
         )}
       </div>
