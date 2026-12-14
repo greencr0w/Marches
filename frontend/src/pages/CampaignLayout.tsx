@@ -1,4 +1,5 @@
-import { NavLink, Outlet, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation, useParams } from "react-router-dom";
 import NotificationBell from "../components/NotificationBell";
 import { RoleBadge } from "../components/ui";
 import { useCampaignLive } from "../lib/live";
@@ -10,8 +11,24 @@ export default function CampaignLayout() {
   const campaign = useCampaign(cid);
   const me = useMe().data!;
   useCampaignLive(cid);
+  const { pathname } = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [pathname]);
+  useEffect(() => {
+    const section = pathname.split("/")[3];
+    const name = SECTION_TITLES[section ?? ""] ?? "Dashboard";
+    document.title = `${name}${campaign.data ? ` · ${campaign.data.name}` : ""} · Marches`;
+  }, [pathname, campaign.data]);
 
-  if (campaign.isError) return <div className="p-8">Campaign not found.</div>;
+  if (campaign.isError)
+    return (
+      <div className="p-8">
+        Campaign not found, or you are no longer a member.{" "}
+        <NavLink to="/" className="underline">
+          Back to your campaigns
+        </NavLink>
+      </div>
+    );
   if (!campaign.data) return <div className="p-8 text-ink-500">Loading…</div>;
   const c = campaign.data;
 
@@ -27,7 +44,19 @@ export default function CampaignLayout() {
         <span className="text-ink-500">/</span>
         <span className="font-semibold">{c.name}</span>
         <RoleBadge role={c.my_role} />
-        <nav className="flex flex-wrap gap-1 sm:ml-4">
+        <button
+          className="btn ml-auto px-2 sm:hidden"
+          aria-expanded={menuOpen}
+          aria-controls="campaign-nav"
+          onClick={() => setMenuOpen(!menuOpen)}
+        >
+          {menuOpen ? "Close" : "Menu"}
+        </button>
+        <span className="flex items-center gap-2 text-sm text-ink-500 sm:order-last sm:ml-auto">
+          <NotificationBell />
+          <span className="hidden sm:inline">{me.display_name}</span>
+        </span>
+        <nav id="campaign-nav" aria-label="Campaign" className={`${menuOpen ? "flex" : "hidden"} w-full flex-wrap gap-1 sm:ml-4 sm:flex sm:w-auto`}>
           <NavLink end to={`/c/${cid}`} className={link}>
             Dashboard
           </NavLink>
@@ -47,11 +76,7 @@ export default function CampaignLayout() {
             {c.my_role === "admin" ? "Administration" : "Members"}
           </NavLink>
         </nav>
-        <span className="ml-auto flex items-center gap-2 text-sm text-ink-500">
-          <NotificationBell />
-          {me.display_name}
-        </span>
-        <ThemePicker />
+        <ThemePicker className={`${menuOpen ? "" : "hidden sm:block"} sm:order-last`} />
       </header>
       <main className="min-h-0 flex-1 overflow-auto">
         <Outlet context={c} />
@@ -59,3 +84,13 @@ export default function CampaignLayout() {
     </div>
   );
 }
+
+const SECTION_TITLES: Record<string, string> = {
+  "": "Dashboard",
+  adventures: "Adventures",
+  availability: "Availability",
+  map: "World map",
+  characters: "Characters",
+  journal: "Chronicle",
+  members: "Members",
+};

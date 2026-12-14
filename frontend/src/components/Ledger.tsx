@@ -111,7 +111,7 @@ function EntryRow({ e, curs, campaign, canCorrect }: { e: LedgerEntry; curs: Cur
                 Should have been <input className="input w-28" type="number" value={amount} onChange={(x) => setAmount(+x.target.value)} />
               </label>
               <input className="input flex-1" placeholder="Why (shown in the history)" value={reason} onChange={(x) => setReason(x.target.value)} />
-              <button className="btn" disabled={!reason.trim()} onClick={() => fix.mutate(undefined, { onSuccess: () => setFixing(false) })}>
+              <button className="btn" disabled={!reason.trim() || fix.isPending} onClick={() => fix.mutate(undefined, { onSuccess: () => setFixing(false) })}>
                 Save correction
               </button>
             </div>
@@ -161,7 +161,7 @@ function TransferForm({ campaign, ch, curs }: { campaign: Campaign; ch: Characte
         <input className="input flex-1" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
         <button
           className="btn"
-          disabled={!to || amount <= 0}
+          disabled={!to || amount <= 0 || send.isPending}
           onClick={() => send.mutate(undefined, { onSuccess: () => (setAmount(0), setNote("")) })}
         >
           Send
@@ -192,7 +192,7 @@ function AdjustForm({ ch, curs }: { ch: Character; curs: Currency[] }) {
         <input className="input flex-1" placeholder="Reason, e.g. bought plate armour" value={reason} onChange={(e) => setReason(e.target.value)} />
         <button
           className="btn"
-          disabled={!amount || !reason.trim()}
+          disabled={!amount || !reason.trim() || add.isPending}
           onClick={() => add.mutate(undefined, { onSuccess: () => (setAmount(0), setReason("")) })}
         >
           Record
@@ -278,7 +278,7 @@ export function RewardsPanel({ a, campaign }: { a: Adventure; campaign: Campaign
             <input className="input flex-1" placeholder={`Reason (default: Rewards: ${a.title})`} value={reason} onChange={(e) => setReason(e.target.value)} />
             <button
               className="btn btn-primary"
-              disabled={!anything}
+              disabled={!anything || give.isPending}
               onClick={() => give.mutate(undefined, { onSuccess: () => (setEveryone({}), setExtra({}), setReason("")) })}
             >
               Hand out rewards
@@ -318,7 +318,9 @@ export function CurrencyEditor({ cid }: { cid: string }) {
       }),
     inv,
   );
-  const patch = useAction(({ id, body }: { id: string; body: Partial<Currency> }) => api.patch(`/currencies/${id}`, body), inv);
+  const patch = useAction(({ id, body }: { id: string; body: Partial<Currency> }) => api.patch(`/currencies/${id}`, body), inv, {
+    concurrent: true,
+  });
   const del = useAction((id: string) => api.del(`/currencies/${id}`), inv);
   const reset = useAction((id: string) => api.post(`/currencies/${id}/reset`), inv);
 
@@ -384,7 +386,7 @@ export function CurrencyEditor({ cid }: { cid: string }) {
         <label className="flex items-center gap-1">
           <input type="checkbox" checked={n.transferable} onChange={(e) => setN({ ...n, transferable: e.target.checked })} /> Can be given
         </label>
-        <button className="btn" disabled={!n.name.trim()} onClick={() => add.mutate(undefined, { onSuccess: () => setN({ ...n, name: "" }) })}>
+        <button className="btn" disabled={!n.name.trim() || add.isPending} onClick={() => add.mutate(undefined, { onSuccess: () => setN({ ...n, name: "" }) })}>
           Add currency
         </button>
       </div>

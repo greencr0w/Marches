@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
 import { api } from "./api";
 import type {
   Adventure,
@@ -83,12 +84,31 @@ export const useJournal = (cid: string, f: JournalFilter = {}, enabled = true) =
   });
 
 /** A mutation that refreshes the given query keys on success. */
-export function useAction<TArgs, TResult = unknown>(fn: (a: TArgs) => Promise<TResult>, invalidate: unknown[][]) {
+/**
+ * A write to the API. Calls made while the previous one is still running are dropped, so a double
+ * click (or a click plus Enter) can't save twice. Pass { concurrent: true } where overlapping calls
+ * are intended, such as painting several hexes quickly.
+ */
+export function useAction<TArgs, TResult = unknown>(
+  fn: (a: TArgs) => Promise<TResult>,
+  invalidate: unknown[][],
+  opts: { concurrent?: boolean } = {},
+) {
   const qc = useQueryClient();
-  return useMutation({
+  const busy = useRef(false);
+  const m = useMutation({
     mutationFn: fn,
     onSuccess: () => invalidate.forEach((k) => qc.invalidateQueries({ queryKey: k })),
+    onSettled: () => {
+      busy.current = false;
+    },
   });
+  const mutate = ((...args: Parameters<typeof m.mutate>) => {
+    if (busy.current && !opts.concurrent) return;
+    busy.current = true;
+    m.mutate(...args);
+  }) as typeof m.mutate;
+  return { ...m, mutate };
 }
 
 export const useCharacters = (cid: string, f: { status?: string; mine?: boolean; q?: string } = {}, enabled = true) =>

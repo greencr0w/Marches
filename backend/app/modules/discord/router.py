@@ -15,8 +15,8 @@ from sqlalchemy import select
 from app.core.audit import audit
 from app.core.config import get_settings
 from app.core.db import utcnow
-from app.core.heartbeat import beat
 from app.core.deps import DB, CurrentUser, get_membership, require
+from app.core.heartbeat import beat
 from app.core.security import bot_token_ok
 from app.modules.adventures.models import Adventure, Signup, SignupStatus
 from app.modules.campaigns.models import Campaign, CampaignMember, Role

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { axialToOffset, neighbours, offsetToAxial, toPixel } from "./hex";
+import { axialToOffset, floodFill, key, line, neighbours, offsetToAxial, pixelToAxial, toPixel, visibleRange } from "./hex";
 
 describe("hex maths", () => {
   it("round-trips offset and axial coordinates", () => {
@@ -15,5 +15,37 @@ describe("hex maths", () => {
       const [x, y] = toPixel(n, size, "pointy");
       expect(Math.hypot(x - x0, y - y0)).toBeCloseTo(size * Math.sqrt(3));
     }
+  });
+
+  it("finds the hex under a point", () => {
+    for (const o of ["pointy", "flat"] as const)
+      for (let q = -4; q < 5; q++)
+        for (let r = -4; r < 5; r++) {
+          const [x, y] = toPixel({ q, r }, 40, o);
+          expect(pixelToAxial(x + 5, y - 7, 40, o)).toEqual({ q, r });
+        }
+  });
+
+  it("draws unbroken lines", () => {
+    const l = line({ q: 0, r: 0 }, { q: 4, r: -2 });
+    expect(l[0]).toEqual({ q: 0, r: 0 });
+    expect(l.at(-1)).toEqual({ q: 4, r: -2 });
+    for (let i = 1; i < l.length; i++)
+      expect(neighbours(l[i - 1]).some((n) => n.q === l[i].q && n.r === l[i].r)).toBe(true);
+  });
+
+  it("flood fills a bounded region and respects the limit", () => {
+    const all = floodFill({ q: 0, r: 0 }, () => true, "pointy", 5, 4);
+    expect(all).toHaveLength(20);
+    const wall = new Set([key(2, 0), key(1, 1), key(1, 2), key(0, 3)]);
+    const left = floodFill({ q: 0, r: 0 }, (a) => !wall.has(key(a.q, a.r)), "pointy", 5, 4);
+    expect(left.length).toBeLessThan(20);
+    expect(floodFill({ q: 0, r: 0 }, () => true, "pointy", 50, 50, 100)).toHaveLength(100);
+  });
+
+  it("limits rendering to the visible part of the grid", () => {
+    const r = visibleRange({ x: 0, y: 0, w: 400, h: 300 }, 40, "pointy", 200, 200);
+    expect(r.c1 - r.c0).toBeLessThan(12);
+    expect(r.r1 - r.r0).toBeLessThan(12);
   });
 });

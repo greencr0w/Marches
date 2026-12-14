@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -13,6 +13,7 @@ from app.modules.campaigns.models import Role
 from app.modules.maps.hexgrid import in_bounds
 from app.modules.maps.models import HexCell, HexMap, MapMarker, TileDefinition, Visibility
 from app.modules.maps.schemas import (
+    CellBatchIn,
     CellIn,
     CellOut,
     MapIn,
@@ -157,6 +158,48 @@ def put_cell(map_id: uuid.UUID, q: int, r: int, body: CellIn, user: CurrentUser,
     db.commit()
     publish(hm.campaign_id, "map.updated", map_id=map_id)
     return _cell_out(cell, True)
+
+
+@router.post("/maps/{map_id}/cells/batch", response_model=list[CellOut])
+def batch_cells(map_id: uuid.UUID, body: CellBatchIn, user: CurrentUser, db: DB) -> list[CellOut]:
+    """Place, change or clear many hexes in one request and one live update (strokes, fills, undo)."""
+    hm, m = _load_map(db, map_id, user)
+    require(m, Role.dm)
+    wanted = {(c.q, c.r): c for c in body.set}
+    clear = {(c.q, c.r) for c in body.clear} - set(wanted)
+    for q, r in [*wanted, *clear]:
+        _check_bounds(hm, q, r)
+    for tile_id in {c.tile_id for c in body.set if c.tile_id}:
+        _validate_tile(db, tile_id, hm.campaign_id)
+    coords = [*wanted, *clear]
+    if not coords:
+        return []
+    # Lock the map so two DMs' strokes over the same hexes apply one after the other.
+    db.refresh(hm, with_for_update=True)
+    existing = {(c.q, c.r): c for c in db.scalars(select(HexCell).where(
+        HexCell.map_id == map_id, tuple_(HexCell.q, HexCell.r).in_(coords)))}
+    now = utcnow()
+    out = []
+    for (q, r), body_cell in wanted.items():
+        cell = existing.get((q, r))
+        if cell is None:
+            cell = HexCell(map_id=map_id, q=q, r=r)
+            db.add(cell)
+        was_revealed = cell.visibility == Visibility.revealed.value
+        for k, v in body_cell.model_dump(exclude={"q", "r"}).items():
+            setattr(cell, k, v)
+        if cell.visibility == Visibility.revealed.value and not was_revealed:
+            cell.revealed_at, cell.revealed_by_id = now, user.id
+        out.append(cell)
+    for qr in clear:
+        if (cell := existing.get(qr)) is not None:
+            db.delete(cell)
+    db.flush()
+    audit(db, "map.cells.batch", actor_id=user.id, campaign_id=hm.campaign_id, target_type="map", target_id=map_id,
+          set=len(wanted), cleared=len(clear))
+    db.commit()
+    publish(hm.campaign_id, "map.updated", map_id=map_id)
+    return [_cell_out(c, True) for c in out]
 
 
 @router.delete("/maps/{map_id}/cells/{q}/{r}", status_code=204)

@@ -1,25 +1,32 @@
-import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import HexMap from "../components/HexMap";
 import { ErrorText } from "../components/ui";
 import { api } from "../lib/api";
-import { type Axial, axialToOffset, key } from "../lib/hex";
+import { type Axial, axialToOffset, floodFill, key } from "../lib/hex";
 import { useAction, useJournal, useMapView, useMaps, useTiles } from "../lib/queries";
-import type { Campaign, Cell, MapView, Marker, Tile, Visibility } from "../lib/types";
+import type { Campaign, Cell, MapSummary, MapView, Marker, Tile, Visibility } from "../lib/types";
 
-type Mode = "paint" | "select";
+type Mode = "paint" | "fill" | "select";
 const VIS_LABEL: Record<Visibility, string> = { unknown: "Fogged", revealed: "Revealed", dm_only: "DM only" };
 const ERASER = "__erase__";
+const UNDO_DEPTH = 50;
+
+/** One hex before or after an edit; null = no tile there. */
+type HexState = { q: number; r: number; cell: Cell | null };
 
 export default function MapPage() {
   const c = useOutletContext<Campaign>();
   const isDm = c.my_role !== "player";
   const maps = useMaps(c.id);
-  const mapId = maps.data?.[0]?.id;
+  const [chosenMap, setChosenMap] = useState<string | null>(null);
+  const mapId = maps.data?.find((m) => m.id === chosenMap)?.id ?? maps.data?.[0]?.id;
   const [preview, setPreview] = useState(false);
   const view = useMapView(mapId, preview);
   const tiles = useTiles(c.id);
   const tileMap = useMemo(() => new Map((tiles.data ?? []).map((t) => [t.id, t])), [tiles.data]);
+  const qc = useQueryClient();
 
   const [mode, setMode] = useState<Mode>(isDm ? "paint" : "select");
   const [tileId, setTileId] = useState<string | null>(null);
@@ -28,18 +35,135 @@ export default function MapPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showCoords, setShowCoords] = useState(false);
 
-  const inv = [["map", mapId]];
-  const paint = useAction(({ q, r }: Axial) => {
-    if (tileId === ERASER) return api.del(`/maps/${mapId}/cells/${q}/${r}`).catch(() => undefined);
-    const existing = view.data?.cells.find((x) => x.q === q && x.r === r);
-    return api.put(`/maps/${mapId}/cells/${q}/${r}`, {
+  // Edits show at once (optimistic) and are saved in one request per stroke or fill.
+  const [pending, setPending] = useState<Map<string, Cell | null>>(new Map());
+  const stroke = useRef<Map<string, HexState>>(new Map()); // hexes in the stroke being drawn, with their "before"
+  const [undo, setUndo] = useState<HexState[][]>([]);
+  const [saveError, setSaveError] = useState<unknown>(null);
+
+  const serverCells = view.data?.cells;
+  const cells = useMemo(() => {
+    if (!serverCells) return [];
+    if (!pending.size) return serverCells;
+    const byKey = new Map(serverCells.map((x) => [key(x.q, x.r), x]));
+    for (const [k, cell] of pending) {
+      if (cell) byKey.set(k, cell);
+      else byKey.delete(k);
+    }
+    return [...byKey.values()];
+  }, [serverCells, pending]);
+  const cellAt = useCallback(
+    (q: number, r: number) => {
+      const k = key(q, r);
+      if (pending.has(k)) return pending.get(k) ?? undefined;
+      return serverCells?.find((x) => x.q === q && x.r === r);
+    },
+    [pending, serverCells],
+  );
+
+  /** What a hex becomes under the current tool. */
+  const applied = (a: Axial): Cell | null => {
+    if (tileId === ERASER) return null;
+    const before = cellAt(a.q, a.r);
+    return {
+      id: before?.id ?? `new-${a.q},${a.r}`,
+      q: a.q,
+      r: a.r,
       tile_id: tileId,
       rotation,
-      visibility: existing?.visibility ?? paintVis,
-      label: existing?.label ?? "",
-      dm_notes: existing?.dm_notes ?? "",
+      visibility: before?.visibility ?? paintVis,
+      label: before?.label ?? "",
+      dm_notes: before?.dm_notes ?? "",
+      revealed_at: before?.revealed_at ?? null,
+    };
+  };
+
+  const save = async (changes: HexState[]) => {
+    if (!mapId || !changes.length) return;
+    const set = changes.filter((h) => h.cell).map(({ q, r, cell }) => ({
+      q, r, tile_id: cell!.tile_id, rotation: cell!.rotation, visibility: cell!.visibility, label: cell!.label,
+      dm_notes: cell!.dm_notes ?? "",
+    }));
+    const clear = changes.filter((h) => !h.cell).map(({ q, r }) => ({ q, r }));
+    try {
+      setSaveError(null);
+      await api.post(`/maps/${mapId}/cells/batch`, { set, clear });
+      await qc.invalidateQueries({ queryKey: ["map", mapId] });
+    } catch (err) {
+      setSaveError(err);
+      await qc.invalidateQueries({ queryKey: ["map", mapId] });
+    } finally {
+      setPending((p) => {
+        const n = new Map(p);
+        for (const h of changes) n.delete(key(h.q, h.r));
+        return n;
+      });
+    }
+  };
+
+  /** Show a set of changes now, save them, and remember how to take them back. */
+  const commit = (after: HexState[], before: HexState[]) => {
+    if (!after.length) return;
+    setPending((p) => {
+      const n = new Map(p);
+      for (const h of after) n.set(key(h.q, h.r), h.cell);
+      return n;
     });
-  }, inv);
+    setUndo((u) => [...u.slice(-(UNDO_DEPTH - 1)), before]);
+    void save(after);
+  };
+
+  const undoLast = () => {
+    const last = undo.at(-1);
+    if (!last) return;
+    setUndo((u) => u.slice(0, -1));
+    setPending((p) => {
+      const n = new Map(p);
+      for (const h of last) n.set(key(h.q, h.r), h.cell);
+      return n;
+    });
+    void save(last);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, select");
+      if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        undoLast();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const painting =
+    view.data?.is_dm_view && mode === "paint" && tileId
+      ? {
+          onHex: (a: Axial) => {
+            const k = key(a.q, a.r);
+            if (stroke.current.has(k)) return;
+            const before = cellAt(a.q, a.r) ?? null;
+            stroke.current.set(k, { q: a.q, r: a.r, cell: before });
+            setPending((p) => new Map(p).set(k, applied(a)));
+          },
+          onEnd: () => {
+            const before = [...stroke.current.values()];
+            stroke.current = new Map();
+            commit(before.map(({ q, r }) => ({ q, r, cell: applied({ q, r }) })), before);
+          },
+          onCancel: () => {
+            const before = [...stroke.current.values()];
+            stroke.current = new Map();
+            setPending((p) => {
+              const n = new Map(p);
+              for (const h of before) n.delete(key(h.q, h.r));
+              return n;
+            });
+          },
+        }
+      : undefined;
+
   const reveal = useAction(
     (reveal: boolean) =>
       api.post(`/maps/${mapId}/reveal`, {
@@ -49,14 +173,19 @@ export default function MapPage() {
         }),
         reveal,
       }),
-    inv,
+    [["map", mapId]],
   );
 
   const dmView = !!view.data?.is_dm_view;
   const onHexClick = (a: Axial, { shift }: { shift: boolean }) => {
     const k = key(a.q, a.r);
-    if (dmView && mode === "paint" && tileId) {
-      paint.mutate(a);
+    if (dmView && mode === "fill" && tileId && view.data) {
+      const start = cellAt(a.q, a.r);
+      const target = start?.tile_id ?? null;
+      const m = view.data.map;
+      const region = floodFill(a, (h) => (cellAt(h.q, h.r)?.tile_id ?? null) === target, m.orientation, m.cols, m.rows);
+      const before = region.map(({ q, r }) => ({ q, r, cell: cellAt(q, r) ?? null }));
+      commit(region.map(({ q, r }) => ({ q, r, cell: applied({ q, r }) })), before);
       return;
     }
     setSelected((s) => {
@@ -70,26 +199,41 @@ export default function MapPage() {
     });
   };
 
+  const describe = (a: Axial) => {
+    if (!view.data) return "";
+    const [col, row] = axialToOffset(a, view.data.map.orientation);
+    const cell = cellAt(a.q, a.r);
+    const t = cell?.tile_id ? tileMap.get(cell.tile_id) : undefined;
+    const here = view.data.markers.filter((m) => m.q === a.q && m.r === a.r).map((m) => m.label);
+    const what = cell ? [cell.label, t?.name, dmView ? VIS_LABEL[cell.visibility] : ""].filter(Boolean).join(", ") : dmView ? "empty" : "unexplored";
+    return `Hex ${String(col).padStart(2, "0")}${String(row).padStart(2, "0")}: ${what}${here.length ? `. ${here.join(", ")}` : ""}`;
+  };
+
+  if (maps.data && maps.data.length === 0)
+    return <div className="p-8 text-ink-500">{isDm ? <NewMapForm cid={c.id} onCreated={setChosenMap} /> : "No map has been shared yet."}</div>;
   if (!view.data || !tiles.data) return <div className="p-8 text-ink-500">Loading map…</div>;
   const v = view.data;
   const single = selected.size === 1 ? [...selected][0] : null;
-  const selCell = single ? v.cells.find((x) => key(x.q, x.r) === single) : undefined;
+  const selCell = single ? cells.find((x) => key(x.q, x.r) === single) : undefined;
   const selAxial = single ? (([q, r]) => ({ q, r }))(single.split(",").map(Number)) : undefined;
+  const drawing = dmView && (mode === "paint" || mode === "fill");
 
   return (
     <div className="flex h-full flex-col md:flex-row">
-      <div className="relative min-h-[55vh] flex-1 md:min-h-0">
+      <div className="relative min-h-[60vh] flex-1 md:min-h-0">
         <HexMap
           map={v.map}
-          cells={v.cells}
+          cells={cells}
           markers={v.markers}
           tiles={tileMap}
           dmView={dmView}
           selected={selected}
           showCoords={showCoords}
           onHexClick={onHexClick}
+          painting={painting}
+          describe={describe}
         />
-        <div className="absolute top-2 left-2 flex gap-2 text-xs">
+        <div className="absolute top-2 left-2 flex flex-wrap gap-2 text-xs">
           <label className="flex items-center gap-1 rounded bg-parchment-50/90 px-2 py-1 shadow">
             <input type="checkbox" checked={showCoords} onChange={(e) => setShowCoords(e.target.checked)} /> Coordinates
           </label>
@@ -98,7 +242,36 @@ export default function MapPage() {
               <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> See what players see
             </label>
           )}
+          {dmView && (
+            <button className="rounded bg-parchment-50/90 px-2 py-1 shadow disabled:opacity-50" disabled={!undo.length} onClick={undoLast} title="Undo (Ctrl+Z)">
+              ↶ Undo
+            </button>
+          )}
         </div>
+        {drawing && (
+          // On phones the tile palette sits under the map; this strip keeps the tiles within thumb reach.
+          <div className="absolute inset-x-0 bottom-0 flex gap-1 overflow-x-auto bg-parchment-50/95 p-1 shadow md:hidden" aria-label="Tiles">
+            <button
+              className={`shrink-0 rounded border px-2 text-xs ${tileId === ERASER ? "ring-2 ring-blood-600" : "border-ink-700/20"}`}
+              onClick={() => setTileId(tileId === ERASER ? null : ERASER)}
+            >
+              Eraser
+            </button>
+            {tiles.data.map((t) => (
+              <button
+                key={t.id}
+                title={t.name}
+                aria-pressed={tileId === t.id}
+                onClick={() => setTileId(tileId === t.id ? null : t.id)}
+                className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded border text-[9px] leading-tight ${tileId === t.id ? "ring-2 ring-blood-600" : "border-ink-700/20"}`}
+                style={{ background: t.color, color: isDark(t.color) ? "#fbf7ee" : "#2b2219" }}
+              >
+                <span className="text-sm">{t.glyph}</span>
+                <span className="w-full truncate px-0.5">{t.name}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {v.cells.length === 0 && !dmView && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <p className="rounded bg-parchment-50/90 px-4 py-2 font-display text-lg italic shadow">
@@ -109,21 +282,22 @@ export default function MapPage() {
       </div>
 
       <aside className="w-full space-y-3 overflow-y-auto border-t border-ink-700/20 bg-parchment-50 p-3 md:w-80 md:border-t-0 md:border-l">
-        <h2 className="text-lg font-semibold">{v.map.name}</h2>
+        <MapPicker maps={maps.data ?? []} current={v.map} isDm={isDm} cid={c.id} onChoose={(id) => (setChosenMap(id), setSelected(new Set()), setUndo([]))} />
         {dmView && (
           <>
-            <div className="flex gap-1">
-              {(["paint", "select"] as Mode[]).map((m) => (
+            <div className="grid grid-cols-3 gap-1" role="group" aria-label="Map tool">
+              {(["paint", "fill", "select"] as Mode[]).map((m) => (
                 <button
                   key={m}
-                  className={`btn flex-1 justify-center ${mode === m ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`}
+                  aria-pressed={mode === m}
+                  className={`btn justify-center ${mode === m ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`}
                   onClick={() => setMode(m)}
                 >
-                  {m === "paint" ? "Place tiles" : "Select & reveal"}
+                  {{ paint: "Paint", fill: "Fill", select: "Reveal" }[m]}
                 </button>
               ))}
             </div>
-            {mode === "paint" ? (
+            {mode !== "select" ? (
               <PaintPanel
                 tiles={tiles.data}
                 tileId={tileId}
@@ -133,15 +307,16 @@ export default function MapPage() {
                 paintVis={paintVis}
                 setPaintVis={setPaintVis}
                 cid={c.id}
+                fill={mode === "fill"}
               />
             ) : (
               <div className="space-y-2 text-sm">
                 <p className="text-ink-500">Click hexes to select; shift-click to select several.</p>
                 <div className="flex gap-2">
-                  <button className="btn btn-primary" disabled={!selected.size} onClick={() => reveal.mutate(true)}>
+                  <button className="btn btn-primary" disabled={!selected.size || reveal.isPending} onClick={() => reveal.mutate(true)}>
                     Reveal {selected.size || ""}
                   </button>
-                  <button className="btn" disabled={!selected.size} onClick={() => reveal.mutate(false)}>
+                  <button className="btn" disabled={!selected.size || reveal.isPending} onClick={() => reveal.mutate(false)}>
                     Fog
                   </button>
                   <button className="btn" disabled={!selected.size} onClick={() => setSelected(new Set())}>
@@ -151,7 +326,7 @@ export default function MapPage() {
                 <p className="text-xs text-ink-500">DM-only hexes are never revealed in bulk.</p>
               </div>
             )}
-            <ErrorText error={paint.error ?? reveal.error} />
+            <ErrorText error={saveError ?? reveal.error} />
           </>
         )}
 
@@ -167,7 +342,122 @@ export default function MapPage() {
           />
         )}
         {!selAxial && !dmView && <p className="text-sm text-ink-500">Tap a hex to see what is known about it.</p>}
+        <KnownPlaces view={v} cells={cells} onPick={(a) => setSelected(new Set([key(a.q, a.r)]))} />
       </aside>
+    </div>
+  );
+}
+
+/** Named hexes and points of interest as a plain list: quicker than hunting on the map, and usable without one. */
+function KnownPlaces({ view, cells, onPick }: { view: MapView; cells: Cell[]; onPick: (a: Axial) => void }) {
+  const places = [
+    ...cells.filter((x) => x.label).map((x) => ({ q: x.q, r: x.r, name: x.label, kind: "hex" })),
+    ...view.markers.map((m) => ({ q: m.q, r: m.r, name: m.label, kind: m.kind })),
+  ].sort((a, b) => a.name.localeCompare(b.name));
+  if (!places.length) return null;
+  return (
+    <details className="border-t border-ink-700/20 pt-3 text-sm">
+      <summary className="cursor-pointer font-semibold">Places ({places.length})</summary>
+      <ul className="mt-1 space-y-0.5">
+        {places.map((p, i) => {
+          const [col, row] = axialToOffset(p, view.map.orientation);
+          return (
+            <li key={i}>
+              <button className="text-left hover:text-moss-700" onClick={() => onPick(p)}>
+                {p.name} <span className="text-xs text-ink-500">({p.kind === "hex" ? "hex" : p.kind} {String(col).padStart(2, "0")}{String(row).padStart(2, "0")})</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
+function MapPicker(props: { maps: MapSummary[]; current: MapSummary; isDm: boolean; cid: string; onChoose: (id: string) => void }) {
+  const { maps, current, isDm, cid, onChoose } = props;
+  const [editing, setEditing] = useState(false);
+  const [creating, setCreating] = useState(false);
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        {maps.length > 1 ? (
+          <select className="input font-semibold" aria-label="Map" value={current.id} onChange={(e) => onChoose(e.target.value)}>
+            {maps.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {isDm && !m.visible_to_players ? " (hidden)" : ""}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <h2 className="flex-1 text-lg font-semibold">{current.name}</h2>
+        )}
+        {isDm && (
+          <>
+            <button className="btn px-2" onClick={() => (setEditing(!editing), setCreating(false))} aria-expanded={editing} title="Map settings">
+              ⚙
+            </button>
+            <button className="btn px-2" onClick={() => (setCreating(!creating), setEditing(false))} aria-expanded={creating} title="New map">
+              +
+            </button>
+          </>
+        )}
+      </div>
+      {isDm && !current.visible_to_players && <p className="text-xs text-ink-500">Hidden from players (prep map).</p>}
+      {editing && <MapSettings key={current.id} map={current} cid={cid} onDone={() => setEditing(false)} />}
+      {creating && <NewMapForm cid={cid} onCreated={(id) => (onChoose(id), setCreating(false))} />}
+    </div>
+  );
+}
+
+function MapSettings({ map, cid, onDone }: { map: MapSummary; cid: string; onDone: () => void }) {
+  const [name, setName] = useState(map.name);
+  const [cols, setCols] = useState(map.cols);
+  const [rows, setRows] = useState(map.rows);
+  const [visible, setVisible] = useState(map.visible_to_players);
+  const save = useAction(() => api.patch(`/maps/${map.id}`, { name, cols, rows, visible_to_players: visible }), [["maps", cid], ["map", map.id]]);
+  return (
+    <div className="space-y-2 rounded border border-ink-700/20 p-2 text-sm">
+      <label className="block">
+        Name
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <div className="flex gap-2">
+        <label className="block">
+          Columns
+          <input className="input" type="number" min={1} max={200} value={cols} onChange={(e) => setCols(+e.target.value)} />
+        </label>
+        <label className="block">
+          Rows
+          <input className="input" type="number" min={1} max={200} value={rows} onChange={(e) => setRows(+e.target.value)} />
+        </label>
+      </div>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} /> Players can see this map
+      </label>
+      <button className="btn btn-primary" disabled={!name.trim() || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onDone })}>
+        Save
+      </button>
+      <ErrorText error={save.error} />
+    </div>
+  );
+}
+
+function NewMapForm({ cid, onCreated }: { cid: string; onCreated: (id: string) => void }) {
+  const [name, setName] = useState("");
+  const [visible, setVisible] = useState(false);
+  const create = useAction(() => api.post<MapSummary>(`/campaigns/${cid}/maps`, { name, visible_to_players: visible }), [["maps", cid]]);
+  return (
+    <div className="space-y-2 rounded border border-ink-700/20 p-2 text-sm">
+      <input className="input" placeholder="Map name, e.g. Barrow (prep)" value={name} onChange={(e) => setName(e.target.value)} aria-label="New map name" />
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} /> Players can see it
+      </label>
+      <button className="btn btn-primary" disabled={!name.trim() || create.isPending} onClick={() => create.mutate(undefined, { onSuccess: (m) => onCreated(m.id) })}>
+        Create map
+      </button>
+      <ErrorText error={create.error} />
     </div>
   );
 }
@@ -181,6 +471,7 @@ function PaintPanel(props: {
   paintVis: Visibility;
   setPaintVis: (v: Visibility) => void;
   cid: string;
+  fill?: boolean;
 }) {
   const groups = useMemo(() => {
     const g = new Map<string, Tile[]>();
@@ -242,7 +533,11 @@ function PaintPanel(props: {
         </div>
       ))}
       <CustomTileForm cid={props.cid} />
-      {!props.tileId && <p className="text-xs text-ink-500">Pick a tile, then click hexes to place it.</p>}
+      {!props.tileId && (
+        <p className="text-xs text-ink-500">
+          {props.fill ? "Pick a tile, then click a hex to fill the matching area around it." : "Pick a tile, then click or drag across hexes to paint. Hold Space (or use two fingers) to pan."}
+        </p>
+      )}
     </div>
   );
 }
@@ -259,6 +554,7 @@ function CustomTileForm({ cid }: { cid: string }) {
   const [category, setCategory] = useState("Custom");
   const [color, setColor] = useState("#a0a0a0");
   const [file, setFile] = useState<File | null>(null);
+  const [dmOnly, setDmOnly] = useState(false);
   const create = useAction(async () => {
     const image = file ? await api.upload<{ id: string }>(`/campaigns/${cid}/media/tiles`, file) : null;
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "tile";
@@ -268,6 +564,7 @@ function CustomTileForm({ cid }: { cid: string }) {
       category,
       color,
       image_id: image?.id ?? null,
+      dm_only: dmOnly,
     });
   }, [["tiles", cid]]);
 
@@ -279,12 +576,15 @@ function CustomTileForm({ cid }: { cid: string }) {
     );
   return (
     <div className="space-y-2 rounded border border-ink-700/20 p-2">
-      <input className="input" placeholder="Tile name" value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="input" aria-label="Tile name" placeholder="Tile name" value={name} onChange={(e) => setName(e.target.value)} />
       <div className="flex gap-2">
-        <input className="input" placeholder="Category" value={category} onChange={(e) => setCategory(e.target.value)} />
-        <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="h-8 w-10" />
+        <input className="input" aria-label="Tile category" placeholder="Category" value={category} onChange={(e) => setCategory(e.target.value)} />
+        <input type="color" aria-label="Tile colour" value={color} onChange={(e) => setColor(e.target.value)} className="h-8 w-10" />
       </div>
-      <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+      <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Tile picture" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={dmOnly} onChange={(e) => setDmOnly(e.target.checked)} /> Secret: players only see it once a hex using it is revealed
+      </label>
       <div className="flex gap-2">
         <button
           className="btn btn-primary"
@@ -334,8 +634,9 @@ function HexInspector(props: { cid: string; view: MapView; at: Axial; cell?: Cel
   const setMarkerVis = useAction(
     ({ id, visibility }: { id: string; visibility: Visibility }) => api.patch(`/markers/${id}`, { visibility }),
     inv,
+    { concurrent: true },
   );
-  const delMarker = useAction((id: string) => api.del(`/markers/${id}`), inv);
+  const delMarker = useAction((id: string) => api.del(`/markers/${id}`), inv, { concurrent: true });
 
   return (
     <section className="space-y-2 border-t border-ink-700/20 pt-3 text-sm">
@@ -349,16 +650,16 @@ function HexInspector(props: { cid: string; view: MapView; at: Axial; cell?: Cel
 
       {dm && cell && (
         <div className="space-y-2">
-          <input className="input" placeholder="Label (visible when revealed)" value={label} onChange={(e) => setLabel(e.target.value)} />
-          <textarea className="input min-h-20" placeholder="DM notes (never shown to players)" value={notes} onChange={(e) => setNotes(e.target.value)} />
-          <select className="input" value={vis} onChange={(e) => setVis(e.target.value as Visibility)}>
+          <input className="input" aria-label="Hex label" placeholder="Label (visible when revealed)" value={label} onChange={(e) => setLabel(e.target.value)} />
+          <textarea className="input min-h-20" aria-label="DM notes" placeholder="DM notes (never shown to players)" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <select className="input" aria-label="Who can see this hex" value={vis} onChange={(e) => setVis(e.target.value as Visibility)}>
             {(Object.keys(VIS_LABEL) as Visibility[]).map((k) => (
               <option key={k} value={k}>
                 {VIS_LABEL[k]}
               </option>
             ))}
           </select>
-          <button className="btn btn-primary" onClick={() => save.mutate(undefined)}>
+          <button className="btn btn-primary" disabled={save.isPending} onClick={() => save.mutate(undefined)}>
             Save hex
           </button>
           <ErrorText error={save.error} />
@@ -398,7 +699,7 @@ function HexInspector(props: { cid: string; view: MapView; at: Axial; cell?: Cel
       {dm && (
         <div className="space-y-1 rounded border border-ink-700/20 p-2">
           <div className="text-xs font-semibold text-ink-500 uppercase">Add point of interest</div>
-          <input className="input" placeholder="Name" value={mLabel} onChange={(e) => setMLabel(e.target.value)} />
+          <input className="input" aria-label="Point of interest name" placeholder="Name" value={mLabel} onChange={(e) => setMLabel(e.target.value)} />
           <div className="flex gap-1">
             <select className="input" value={mKind} onChange={(e) => setMKind(e.target.value as Marker["kind"])}>
               <option value="poi">Point of interest</option>
@@ -416,7 +717,7 @@ function HexInspector(props: { cid: string; view: MapView; at: Axial; cell?: Cel
           </div>
           <button
             className="btn"
-            disabled={!mLabel.trim()}
+            disabled={!mLabel.trim() || addMarker.isPending}
             onClick={() => addMarker.mutate(undefined, { onSuccess: () => setMLabel("") })}
           >
             Add

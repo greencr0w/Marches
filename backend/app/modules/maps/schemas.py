@@ -76,6 +76,18 @@ class CellIn(BaseModel):
     dm_notes: str = Field(default="", max_length=10000)
 
 
+class CellAt(CellIn):
+    q: int
+    r: int
+
+
+class CellBatchIn(BaseModel):
+    """Several hexes in one go: a painted stroke, a flood fill, or an undo."""
+
+    set: list[CellAt] = Field(default_factory=list, max_length=5000)
+    clear: list["Coord"] = Field(default_factory=list, max_length=5000)
+
+
 class CellOut(BaseModel):
     id: uuid.UUID
     q: int
@@ -131,3 +143,6 @@ class Coord(BaseModel):
 class RevealIn(BaseModel):
     cells: list[Coord] = Field(min_length=1, max_length=2000)
     reveal: bool = True
+
+
+CellBatchIn.model_rebuild()

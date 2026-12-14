@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import type { ReactNode } from "react";
+import { Navigate, Route, Routes, useOutletContext } from "react-router-dom";
 import { useMe } from "./lib/queries";
 import AdventurePage from "./pages/AdventurePage";
 import AdventuresPage from "./pages/AdventuresPage";
@@ -12,6 +13,14 @@ import JournalPage from "./pages/JournalPage";
 import Login from "./pages/Login";
 import MapPage from "./pages/MapPage";
 import MembersPage from "./pages/MembersPage";
+import type { Campaign } from "./lib/types";
+
+/** Pages only DMs can use: players are sent back instead of filling in a form they can't submit. */
+function RequireDm({ children }: { children: ReactNode }) {
+  const c = useOutletContext<Campaign>();
+  if (c.my_role === "player") return <Navigate to={`/c/${c.id}/adventures`} replace />;
+  return <>{children}</>;
+}
 
 export default function App() {
   const me = useMe();
@@ -23,7 +32,14 @@ export default function App() {
       <Route path="/c/:cid" element={<CampaignLayout />}>
         <Route index element={<Dashboard />} />
         <Route path="adventures" element={<AdventuresPage />} />
-        <Route path="adventures/new" element={<AdventurePage />} />
+        <Route
+          path="adventures/new"
+          element={
+            <RequireDm>
+              <AdventurePage />
+            </RequireDm>
+          }
+        />
         <Route path="adventures/:advId" element={<AdventurePage />} />
         <Route path="availability" element={<AvailabilityPage />} />
         <Route path="map" element={<MapPage />} />

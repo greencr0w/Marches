@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ErrorText } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuthConfig } from "../lib/queries";
@@ -13,6 +13,12 @@ export default function Login() {
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
   const [pwError, setPwError] = useState<unknown>(null);
+  // Set by the Discord sign-in when it couldn't finish (see /api/auth/discord/callback).
+  const [discordError] = useState(() => new URLSearchParams(location.search).get("error"));
+  useEffect(() => {
+    document.title = "Sign in · Marches";
+    if (discordError) history.replaceState(null, "", "/");
+  }, [discordError]);
 
   const passwordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,6 +48,11 @@ export default function Login() {
           <h1 className="text-4xl font-bold tracking-wide">Marches</h1>
           <p className="mt-1 text-sm text-ink-500">The shared world awaits its cartographers.</p>
         </div>
+        {discordError && (
+          <p role="alert" className="rounded border border-blood-600/40 p-2 text-sm text-blood-600">
+            {DISCORD_ERRORS[discordError] ?? DISCORD_ERRORS.discord}
+          </p>
+        )}
         {cfg.data?.discord_enabled && (
           <a href="/api/auth/discord/login" className="btn btn-primary w-full justify-center py-2">
             Sign in with Discord
@@ -84,3 +95,9 @@ export default function Login() {
     </div>
   );
 }
+
+const DISCORD_ERRORS: Record<string, string> = {
+  cancelled: "Discord sign-in was cancelled. Try again when you're ready.",
+  expired: "That sign-in link expired. Please try again.",
+  discord: "Discord didn't complete the sign-in. Please try again in a minute.",
+};

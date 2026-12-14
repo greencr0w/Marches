@@ -89,3 +89,18 @@ def test_custom_tile_scoped_to_campaign(world):
                             json={"key": "x", "name": "x", "category": "x"}).status_code == 403
     assert put(dm, world, 0, 0).status_code == 200
     assert dm.put(f"/api/maps/{world['map']}/cells/0/1", json={"tile_id": r.json()["id"]}).status_code == 200
+
+
+def test_batch_paint_and_undo(world):
+    dm, p1, mid, tiles = world["dm"], world["p1"], world["map"], world["tiles"]
+    forest = next(iter(tiles.values()))
+    stroke = [{"q": q, "r": 0, "tile_id": forest, "visibility": "revealed"} for q in range(5)]
+    r = dm.post(f"/api/maps/{mid}/cells/batch", json={"set": stroke})
+    assert r.status_code == 200 and len(r.json()) == 5
+    assert len(p1.get(f"/api/maps/{mid}").json()["cells"]) == 5
+    # Undo: clear what the stroke placed
+    r = dm.post(f"/api/maps/{mid}/cells/batch", json={"clear": [{"q": q, "r": 0} for q in range(5)]})
+    assert r.status_code == 200
+    assert dm.get(f"/api/maps/{mid}").json()["cells"] == []
+    assert p1.post(f"/api/maps/{mid}/cells/batch", json={"set": stroke}).status_code == 403
+    assert dm.post(f"/api/maps/{mid}/cells/batch", json={"set": [{"q": 999, "r": 999}]}).status_code == 422

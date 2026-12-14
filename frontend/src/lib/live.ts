@@ -16,7 +16,12 @@ export function useCampaignLive(cid: string) {
       ws.onopen = () => (delay = 1000);
       ws.onmessage = (ev) => {
         const e = JSON.parse(ev.data) as { type: string; map_id?: string };
-        if (e.type === "map.updated") qc.invalidateQueries({ queryKey: ["map", e.map_id] });
+        if (e.type === "map.updated") {
+          // Without a map id it's a tile library change, which can affect every map.
+          qc.invalidateQueries({ queryKey: e.map_id ? ["map", e.map_id] : ["map"] });
+          if (!e.map_id) qc.invalidateQueries({ queryKey: ["tiles", cid] });
+          qc.invalidateQueries({ queryKey: ["maps", cid] });
+        }
         if (e.type === "journal.updated") qc.invalidateQueries({ queryKey: ["journal", cid] });
         if (e.type === "characters.updated") qc.invalidateQueries({ queryKey: ["characters"] });
         if (e.type === "adventures.updated") qc.invalidateQueries({ queryKey: ["adventures"] });

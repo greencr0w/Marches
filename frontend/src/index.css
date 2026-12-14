@@ -58,7 +58,7 @@ h3 {
     @apply border-blood-600 text-blood-600 hover:bg-blood-600 hover:text-parchment-50;
   }
   .input {
-    @apply w-full rounded-md border border-ink-700/30 bg-parchment-50 px-2 py-1.5 text-sm placeholder:text-ink-500 focus:border-moss-600 focus:outline-none;
+    @apply w-full rounded-md border border-ink-700/30 bg-parchment-50 px-2 py-1.5 text-sm placeholder:text-ink-500 focus:border-moss-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-moss-600;
   }
   .card {
     @apply rounded-lg border border-ink-700/20 bg-parchment-50 p-4 shadow-sm;
@@ -66,4 +66,14 @@ h3 {
   .badge {
     @apply inline-block rounded px-1.5 py-0.5 text-xs font-semibold;
   }
+}
+
+/* A clear keyboard focus ring everywhere (WCAG 2.4.7); mouse clicks don't show it. */
+:where(a, button, [tabindex], summary, select, input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: 2px solid var(--th-d600);
+  outline-offset: 2px;
+}
+svg[role="application"]:focus-visible {
+  outline: 3px solid var(--th-d600);
+  outline-offset: -3px;
 }
