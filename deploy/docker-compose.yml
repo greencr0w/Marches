@@ -1,9 +1,10 @@
-# Marches: production compose for hive-swarm02 (behind SWAG)
+# Marches: production compose (core services, no reverse proxy).
 #
-# - No Caddy: SWAG owns 80/443 and proxies to marches-frontend / marches-api.
-# - No published ports at all. Postgres and Redis live on an internal-only network.
-# - Images are built in CI and pulled from ghcr (same pattern as your other apps).
-# - Set MARCHES_VERSION in .env to a real tag; avoid :latest in production.
+# Pick a proxy with an override file, chosen by COMPOSE_FILE in .env (install.sh sets it):
+#   compose.caddy.yml  bundled Caddy: automatic HTTPS on 80/443, or plain HTTP on a local port
+#   compose.swag.yml   join an existing SWAG (linuxserver) container's network
+# This file publishes no ports. Postgres and Redis live on an internal-only network.
+# Images are built in CI and pulled from ghcr. Set MARCHES_VERSION in .env to a release tag.
 
 name: marches
 
@@ -40,7 +41,7 @@ services:
       timeout: 5s
       retries: 3
     networks:
-      - swag
+      - web
 
   marches-api:
     <<: *backend
@@ -61,7 +62,7 @@ services:
     networks:
       - internal
       - egress
-      - swag
+      - web
 
   marches-migrate:
     <<: *backend
@@ -223,11 +224,8 @@ networks:
     internal: true
   # Outbound internet for Discord, D&D Beyond, AI provider, etc.
   egress: {}
-  # SWAG's existing network. Find its name with:
-  #   docker inspect swag --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}'
-  swag:
-    external: true
-    name: ${SWAG_NETWORK:?set SWAG_NETWORK in .env}
+  # Frontend + API, reached by the reverse proxy (see compose.*.yml).
+  web: {}
 
 volumes:
   postgres_data:

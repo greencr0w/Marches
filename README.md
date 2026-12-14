@@ -160,12 +160,15 @@ cd backend && pytest        # uses DATABASE_URL, default .../marches_test; it wi
 cd frontend && npm test && npm run typecheck
 ```
 
-## Releasing
+## Releasing and deploying
 
-Pushing a tag such as `v0.1.0` builds and publishes
-`ghcr.io/greencr0w/marches-{backend,frontend,discord-bot}:0.1.0` (see `.github/workflows/images.yml`).
-Pushes to `main` publish `:edge`. Then on the server, set `MARCHES_VERSION=0.1.0` and follow
-[deploy/README.md](deploy/README.md).
+Create a GitHub release with a tag such as `v0.1.0` on `main`. That publishes
+`ghcr.io/greencr0w/marches-{backend,frontend,discord-bot}:0.1.0` and attaches a deploy bundle
+(`marches-deploy-0.1.0.tar.gz`) to the release. Pushes to `main` publish `:edge`.
+
+To deploy on any Docker host, unpack the bundle (or copy `deploy/`) and run `./install.sh`.
+It supports a bundled Caddy with automatic HTTPS, an existing SWAG, or any other reverse proxy.
+Upgrades are `./update.sh <version>`. See [deploy/README.md](deploy/README.md).
 
 The packages start out private on ghcr. Either make them public or `docker login ghcr.io`
 on the server with a token that has `read:packages`.
