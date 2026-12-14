@@ -91,6 +91,19 @@ async def _save_image(db, campaign_id: uuid.UUID, user_id: uuid.UUID, file: Uplo
     if len(data) > limit:
         raise HTTPException(413, f"Images must be under {get_settings().max_upload_mb} MB")
     data, fmt = await run_in_threadpool(_clean_copy, data)
+    return _write(db, campaign_id, user_id, data, fmt, kind)
+
+
+def save_image_bytes(db, campaign_id: uuid.UUID, user_id: uuid.UUID, data: bytes, kind: str) -> MediaFile:
+    """Store an image that came from somewhere other than an upload (a portrait copied from an
+    imported sheet). Same checks and clean re-encode as an upload."""
+    if len(data) > get_settings().max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, f"Images must be under {get_settings().max_upload_mb} MB")
+    data, fmt = _clean_copy(data)
+    return _write(db, campaign_id, user_id, data, fmt, kind)
+
+
+def _write(db, campaign_id: uuid.UUID, user_id: uuid.UUID, data: bytes, fmt: str, kind: str) -> MediaFile:
     _check_quota(db, campaign_id, user_id, len(data))
     content_type, ext = ALLOWED[fmt]
 

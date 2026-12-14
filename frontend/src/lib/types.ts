@@ -148,6 +148,68 @@ export interface Character {
   can_edit: boolean;
   can_review: boolean;
   balances: Record<string, number> | null;
+  sheet_provider: string;
+  sheet_synced_at: string | null;
+  sheet: SheetSnapshot | null;
+  sheet_report: SheetReport | null;
+}
+
+export interface SheetSnapshot {
+  provider: string;
+  external_id: string;
+  url: string;
+  fetched_at: string;
+  name: string;
+  ancestry: string;
+  background: string;
+  classes: { name: string; subclass: string; level: number }[];
+  level: number;
+  xp: number;
+  abilities: Partial<Record<"str" | "dex" | "con" | "int" | "wis" | "cha", number>>;
+  hp_max: number | null;
+  ac: number | null;
+  ac_estimated: boolean;
+  speed: number | null;
+  currencies: Record<string, number>;
+  magic_items: { name: string; rarity: string; attuned: boolean; equipped: boolean; homebrew: boolean }[];
+  item_count: number;
+  spells: { name: string; level: number }[];
+  feats: string[];
+  homebrew: { kind: string; name: string }[];
+  warnings: string[];
+}
+
+export interface SheetReport {
+  method: "link" | "paste";
+  player_supplied: boolean;
+  level: number;
+  campaign_start_level: number;
+  level_above_start: boolean;
+  xp: number;
+  gold: number;
+  campaign_start_gold: number;
+  gold_above_start: boolean;
+  homebrew: { kind: string; name: string }[];
+  magic_items: number;
+  duplicates: { id: string; name: string; status: string }[];
+  warnings: string[];
+}
+
+export interface SheetImport {
+  id: string;
+  provider: string;
+  method: "link" | "paste";
+  external_id: string;
+  snapshot: SheetSnapshot;
+  report: SheetReport;
+  prefill: { name: string; ancestry: string; char_class: string; background: string; sheet_url: string; biography: string };
+  portrait_id: string | null;
+}
+
+export interface SheetProvider {
+  key: string;
+  name: string;
+  link_import: boolean;
 }
 
 export interface AttributeDef {

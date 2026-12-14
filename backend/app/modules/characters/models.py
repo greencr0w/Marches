@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, IdMixin, JSONType, TimestampMixin
@@ -46,13 +46,47 @@ class Character(IdMixin, TimestampMixin, Base):
     starting_xp: Mapped[int] = mapped_column(Integer, default=0)
     starting_gold: Mapped[int] = mapped_column(Integer, default=0)
     attributes: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)  # campaign-defined fields
-    system_data: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)  # ruleset-specific
+    # Ruleset-specific. An imported sheet lives under "sheet" (a SheetSnapshot).
+    system_data: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    # Where the sheet data came from, e.g. "dndbeyond" + its character id. Empty for hand-made sheets.
+    sheet_provider: Mapped[str] = mapped_column(String(30), default="", server_default="")
+    sheet_external_id: Mapped[str | None] = mapped_column(String(40))
+    sheet_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_note: Mapped[str] = mapped_column(Text, default="")
     approved_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Forum thread in the campaign's character channel, for approval talk (set by the Discord bot).
     discord_thread_id: Mapped[str | None] = mapped_column(String(32))
     status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+Index("ix_characters_sheet_source", Character.campaign_id, Character.sheet_provider, Character.sheet_external_id)
+
+
+class SheetImportStatus(enum.StrEnum):
+    preview = "preview"  # read and shown to the player, not used yet
+    applied = "applied"  # used to create or refresh a character
+    failed = "failed"
+
+
+class CharacterSheetImport(IdMixin, TimestampMixin, Base):
+    """One read of an outside character sheet. Keeps the parsed snapshot and the DM's report, never
+    the raw response (about half a megabyte, and it names the owner's other campaigns)."""
+
+    __tablename__ = "character_sheet_imports"
+
+    campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
+    character_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    provider: Mapped[str] = mapped_column(String(30))
+    method: Mapped[str] = mapped_column(String(10))  # link, paste
+    external_id: Mapped[str] = mapped_column(String(40), default="")
+    status: Mapped[str] = mapped_column(String(10), default=SheetImportStatus.preview.value)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    report: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    error: Mapped[str] = mapped_column(Text, default="")
 
 
 class AttributeKind(enum.StrEnum):

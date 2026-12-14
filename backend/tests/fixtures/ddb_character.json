@@ -1,0 +1,92 @@
+{
+  "success": true,
+  "message": "Character successfully received.",
+  "data": {
+    "id": 123456789,
+    "userId": 555,
+    "username": "playerone",
+    "readonlyUrl": "https://www.dndbeyond.com/characters/123456789",
+    "name": "Brannoc Stoutheart",
+    "currentXp": 6500,
+    "baseHitPoints": 33,
+    "bonusHitPoints": null,
+    "overrideHitPoints": null,
+    "removedHitPoints": 4,
+    "temporaryHitPoints": 0,
+    "decorations": {"avatarUrl": "https://www.dndbeyond.com/avatars/1/2/3.jpeg"},
+    "notes": {"backstory": "Raised in the Iron Hills.", "personalPossessions": "A locket"},
+    "race": {
+      "fullName": "Hill Dwarf", "baseName": "Dwarf", "isHomebrew": false,
+      "weightSpeeds": {"normal": {"walk": 25, "fly": 0}}
+    },
+    "background": {"hasCustomBackground": false, "definition": {"name": "Soldier", "isHomebrew": false}},
+    "classes": [
+      {"level": 1, "isStartingClass": false,
+       "definition": {"name": "Rogue", "hitDice": 8, "isHomebrew": false}, "subclassDefinition": null},
+      {"level": 4, "isStartingClass": true,
+       "definition": {"name": "Fighter", "hitDice": 10, "isHomebrew": false},
+       "subclassDefinition": {"name": "Champion", "isHomebrew": false}}
+    ],
+    "stats": [
+      {"id": 1, "value": 15}, {"id": 2, "value": 14}, {"id": 3, "value": 14},
+      {"id": 4, "value": 10}, {"id": 5, "value": 12}, {"id": 6, "value": 8}
+    ],
+    "bonusStats": [
+      {"id": 1, "value": null}, {"id": 2, "value": null}, {"id": 3, "value": null},
+      {"id": 4, "value": null}, {"id": 5, "value": null}, {"id": 6, "value": 1}
+    ],
+    "overrideStats": [
+      {"id": 1, "value": null}, {"id": 2, "value": null}, {"id": 3, "value": null},
+      {"id": 4, "value": 11}, {"id": 5, "value": null}, {"id": 6, "value": null}
+    ],
+    "modifiers": {
+      "race": [
+        {"type": "bonus", "subType": "constitution-score", "value": 2},
+        {"type": "bonus", "subType": "wisdom-score", "value": 1},
+        {"type": "bonus", "subType": "hit-points-per-level", "value": 1},
+        {"type": "set-base", "subType": "darkvision", "value": 60}
+      ],
+      "class": [{"type": "bonus", "subType": "strength-score", "value": 2}],
+      "background": [],
+      "feat": [],
+      "item": [
+        {"type": "bonus", "subType": "armor-class", "value": 1, "componentId": 9001},
+        {"type": "bonus", "subType": "armor-class", "value": 1, "componentId": 9002},
+        {"type": "bonus", "subType": "saving-throws", "value": 1, "componentId": 9001}
+      ],
+      "condition": []
+    },
+    "characterValues": [],
+    "inventory": [
+      {"id": 1, "equipped": true, "isAttuned": false, "quantity": 1,
+       "definition": {"id": 100, "name": "Chain Mail", "armorTypeId": 3, "armorClass": 16, "magic": false, "canAttune": false}},
+      {"id": 2, "equipped": true, "isAttuned": false, "quantity": 1,
+       "definition": {"id": 101, "name": "Shield", "armorTypeId": 4, "armorClass": 2, "magic": false, "canAttune": false}},
+      {"id": 3, "equipped": true, "isAttuned": true, "quantity": 1,
+       "definition": {"id": 9001, "name": "Ring of Protection", "magic": true, "rarity": "Rare", "canAttune": true}},
+      {"id": 4, "equipped": true, "isAttuned": false, "quantity": 1,
+       "definition": {"id": 9002, "name": "Cloak of Protection", "magic": true, "rarity": "Uncommon", "canAttune": true}},
+      {"id": 5, "equipped": false, "isAttuned": false, "quantity": 1,
+       "definition": {"id": 9003, "name": "Grandfather's Axe", "magic": true, "rarity": "Common", "isHomebrew": true}},
+      {"id": 6, "equipped": true, "isAttuned": false, "quantity": 1,
+       "definition": {"id": 102, "name": "Longsword", "magic": false}}
+    ],
+    "currencies": {"cp": 15, "sp": 30, "ep": 0, "gp": 150, "pp": 2},
+    "classSpells": [
+      {"characterClassId": 1, "spells": [{"definition": {"name": "Shield", "level": 1}, "prepared": true}]}
+    ],
+    "spells": {
+      "race": [], "class": [], "item": null,
+      "feat": [
+        {"definition": {"name": "Fire Bolt", "level": 0}},
+        {"definition": {"name": "Shield", "level": 1}}
+      ]
+    },
+    "feats": [
+      {"definition": {"name": "Magic Initiate", "isHomebrew": false}},
+      {"definition": {"name": "Iron Grit", "isHomebrew": true}}
+    ],
+    "campaign": {"id": 42, "name": "A different campaign", "dmUsername": "someone-else",
+                 "characters": [{"characterName": "Other PC", "username": "otherplayer"}]}
+  }
+}

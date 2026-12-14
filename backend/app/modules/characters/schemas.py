@@ -23,6 +23,8 @@ class CharacterIn(BaseModel):
     sheet_url: str = Field(default="", max_length=500)
     portrait_id: uuid.UUID | None = None
     attributes: dict[str, Any] = Field(default_factory=dict)
+    # A sheet read with POST /campaigns/{id}/sheet-imports, to attach to the new character.
+    import_id: uuid.UUID | None = None
     # DMs only:
     is_placeholder: bool = False
     owner_id: uuid.UUID | None = None
@@ -82,6 +84,11 @@ class CharacterOut(BaseModel):
     level: int
     balances: dict[str, int] | None  # owner and DMs only
     attributes: dict[str, Any]
+    sheet_provider: str
+    sheet_synced_at: datetime | None
+    # Imported sheet data and the DM's import report: owner and DMs only for now.
+    sheet: dict[str, Any] | None
+    sheet_report: dict[str, Any] | None
     review_note: str
     approved_at: datetime | None
     created_at: datetime

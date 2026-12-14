@@ -28,6 +28,7 @@ from app.modules.characters.schemas import (
     ReviewIn,
     StatusIn,
 )
+from app.modules.characters.sheets import apply_import
 from app.modules.discord.outbox import enqueue
 from app.modules.ledger.models import XP
 from app.modules.ledger.service import balances
@@ -69,7 +70,11 @@ def to_out(db: Session, m: Membership, chars: list[Character]) -> list[Character
                 portrait_id=c.portrait_id, status=c.status, is_placeholder=c.is_placeholder,
                 starting_xp=c.starting_xp, starting_gold=c.starting_gold, xp=total, level=ruleset.level_for_xp(total),
                 balances=bal.get(c.id) if _can_edit(c, m) else None,
-                attributes=c.attributes or {}, review_note=c.review_note if _can_edit(c, m) else "",
+                attributes=c.attributes or {}, sheet_provider=c.sheet_provider or "",
+                sheet_synced_at=c.sheet_synced_at,
+                sheet=(c.system_data or {}).get("sheet") if _can_edit(c, m) else None,
+                sheet_report=(c.system_data or {}).get("sheet_report") if _can_edit(c, m) else None,
+                review_note=c.review_note if _can_edit(c, m) else "",
                 approved_at=c.approved_at, created_at=c.created_at, can_edit=_can_edit(c, m),
                 can_review=m.is_dm and c.status == CharacterStatus.pending.value,
             )
@@ -200,6 +205,8 @@ def create_character(campaign_id: uuid.UUID, body: CharacterIn, user: CurrentUse
         _activate(c, m)  # DMs don't need to approve their own work
     db.add(c)
     db.flush()
+    if body.import_id:
+        apply_import(db, m, c, body.import_id)
     audit(db, "character.create", actor_id=user.id, campaign_id=campaign_id, target_type="character",
           target_id=c.id, name=c.name, status=c.status, placeholder=c.is_placeholder)
     enqueue(db, campaign_id, "character", c.id)
