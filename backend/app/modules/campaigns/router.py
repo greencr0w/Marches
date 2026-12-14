@@ -15,6 +15,8 @@ from app.modules.campaigns.schemas import (
     MemberOut,
     MemberPatch,
 )
+from app.modules.discord.outbox import enqueue
+from app.modules.ledger.service import ensure_system_currencies
 from app.modules.maps.models import HexMap
 from app.rulesets import get_ruleset
 
@@ -31,6 +33,13 @@ def _out(m: Membership) -> CampaignOut:
         archived=c.archived,
         my_role=m.role,
         join_code=c.join_code if m.is_admin else None,
+        timezone=c.timezone,
+        char_auto_approve=c.char_auto_approve,
+        char_limit_per_player=c.char_limit_per_player,
+        default_starting_xp=c.default_starting_xp,
+        default_starting_gold=c.default_starting_gold,
+        signup_requires_approval=c.signup_requires_approval,
+        waitlist_policy=c.waitlist_policy,
     )
 
 
@@ -61,6 +70,7 @@ def create_campaign(body: CampaignIn, user: CurrentUser, db: DB) -> CampaignOut:
     db.flush()
     db.add(CampaignMember(campaign_id=c.id, user_id=user.id, role=Role.admin.value))
     db.add(HexMap(campaign_id=c.id, name="World map"))
+    ensure_system_currencies(db, c.id)
     audit(db, "campaign.create", actor_id=user.id, campaign_id=c.id, target_type="campaign", target_id=c.id)
     db.commit()
     return _out(Membership(c, user, Role.admin))
@@ -75,6 +85,7 @@ def join_campaign(body: JoinIn, user: CurrentUser, db: DB) -> CampaignOut:
     if existing is None:
         db.add(CampaignMember(campaign_id=c.id, user_id=user.id, role=Role.player.value))
         audit(db, "member.join", actor_id=user.id, campaign_id=c.id, target_type="user", target_id=user.id)
+        enqueue(db, c.id, "member", user.id)
         db.commit()
         role = Role.player
     else:
@@ -146,6 +157,7 @@ def set_member_role(
         db, "member.role", actor_id=user.id, campaign_id=campaign_id, target_type="user", target_id=user_id,
         old=old, new=body.role.value,
     )
+    enqueue(db, campaign_id, "member", user_id)
     db.commit()
     return MemberOut(
         user_id=target.user_id,
@@ -168,6 +180,7 @@ def remove_member(campaign_id: uuid.UUID, user_id: uuid.UUID, user: CurrentUser,
         raise HTTPException(409, "A campaign needs at least one admin")
     db.delete(target)
     audit(db, "member.remove", actor_id=user.id, campaign_id=campaign_id, target_type="user", target_id=user_id)
+    enqueue(db, campaign_id, "member", user_id)
     db.commit()
 
 

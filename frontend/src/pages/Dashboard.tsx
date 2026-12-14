@@ -1,6 +1,8 @@
 import { Link, useOutletContext } from "react-router-dom";
-import { Empty } from "../components/ui";
-import { useJournal, useMe, useMembers } from "../lib/queries";
+import { MyNotificationSettings } from "../components/DiscordSettings";
+import { CharStatusBadge, Empty, Portrait } from "../components/ui";
+import { useAdventures, useCharacters, useJournal, useMe, useMembers } from "../lib/queries";
+import { AdventureCard } from "./AdventuresPage";
 import type { Campaign } from "../lib/types";
 
 export default function Dashboard() {
@@ -11,6 +13,9 @@ export default function Dashboard() {
   const pending = useJournal(c.id, { kind: "recollection", status: "submitted" }, isDm);
   const mine = useJournal(c.id, { kind: "recollection" });
   const members = useMembers(c.id);
+  const myChars = useCharacters(c.id, { mine: true });
+  const upcoming = useAdventures(c.id, { when: "upcoming" });
+  const pendingChars = useCharacters(c.id, { status: "pending" }, isDm);
   const myNotes = mine.data?.filter((e) => e.author_id === me.id) ?? [];
 
   return (
@@ -28,15 +33,36 @@ export default function Dashboard() {
         </div>
       </section>
 
+      <section className="card md:col-span-2">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">Coming up</h2>
+          <Link className="btn" to={`/c/${c.id}/adventures`}>
+            All adventures
+          </Link>
+        </div>
+        {upcoming.data?.length === 0 && <Empty>No adventures scheduled yet.</Empty>}
+        <div className="mt-2 space-y-2">
+          {upcoming.data?.slice(0, 3).map((a) => (
+            <AdventureCard key={a.id} a={a} cid={c.id} />
+          ))}
+        </div>
+      </section>
+
       {isDm && (
         <section className="card">
           <h2 className="text-lg font-semibold">DM desk</h2>
           <p className="text-sm text-ink-700">
-            {pending.data?.length ?? 0} player note{pending.data?.length === 1 ? "" : "s"} awaiting review.
+            {pending.data?.length ?? 0} player note{pending.data?.length === 1 ? "" : "s"} and{" "}
+            {pendingChars.data?.length ?? 0} character{pendingChars.data?.length === 1 ? "" : "s"} awaiting review.
           </p>
-          <Link className="btn mt-2" to={`/c/${c.id}/journal?view=review`}>
-            Review notes
-          </Link>
+          <div className="mt-2 flex gap-2">
+            <Link className="btn" to={`/c/${c.id}/journal?view=review`}>
+              Review notes
+            </Link>
+            <Link className="btn" to={`/c/${c.id}/characters`}>
+              Review characters
+            </Link>
+          </div>
         </section>
       )}
 
@@ -51,6 +77,29 @@ export default function Dashboard() {
           </Link>
         </section>
       )}
+
+      <section className="card md:col-span-2">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">Your characters</h2>
+          <Link className="btn" to={`/c/${c.id}/characters/new`}>
+            New character
+          </Link>
+        </div>
+        {myChars.data?.length === 0 && <Empty>No characters yet.</Empty>}
+        <div className="mt-2 flex flex-wrap gap-3">
+          {myChars.data?.map((ch) => (
+            <Link key={ch.id} to={`/c/${c.id}/characters/${ch.id}`} className="flex items-center gap-2 rounded border border-ink-700/20 px-3 py-2 hover:border-moss-600">
+              <Portrait id={ch.portrait_id} name={ch.name} size={36} />
+              <span>
+                <span className="block font-medium">{ch.name}</span>
+                <span className="flex items-center gap-1 text-xs text-ink-500">
+                  Lv {ch.level} <CharStatusBadge status={ch.status} />
+                </span>
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
 
       <section className="card">
         <h2 className="text-lg font-semibold">Latest from the chronicle</h2>
@@ -78,6 +127,7 @@ export default function Dashboard() {
           ))}
         </ul>
       </section>
+      <MyNotificationSettings cid={c.id} />
     </div>
   );
 }

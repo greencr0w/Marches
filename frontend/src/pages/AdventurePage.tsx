@@ -1,0 +1,495 @@
+import { useMemo, useState } from "react";
+import { RewardsPanel } from "../components/Ledger";
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
+import { AdventureStateBadge, Empty, ErrorText, Portrait, SignupBadge } from "../components/ui";
+import { api } from "../lib/api";
+import { useAction, useAdventure, useCharacters, useMapView, useMaps, useMe, useMembers } from "../lib/queries";
+import { relative, sessionTime } from "../lib/time";
+import type { Adventure, Campaign, Signup } from "../lib/types";
+
+export default function AdventurePage() {
+  const c = useOutletContext<Campaign>();
+  const { advId } = useParams();
+  const [params] = useSearchParams();
+  if (!advId) return <AdventureForm campaign={c} log={params.get("log") === "1"} />;
+  return <AdventureView campaign={c} id={advId} />;
+}
+
+function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
+  const q = useAdventure(id);
+  const [editing, setEditing] = useState(false);
+  if (q.isError) return <div className="p-8">Adventure not found.</div>;
+  if (!q.data) return <div className="p-8 text-ink-500">Loading…</div>;
+  const a = q.data;
+  if (editing) return <AdventureForm campaign={campaign} existing={a} onDone={() => setEditing(false)} />;
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-4 p-4">
+      <Link to={`/c/${campaign.id}/adventures`} className="text-sm text-ink-500 hover:underline">
+        ← All adventures
+      </Link>
+      <section className="card space-y-2">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h1 className="text-3xl font-bold">{a.title}</h1>
+          <AdventureStateBadge state={a.state} />
+          {a.signup_mode === "approval" && <span className="badge bg-parchment-200">DM approves signups</span>}
+        </div>
+        <p className="text-ink-700">
+          {sessionTime(a.starts_at, a.timezone)}
+          {a.starts_at && a.state !== "completed" && ` · ${relative(a.starts_at)}`} · {Math.round(a.duration_minutes / 6) / 10} h
+        </p>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-700">
+          <span>DM {a.dm_name ?? "—"}</span>
+          <span>
+            Levels {a.level_min}–{a.level_max}
+          </span>
+          <span>
+            {a.min_players}–{a.max_players} players
+          </span>
+          {a.start_hex_label && <span>Starts at {a.start_hex_label}</span>}
+          {a.destination && <span>Heading for {a.destination}</span>}
+          {a.tags.map((t) => (
+            <span key={t} className="badge bg-parchment-200">
+              {t}
+            </span>
+          ))}
+        </div>
+        {a.state === "scheduled" && a.publish_at && <p className="text-sm text-ink-500">Opens for signups {sessionTime(a.publish_at, a.timezone)}.</p>}
+        {a.cancelled_reason && <p className="text-sm text-blood-600">Cancelled: {a.cancelled_reason}</p>}
+        {a.summary && <div className="pt-2 font-serif whitespace-pre-wrap">{a.summary}</div>}
+        {a.vtt_url && (
+          <a href={a.vtt_url} target="_blank" rel="noopener noreferrer" className="inline-block text-sm text-moss-700 underline">
+            Join the game table ↗
+          </a>
+        )}
+      </section>
+
+      <MySignup a={a} campaign={campaign} />
+      <SignupList a={a} />
+      {a.can_manage && a.status === "completed" && <RewardsPanel a={a} campaign={campaign} />}
+      {a.can_manage && <DmActions a={a} campaign={campaign} onEdit={() => setEditing(true)} />}
+    </div>
+  );
+}
+
+function MySignup({ a, campaign }: { a: Adventure; campaign: Campaign }) {
+  const me = useMe().data!;
+  const chars = useCharacters(campaign.id, { mine: true, status: "active" });
+  const eligible = (chars.data ?? []).filter((ch) => ch.level >= a.level_min && ch.level <= a.level_max);
+  const [charId, setCharId] = useState("");
+  const [note, setNote] = useState("");
+  const inv = [["adventures"]];
+  const join = useAction(() => api.post(`/adventures/${a.id}/signups`, { character_id: charId || eligible[0]?.id, note }), inv);
+  const leave = useAction((sid: string) => api.del(`/signups/${sid}`), inv);
+
+  if (a.dm_id === me.id) return null;
+  if (a.my_signup) {
+    const s = a.my_signup;
+    return (
+      <section className="card flex flex-wrap items-center gap-3">
+        <span>
+          You're signed up with <span className="font-semibold">{s.character_name}</span>
+        </span>
+        <SignupBadge status={s.status} position={s.waitlist_position} />
+        {s.status === "waitlisted" && <span className="text-sm text-ink-500">You'll move up automatically if a seat opens.</span>}
+        {s.can_withdraw && (
+          <button className="btn ml-auto" onClick={() => window.confirm("Withdraw from this adventure?") && leave.mutate(s.id)}>
+            Withdraw
+          </button>
+        )}
+        <ErrorText error={leave.error} />
+      </section>
+    );
+  }
+  if (a.state !== "open" && a.state !== "full") return null;
+  return (
+    <section className="card space-y-2">
+      <h2 className="font-semibold">{a.state === "full" ? "Join the waitlist" : "Sign up"}</h2>
+      {chars.isSuccess && eligible.length === 0 ? (
+        <p className="text-sm text-ink-500">
+          You have no active characters of level {a.level_min}–{a.level_max}.{" "}
+          <Link className="underline" to={`/c/${campaign.id}/characters/new`}>
+            Make one
+          </Link>
+          .
+        </p>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <select className="input w-56" value={charId || eligible[0]?.id || ""} onChange={(e) => setCharId(e.target.value)}>
+            {eligible.map((ch) => (
+              <option key={ch.id} value={ch.id}>
+                {ch.name} (level {ch.level})
+              </option>
+            ))}
+          </select>
+          <input className="input flex-1" placeholder="Note for the DM (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+          <button className="btn btn-primary" disabled={join.isPending} onClick={() => join.mutate(undefined)}>
+            {a.state === "full" ? "Join waitlist" : a.signup_mode === "approval" ? "Ask to join" : "Sign up"}
+          </button>
+        </div>
+      )}
+      <ErrorText error={join.error} />
+    </section>
+  );
+}
+
+function SignupList({ a }: { a: Adventure }) {
+  const [sortFair, setSortFair] = useState(false);
+  const inv = [["adventures"]];
+  const decide = useAction(({ id, d }: { id: string; d: "approve" | "reject" }) => api.post(`/signups/${id}/decide`, { decision: d }), inv);
+  const remove = useAction((id: string) => api.del(`/signups/${id}`), inv);
+  const signups = useMemo(() => {
+    const list = [...(a.signups ?? [])];
+    const rank: Record<string, number> = { confirmed: 0, attended: 0, no_show: 1, pending: 2, waitlisted: 3 };
+    list.sort((x, y) =>
+      sortFair && x.fairness && y.fairness
+        ? x.fairness.sessions_30d - y.fairness.sessions_30d
+        : (rank[x.status] ?? 9) - (rank[y.status] ?? 9) || (x.waitlist_position ?? 0) - (y.waitlist_position ?? 0),
+    );
+    return list;
+  }, [a.signups, sortFair]);
+  const showFair = signups.some((s) => s.fairness);
+
+  return (
+    <section className="card space-y-2">
+      <div className="flex items-center gap-2">
+        <h2 className="font-semibold">
+          Party ({a.confirmed}/{a.max_players})
+        </h2>
+        {showFair && (
+          <label className="ml-auto flex items-center gap-1 text-sm">
+            <input type="checkbox" checked={sortFair} onChange={(e) => setSortFair(e.target.checked)} /> Fewest recent sessions first
+          </label>
+        )}
+      </div>
+      {signups.length === 0 && <Empty>No one has signed up yet.</Empty>}
+      <ul className="divide-y divide-ink-700/10">
+        {signups.map((s) => (
+          <SignupRow key={s.id} s={s} onDecide={(d) => decide.mutate({ id: s.id, d })} onRemove={() => remove.mutate(s.id)} manage={a.can_manage} />
+        ))}
+      </ul>
+      <ErrorText error={decide.error ?? remove.error} />
+    </section>
+  );
+}
+
+function SignupRow({ s, onDecide, onRemove, manage }: { s: Signup; onDecide: (d: "approve" | "reject") => void; onRemove: () => void; manage: boolean }) {
+  const f = s.fairness;
+  return (
+    <li className="flex flex-wrap items-center gap-3 py-2">
+      <Portrait id={s.portrait_id} name={s.character_name} size={36} />
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">
+          {s.character_name} <span className="text-sm text-ink-500">Lv {s.character_level}</span>
+        </div>
+        <div className="text-xs text-ink-500">
+          {s.user_name}
+          {s.note && ` · “${s.note}”`}
+        </div>
+      </div>
+      {f && (
+        <div className="flex gap-1 text-xs">
+          {f.new_player && <span className="badge bg-moss-600 text-parchment-50">New player</span>}
+          <span className="badge bg-parchment-200" title="Sessions in the last 30 days">
+            {f.sessions_30d} in 30d
+          </span>
+          <span className="badge bg-parchment-200">{f.last_played ? `last ${new Date(f.last_played).toLocaleDateString()}` : "never played"}</span>
+        </div>
+      )}
+      <SignupBadge status={s.status} position={s.waitlist_position} />
+      {s.can_decide && (
+        <>
+          <button className="btn btn-primary" onClick={() => onDecide("approve")}>
+            Approve
+          </button>
+          <button className="btn" onClick={() => onDecide("reject")}>
+            Decline
+          </button>
+        </>
+      )}
+      {manage && s.can_withdraw && !s.can_decide && (
+        <button className="text-sm text-blood-600" onClick={() => window.confirm(`Remove ${s.character_name}?`) && onRemove()}>
+          Remove
+        </button>
+      )}
+    </li>
+  );
+}
+
+function DmActions({ a, campaign, onEdit }: { a: Adventure; campaign: Campaign; onEdit: () => void }) {
+  const nav = useNavigate();
+  const inv = [["adventures"]];
+  const publish = useAction(() => api.post(`/adventures/${a.id}/publish`, {}), inv);
+  const cancel = useAction((reason: string) => api.post(`/adventures/${a.id}/cancel`, { reason }), inv);
+  const clone = useAction(() => api.post<Adventure>(`/adventures/${a.id}/clone`), inv);
+  const [completing, setCompleting] = useState(false);
+  const live = a.status === "draft" || a.status === "open";
+
+  return (
+    <section className="card space-y-2">
+      <h2 className="font-semibold">DM tools</h2>
+      <div className="flex flex-wrap gap-2">
+        {live && (
+          <button className="btn" onClick={onEdit}>
+            Edit
+          </button>
+        )}
+        {a.status === "draft" && (
+          <button className="btn btn-primary" onClick={() => publish.mutate(undefined)}>
+            Open signups now
+          </button>
+        )}
+        {a.status === "open" && (
+          <button className="btn btn-primary" onClick={() => setCompleting(!completing)}>
+            Mark completed
+          </button>
+        )}
+        <button className="btn" onClick={() => clone.mutate(undefined, { onSuccess: (x) => nav(`/c/${campaign.id}/adventures/${(x as Adventure).id}`) })}>
+          Run it again (clone)
+        </button>
+        {live && (
+          <button
+            className="btn btn-danger ml-auto"
+            onClick={() => {
+              const reason = window.prompt("Cancel this adventure? Everyone signed up will be told. Reason (optional):");
+              if (reason !== null) cancel.mutate(reason);
+            }}
+          >
+            Cancel adventure
+          </button>
+        )}
+      </div>
+      {completing && <CompleteForm a={a} onDone={() => setCompleting(false)} />}
+      <ErrorText error={publish.error ?? cancel.error ?? clone.error} />
+    </section>
+  );
+}
+
+function CompleteForm({ a, onDone }: { a: Adventure; onDone: () => void }) {
+  const confirmed = (a.signups ?? []).filter((s) => s.status === "confirmed");
+  const [absent, setAbsent] = useState<Set<string>>(new Set());
+  const complete = useAction(
+    () => api.post(`/adventures/${a.id}/complete`, { attendance: Object.fromEntries([...absent].map((id) => [id, "no_show"])) }),
+    [["adventures"]],
+  );
+  return (
+    <div className="space-y-2 rounded border border-ink-700/20 p-3 text-sm">
+      <p>Who actually played? Untick anyone who didn't show.</p>
+      {confirmed.map((s) => (
+        <label key={s.id} className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={!absent.has(s.id)}
+            onChange={(e) => {
+              const n = new Set(absent);
+              if (e.target.checked) n.delete(s.id);
+              else n.add(s.id);
+              setAbsent(n);
+            }}
+          />
+          {s.character_name} ({s.user_name})
+        </label>
+      ))}
+      <button className="btn btn-primary" onClick={() => complete.mutate(undefined, { onSuccess: onDone })}>
+        Complete adventure
+      </button>
+      <ErrorText error={complete.error} />
+    </div>
+  );
+}
+
+function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: Campaign; existing?: Adventure; log?: boolean; onDone?: () => void }) {
+  const nav = useNavigate();
+  const me = useMe().data!;
+  const members = useMembers(campaign.id).data ?? [];
+  const mapId = useMaps(campaign.id).data?.[0]?.id;
+  const mapView = useMapView(mapId, false).data;
+  const hexes = (mapView?.cells ?? []).filter((x) => x.label).sort((x, y) => x.label.localeCompare(y.label));
+  const allChars = useCharacters(campaign.id, { status: "active" }, log).data ?? [];
+  const [f, setF] = useState({
+    title: existing?.title ?? "",
+    summary: existing?.summary ?? "",
+    starts_at_local: existing?.starts_at_local ?? "",
+    duration_minutes: existing?.duration_minutes ?? 240,
+    min_players: existing?.min_players ?? 3,
+    max_players: existing?.max_players ?? 5,
+    level_min: existing?.level_min ?? 1,
+    level_max: existing?.level_max ?? 20,
+    start_hex_id: existing?.start_hex_id ?? "",
+    destination: existing?.destination ?? "",
+    vtt_url: existing?.vtt_url ?? "",
+    tags: existing?.tags.join(", ") ?? "",
+    signup_mode: existing?.signup_mode ?? (campaign.signup_requires_approval ? "approval" : "auto"),
+    dm_id: existing?.dm_id ?? me.id,
+  });
+  const [publish, setPublish] = useState<"draft" | "now" | "schedule">("now");
+  const [publishAt, setPublishAt] = useState("");
+  const [party, setParty] = useState<Set<string>>(new Set());
+  const set = (k: keyof typeof f, numeric = false) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+    setF({ ...f, [k]: numeric ? +e.target.value : e.target.value });
+
+  const save = useAction(async () => {
+    const body = {
+      ...f,
+      starts_at_local: f.starts_at_local || null,
+      start_hex_id: f.start_hex_id || null,
+      tags: f.tags.split(",").map((t) => t.trim()).filter(Boolean),
+      dm_id: campaign.my_role === "admin" ? f.dm_id : undefined,
+    };
+    if (existing) return api.patch<Adventure>(`/adventures/${existing.id}`, body);
+    if (log) return api.post<Adventure>(`/campaigns/${campaign.id}/adventures/log`, { ...body, character_ids: [...party] });
+    return api.post<Adventure>(`/campaigns/${campaign.id}/adventures`, { ...body, publish, publish_at_local: publishAt || null });
+  }, [["adventures"]]);
+
+  const field = "space-y-1 text-sm";
+  const lbl = "text-xs font-semibold text-ink-500 uppercase";
+  return (
+    <div className="mx-auto max-w-2xl space-y-3 p-4">
+      <h1 className="text-2xl font-bold">{existing ? `Edit ${existing.title}` : log ? "Log a past session" : "New adventure"}</h1>
+      <div className="card space-y-3">
+        <label className={`block ${field}`}>
+          <span className={lbl}>Title</span>
+          <input className="input" value={f.title} onChange={set("title")} placeholder="The Ruins Beneath Blackwater" />
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className={field}>
+            <span className={lbl}>Starts ({campaign.timezone})</span>
+            <input className="input" type="datetime-local" value={f.starts_at_local} onChange={set("starts_at_local")} />
+          </label>
+          <label className={field}>
+            <span className={lbl}>Length (minutes)</span>
+            <input className="input" type="number" min={15} step={15} value={f.duration_minutes} onChange={set("duration_minutes", true)} />
+          </label>
+        </div>
+        {!log && (
+          <div className="grid gap-3 sm:grid-cols-4">
+            <label className={field}>
+              <span className={lbl}>Min players</span>
+              <input className="input" type="number" min={1} value={f.min_players} onChange={set("min_players", true)} />
+            </label>
+            <label className={field}>
+              <span className={lbl}>Seats</span>
+              <input className="input" type="number" min={1} value={f.max_players} onChange={set("max_players", true)} />
+            </label>
+            <label className={field}>
+              <span className={lbl}>Min level</span>
+              <input className="input" type="number" min={1} max={20} value={f.level_min} onChange={set("level_min", true)} />
+            </label>
+            <label className={field}>
+              <span className={lbl}>Max level</span>
+              <input className="input" type="number" min={1} max={20} value={f.level_max} onChange={set("level_max", true)} />
+            </label>
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className={field}>
+            <span className={lbl}>Starting point</span>
+            <select className="input" value={f.start_hex_id} onChange={set("start_hex_id")}>
+              <option value="">—</option>
+              {hexes.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={field}>
+            <span className={lbl}>Destination</span>
+            <input className="input" value={f.destination} onChange={set("destination")} placeholder="The Old Barrow" />
+          </label>
+        </div>
+        <label className={`block ${field}`}>
+          <span className={lbl}>Pitch</span>
+          <textarea className="input min-h-28 font-serif" value={f.summary} onChange={set("summary")} />
+        </label>
+        {!log && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className={field}>
+              <span className={lbl}>Game table link (shown to the party only)</span>
+              <input className="input" value={f.vtt_url} onChange={set("vtt_url")} placeholder="https://…" />
+            </label>
+            <label className={field}>
+              <span className={lbl}>Tags</span>
+              <input className="input" value={f.tags} onChange={set("tags")} placeholder="dungeon, horror" />
+            </label>
+          </div>
+        )}
+        {!log && (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={f.signup_mode === "approval"} onChange={(e) => setF({ ...f, signup_mode: e.target.checked ? "approval" : "auto" })} />
+            I'll approve each signup myself
+          </label>
+        )}
+        {campaign.my_role === "admin" && (
+          <label className={`block ${field}`}>
+            <span className={lbl}>DM</span>
+            <select className="input" value={f.dm_id ?? ""} onChange={set("dm_id")}>
+              {members
+                .filter((m) => m.role !== "player")
+                .map((m) => (
+                  <option key={m.user_id} value={m.user_id}>
+                    {m.display_name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
+        {log && (
+          <div className="space-y-1 text-sm">
+            <span className={lbl}>Who played</span>
+            <div className="grid gap-1 sm:grid-cols-2">
+              {allChars.map((ch) => (
+                <label key={ch.id} className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={party.has(ch.id)}
+                    onChange={(e) => {
+                      const n = new Set(party);
+                      if (e.target.checked) n.add(ch.id);
+                      else n.delete(ch.id);
+                      setParty(n);
+                    }}
+                  />
+                  {ch.name} <span className="text-ink-500">({ch.owner_name})</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+        {!existing && !log && (
+          <div className="flex flex-wrap items-center gap-3 rounded bg-parchment-200 p-2 text-sm">
+            {(
+              [
+                ["now", "Open signups now"],
+                ["schedule", "Open signups later"],
+                ["draft", "Save as draft"],
+              ] as const
+            ).map(([k, label]) => (
+              <label key={k} className="flex items-center gap-1">
+                <input type="radio" checked={publish === k} onChange={() => setPublish(k)} /> {label}
+              </label>
+            ))}
+            {publish === "schedule" && <input className="input w-56" type="datetime-local" value={publishAt} onChange={(e) => setPublishAt(e.target.value)} />}
+          </div>
+        )}
+        <div className="flex gap-2">
+          <button
+            className="btn btn-primary"
+            disabled={!f.title.trim() || save.isPending || (log && !f.starts_at_local)}
+            onClick={() =>
+              save.mutate(undefined, {
+                onSuccess: (x) => (onDone ? onDone() : nav(`/c/${campaign.id}/adventures/${(x as Adventure).id}`)),
+              })
+            }
+          >
+            {existing ? "Save" : log ? "Log session" : "Create"}
+          </button>
+          <button className="btn" onClick={() => (onDone ? onDone() : nav(-1))}>
+            Cancel
+          </button>
+        </div>
+        <ErrorText error={save.error} />
+      </div>
+    </div>
+  );
+}

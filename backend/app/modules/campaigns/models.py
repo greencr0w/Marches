@@ -2,10 +2,10 @@ import enum
 import secrets
 import uuid
 
-from sqlalchemy import Boolean, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.db import Base, IdMixin, TimestampMixin
+from app.core.db import Base, IdMixin, JSONType, TimestampMixin
 from app.modules.users.models import User
 
 
@@ -32,6 +32,23 @@ class Campaign(IdMixin, TimestampMixin, Base):
     join_code: Mapped[str] = mapped_column(String(32), unique=True, default=new_join_code)
     created_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    # IANA zone used to enter and display session times; each viewer also sees their own local time.
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC", server_default="UTC")
+
+    # Character rules
+    char_auto_approve: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    char_limit_per_player: Mapped[int] = mapped_column(Integer, default=2, server_default="2")
+    default_starting_xp: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    default_starting_gold: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+    # Adventure rules
+    signup_requires_approval: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # fifo = first come first served; fewest_recent = fewest sessions in the last 30 days, then first come
+    waitlist_policy: Mapped[str] = mapped_column(String(20), default="fifo", server_default="fifo")
+
+    # Discord settings (ids as strings): guild_id, adventure_forum_id, character_forum_id,
+    # rewards_channel_id, recap_channel_id, ping_role_id, events (bool), role_map {role: discord role id}.
+    discord: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
 
     members: Mapped[list["CampaignMember"]] = relationship(back_populates="campaign", cascade="all, delete-orphan")
 
@@ -43,6 +60,8 @@ class CampaignMember(IdMixin, TimestampMixin, Base):
     campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     role: Mapped[str] = mapped_column(String(20), default=Role.player.value)
+    # Opt-in: tell me when an adventure opens that one of my characters can join.
+    notify_new_adventures: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     campaign: Mapped[Campaign] = relationship(back_populates="members")
     user: Mapped[User] = relationship()

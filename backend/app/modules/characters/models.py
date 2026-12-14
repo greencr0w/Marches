@@ -1,0 +1,78 @@
+import enum
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.db import Base, IdMixin, JSONType, TimestampMixin
+
+
+class CharacterStatus(enum.StrEnum):
+    pending = "pending"  # awaiting DM approval
+    rejected = "rejected"  # returned to the player to fix
+    active = "active"
+    retired = "retired"
+    deceased = "deceased"
+    missing = "missing"
+
+
+# Statuses that count toward the per-player character limit.
+COUNTS_TOWARD_LIMIT = (CharacterStatus.pending.value, CharacterStatus.active.value, CharacterStatus.missing.value)
+# Statuses visible to every campaign member (the rest only to the owner and DMs).
+PUBLIC_STATUSES = (
+    CharacterStatus.active.value, CharacterStatus.retired.value,
+    CharacterStatus.deceased.value, CharacterStatus.missing.value,
+)
+
+
+class Character(IdMixin, TimestampMixin, Base):
+    __tablename__ = "characters"
+
+    campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    ancestry: Mapped[str] = mapped_column(String(80), default="")
+    char_class: Mapped[str] = mapped_column(String(120), default="")  # e.g. "Fighter 3 / Rogue 1"
+    background: Mapped[str] = mapped_column(String(80), default="")
+    biography: Mapped[str] = mapped_column(Text, default="")
+    sheet_url: Mapped[str] = mapped_column(String(500), default="")  # D&D Beyond or any sheet
+    portrait_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("media_files.id", ondelete="SET NULL"))
+    status: Mapped[str] = mapped_column(String(20), default=CharacterStatus.pending.value, index=True)
+    # Created by a DM to stand in for a player who hasn't made their character yet, or a guest.
+    is_placeholder: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Fixed at approval. Later XP and money come from the rewards ledger.
+    starting_xp: Mapped[int] = mapped_column(Integer, default=0)
+    starting_gold: Mapped[int] = mapped_column(Integer, default=0)
+    attributes: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)  # campaign-defined fields
+    system_data: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)  # ruleset-specific
+    review_note: Mapped[str] = mapped_column(Text, default="")
+    approved_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Forum thread in the campaign's character channel, for approval talk (set by the Discord bot).
+    discord_thread_id: Mapped[str | None] = mapped_column(String(32))
+    status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AttributeKind(enum.StrEnum):
+    text = "text"
+    number = "number"
+    select = "select"
+    boolean = "boolean"
+
+
+class CharacterAttributeDef(IdMixin, TimestampMixin, Base):
+    """An admin-defined character field, e.g. "Faction" (select) or "Downtime days" (number)."""
+
+    __tablename__ = "character_attribute_defs"
+    __table_args__ = (UniqueConstraint("campaign_id", "key", name="uq_character_attribute_defs_campaign_key"),)
+
+    campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(40))
+    label: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(10), default=AttributeKind.text.value)
+    options: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    required: Mapped[bool] = mapped_column(Boolean, default=False)
+    player_editable: Mapped[bool] = mapped_column(Boolean, default=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)

@@ -21,6 +21,8 @@ class User(IdMixin, TimestampMixin, Base):
     password_hash: Mapped[str | None] = mapped_column(String(255))
     failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Send notifications as Discord DMs too (Discord accounts only).
+    discord_dms: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
     def __repr__(self) -> str:  # pragma: no cover
         return f"<User {self.username}>"

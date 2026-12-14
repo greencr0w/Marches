@@ -4,6 +4,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://marches:marches@loca
 os.environ["DEV_LOGIN"] = "true"
 os.environ["REDIS_URL"] = ""
 os.environ["PUBLIC_URL"] = "http://testserver"
+os.environ["BOT_API_TOKEN"] = "test-bot-token-" + "x" * 32
 
 import pytest
 from alembic import command
@@ -38,7 +39,8 @@ def clean(engine):
     with engine.begin() as conn:
         # DELETE, not TRUNCATE ... CASCADE, which would also wipe the built-in tiles.
         for table in ("journal_links", "journal_entries", "map_markers", "hex_cells", "maps",
-                      "audit_logs", "campaign_members"):
+                      "discord_outbox", "ledger_entries", "currencies", "signups", "adventures", "availability", "notifications",
+                      "characters", "character_attribute_defs", "audit_logs", "campaign_members"):
             conn.execute(text(f"DELETE FROM {table}"))
         conn.execute(text("DELETE FROM tile_definitions WHERE campaign_id IS NOT NULL"))
         for table in ("media_files", "campaigns", "users"):
@@ -82,3 +84,19 @@ def world(make_user):
     map_id = admin.get(f"/api/campaigns/{camp['id']}/maps").json()[0]["id"]
     tiles = {t["key"]: t["id"] for t in admin.get(f"/api/campaigns/{camp['id']}/tiles").json()}
     return {"admin": admin, "dm": dm, "p1": p1, "p2": p2, "cid": camp["id"], "map": map_id, "tiles": tiles}
+
+
+@pytest.fixture
+def party(world, make_user):
+    """world + auto-approved characters for p1, p2 and two more players."""
+    admin = world["admin"]
+    admin.patch(f"/api/campaigns/{world['cid']}", json={"char_auto_approve": True, "timezone": "Europe/London"})
+    for name in ("p3", "p4"):
+        u = make_user(name)
+        code = admin.get(f"/api/campaigns/{world['cid']}").json()["join_code"]
+        u.post("/api/campaigns/join", json={"code": code})
+        world[name] = u
+    for p in ("p1", "p2", "p3", "p4"):
+        c = world[p].post(f"/api/campaigns/{world['cid']}/characters", json={"name": f"{p}-hero"}).json()
+        world[p + "c"] = c["id"]
+    return world

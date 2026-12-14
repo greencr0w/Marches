@@ -16,6 +16,9 @@ class DnD5e2014(Ruleset):
     def level_for_xp(self, xp: int) -> int:
         return max(1, bisect_right(XP_THRESHOLDS, max(xp, 0)))
 
+    def xp_ladder(self) -> list[int]:
+        return list(XP_THRESHOLDS)
+
     def validate_character_data(self, data: dict[str, Any]) -> dict[str, Any]:
         scores = data.get("abilities", {})
         for k, v in scores.items():

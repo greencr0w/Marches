@@ -1,64 +1,459 @@
-"""Marches Discord bot (milestone 1 stub).
+"""Marches Discord bot.
 
-Runs as its own process/container. It talks to Marches only through the HTTP API
-(MARCHES_API_URL), never the database, so it can be restarted or replaced independently.
-Signups, notifications and quick actions arrive in milestone 2.
+Runs as its own container and talks to Marches only through its HTTP API, never the database:
+- every few seconds it fetches the outbox (DMs to send, forum posts to create or edit, roles to set,
+  messages to post) and acknowledges what it did;
+- buttons and slash commands call the normal Marches API as the Discord user who pressed them, so
+  Marches applies the same rules as on the website.
+
+Environment: DISCORD_BOT_TOKEN, BOT_API_TOKEN (same value as the API's), MARCHES_API_URL,
+optionally DISCORD_GUILD_ID for instant slash-command registration in one server.
 """
+
+from __future__ import annotations
 
 import logging
 import os
 import time
+from datetime import datetime
+from typing import Any
 
 import discord
 import httpx
 from discord import app_commands
+from discord.ext import tasks
+
+from render import api_error, balance_lines, build_view, parse_custom_id, role_changes
 
 log = logging.getLogger("marches.bot")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 API = os.environ.get("MARCHES_API_URL", "http://marches-api:8000/api").rstrip("/")
-PUBLIC_URL = os.environ.get("PUBLIC_URL", "")
 TOKEN = os.environ.get("DISCORD_BOT_TOKEN", "")
+BOT_API_TOKEN = os.environ.get("BOT_API_TOKEN", "")
 GUILD_ID = os.environ.get("DISCORD_GUILD_ID", "")
+POLL_SECONDS = float(os.environ.get("OUTBOX_POLL_SECONDS", "10"))
+
+NO_PINGS = discord.AllowedMentions(everyone=False, roles=False, users=True)
+WITH_ROLE_PING = discord.AllowedMentions(everyone=False, roles=True, users=True)
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+class Marches:
+    """The Marches API, as the bot itself or on behalf of a Discord user."""
+
+    def __init__(self) -> None:
+        self.http = httpx.AsyncClient(base_url=API, timeout=15,
+                                      headers={"Authorization": f"Bot {BOT_API_TOKEN}"})
+
+    async def call(self, method: str, path: str, as_user: int | None = None, **kw: Any) -> Any:
+        headers = {"X-Discord-User": str(as_user)} if as_user else {}
+        try:
+            r = await self.http.request(method, path.lstrip("/"), headers=headers, **kw)
+        except httpx.HTTPError as e:
+            raise ApiError(0, "Marches isn't responding right now.") from e
+        body = r.json() if r.content and r.headers.get("content-type", "").startswith("application/json") else None
+        if r.status_code >= 400:
+            raise ApiError(r.status_code, api_error(r.status_code, body))
+        return body
 
 
 class MarchesBot(discord.Client):
     def __init__(self) -> None:
         super().__init__(intents=discord.Intents.default())
         self.tree = app_commands.CommandTree(self)
+        self.api = Marches()
+        self.public_url = ""
+        self.guild_campaign: dict[int, str] = {}  # Discord server id -> campaign id
+
+    # ---- startup -------------------------------------------------------------
 
     async def setup_hook(self) -> None:
-        group = app_commands.Group(name="marches", description="West Marches campaign tools")
-
-        @group.command(name="status", description="Check that Marches is up")
-        async def status(interaction: discord.Interaction) -> None:
-            try:
-                async with httpx.AsyncClient(timeout=5) as client:
-                    r = await client.get(f"{API}/health")
-                ok = r.status_code == 200
-            except httpx.HTTPError:
-                ok = False
-            msg = "Marches is up." if ok else "Marches isn't responding right now."
-            if ok and PUBLIC_URL:
-                msg += f" {PUBLIC_URL}"
-            await interaction.response.send_message(msg, ephemeral=True)
-
-        self.tree.add_command(group)
+        self.tree.add_command(build_commands(self))
         if GUILD_ID:
             guild = discord.Object(id=int(GUILD_ID))
             self.tree.copy_global_to(guild=guild)
-            await self.tree.sync(guild=guild)  # guild sync is instant; global takes up to an hour
+            await self.tree.sync(guild=guild)  # instant; global sync can take up to an hour
         else:
             await self.tree.sync()
+        self.refresh_config.start()
+        self.outbox_loop.start()
+        self.roles_loop.start()
 
     async def on_ready(self) -> None:
         log.info("Signed in to Discord as %s", self.user)
 
+    @tasks.loop(minutes=5)
+    async def refresh_config(self) -> None:
+        try:
+            cfg = await self.api.call("GET", "/bot/config")
+        except ApiError as e:
+            log.warning("Could not load config: %s", e.message)
+            return
+        self.public_url = cfg["public_url"]
+        self.guild_campaign = {int(c["guild_id"]): c["id"] for c in cfg["campaigns"]}
+
+    def campaign_for(self, interaction: discord.Interaction) -> str | None:
+        return self.guild_campaign.get(interaction.guild_id or 0)
+
+    # ---- outbox --------------------------------------------------------------
+
+    @tasks.loop(seconds=POLL_SECONDS)
+    async def outbox_loop(self) -> None:
+        await self.wait_until_ready()
+        try:
+            box = await self.api.call("GET", "/bot/outbox")
+        except ApiError as e:
+            log.warning("Outbox unavailable: %s", e.message)
+            return
+        sent = []
+        for n in box["notifications"]:
+            await self.send_dm(n)
+            sent.append(n["id"])  # also when DMs are closed: retrying won't help
+        acks = [await self.run_item(item) for item in box["items"]]
+        if sent or acks:
+            try:
+                await self.api.call("POST", "/bot/outbox/ack", json={"notifications": sent, "items": acks})
+            except ApiError as e:
+                log.warning("Could not acknowledge outbox: %s", e.message)
+
+    async def send_dm(self, n: dict) -> None:
+        try:
+            user = self.get_user(int(n["discord_id"])) or await self.fetch_user(int(n["discord_id"]))
+            view = build_view(n["buttons"], n.get("url"))
+            await user.send(n["text"], view=view or discord.utils.MISSING, allowed_mentions=NO_PINGS)
+        except (discord.Forbidden, discord.NotFound):
+            log.info("Can't DM %s (DMs closed or not found)", n["discord_id"])
+        except discord.HTTPException as e:
+            log.warning("DM to %s failed: %s", n["discord_id"], e)
+
+    async def run_item(self, item: dict) -> dict:
+        ack: dict[str, Any] = {"id": item["id"], "ok": True}
+        try:
+            action = item.get("action")
+            if action == "upsert":
+                ack.update(await self.upsert_thread(item))
+            elif action == "roles":
+                await self.apply_roles(item)
+            elif action == "sync":
+                await self.sync_roles(item["campaign_id"])
+            elif action == "post":
+                channel = await self.fetch_channel(int(item["channel_id"]))
+                await channel.send(item["content"], allowed_mentions=NO_PINGS)
+            elif action == "archive":
+                await self.archive_thread(item)
+        except (discord.HTTPException, ApiError, ValueError, KeyError) as e:
+            log.warning("Outbox item %s (%s) failed: %s", item["id"], item.get("kind"), e)
+            ack = {"id": item["id"], "ok": False, "error": str(e)[:1900]}
+        return ack
+
+    async def upsert_thread(self, p: dict) -> dict:
+        out: dict[str, Any] = {}
+        view = build_view(p.get("buttons", []), p.get("link"))
+        thread: Any = None
+        if p.get("thread_id"):
+            try:
+                thread = await self.fetch_channel(int(p["thread_id"]))
+            except discord.NotFound:
+                thread = None  # deleted by someone: make a new one
+        if thread is None:
+            forum = await self.fetch_channel(int(p["forum_id"]))
+            if not isinstance(forum, discord.ForumChannel):
+                raise ValueError(f"Channel {p['forum_id']} is not a forum channel")
+            content = p["content"]
+            if p.get("ping_role_id"):
+                content = f"<@&{p['ping_role_id']}>\n{content}"
+            created = await forum.create_thread(name=p["thread_name"], content=content,
+                                                view=view or discord.utils.MISSING, allowed_mentions=WITH_ROLE_PING)
+            thread = created.thread
+            out["thread_id"] = str(thread.id)
+        else:
+            if thread.archived:
+                await thread.edit(archived=False)
+            starter = await thread.fetch_message(thread.id)  # a forum post's first message shares its id
+            await starter.edit(content=p["content"], view=view, allowed_mentions=NO_PINGS)
+            if thread.name != p["thread_name"]:
+                await thread.edit(name=p["thread_name"])
+        if p.get("event"):
+            event_id = await self.upsert_event(thread.guild, p.get("event_id"), p["event"])
+            if event_id is not None:
+                out["event_id"] = event_id
+        if p.get("archive"):
+            await thread.edit(archived=True, locked=True)
+        return out
+
+    async def upsert_event(self, guild: discord.Guild, event_id: str | None, ev: dict) -> str | None:
+        """Returns the event id to store, or "" once deleted."""
+        existing = None
+        if event_id:
+            try:
+                existing = await guild.fetch_scheduled_event(int(event_id))
+            except discord.NotFound:
+                existing = None
+        if ev.get("delete"):
+            if existing:
+                await existing.delete()
+            return ""
+        fields = {
+            "name": ev["name"], "description": ev["description"], "location": ev["location"],
+            "start_time": datetime.fromisoformat(ev["start"]), "end_time": datetime.fromisoformat(ev["end"]),
+        }
+        if existing:
+            await existing.edit(**fields)
+            return str(existing.id)
+        created = await guild.create_scheduled_event(
+            entity_type=discord.EntityType.external, privacy_level=discord.PrivacyLevel.guild_only, **fields)
+        return str(created.id)
+
+    async def archive_thread(self, p: dict) -> None:
+        try:
+            thread = await self.fetch_channel(int(p["thread_id"]))
+        except discord.NotFound:
+            return
+        if thread.archived:
+            await thread.edit(archived=False)
+        if p.get("note"):
+            await thread.send(p["note"], allowed_mentions=NO_PINGS)
+        await thread.edit(archived=True, locked=True)
+
+    # ---- roles ---------------------------------------------------------------
+
+    async def apply_roles(self, p: dict) -> None:
+        guild = self.get_guild(int(p["guild_id"])) or await self.fetch_guild(int(p["guild_id"]))
+        try:
+            member = await guild.fetch_member(int(p["discord_id"]))
+        except discord.NotFound:
+            return  # not in this server
+        add, remove = role_changes({r.id for r in member.roles}, p["add"], p["remove"])
+        if add:
+            await member.add_roles(*(discord.Object(id=r) for r in add), reason="Marches campaign role")
+        if remove:
+            await member.remove_roles(*(discord.Object(id=r) for r in remove), reason="Marches campaign role")
+
+    async def sync_roles(self, campaign_id: str) -> None:
+        for p in await self.api.call("GET", f"/bot/campaigns/{campaign_id}/members"):
+            try:
+                await self.apply_roles(p)
+            except discord.HTTPException as e:
+                log.warning("Role sync for %s failed: %s", p["discord_id"], e)
+
+    @tasks.loop(minutes=30)
+    async def roles_loop(self) -> None:
+        await self.wait_until_ready()
+        for campaign_id in list(self.guild_campaign.values()):
+            try:
+                await self.sync_roles(campaign_id)
+            except ApiError as e:
+                log.warning("Role sync failed: %s", e.message)
+
+    # ---- buttons -------------------------------------------------------------
+
+    async def on_interaction(self, interaction: discord.Interaction) -> None:
+        if interaction.type is not discord.InteractionType.component:
+            return
+        parsed = parse_custom_id((interaction.data or {}).get("custom_id", ""))
+        if not parsed:
+            return
+        action, args = parsed
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        uid = interaction.user.id
+        try:
+            if action == "signup":
+                msg, view = await self.signup_flow(uid, args[0])
+                await interaction.followup.send(msg, view=view or discord.utils.MISSING, ephemeral=True)
+                return
+            if action == "signupchar":
+                values = (interaction.data or {}).get("values") or []
+                msg = await self.sign_up(uid, args[0], values[0])
+            elif action == "withdraw":
+                msg = await self.withdraw(uid, args[0])
+            elif action == "decide":
+                await self.api.call("POST", f"/signups/{args[0]}/decide", as_user=uid, json={"decision": args[1]})
+                msg = "Approved." if args[1] == "approve" else "Rejected."
+                if interaction.message is not None and interaction.guild_id is None:
+                    await interaction.message.edit(content=f"{interaction.message.content}\n**{msg}**", view=None)
+            else:
+                return
+        except ApiError as e:
+            msg = e.message
+        await interaction.followup.send(msg, ephemeral=True)
+
+    async def signup_flow(self, uid: int, adventure_id: str) -> tuple[str, discord.ui.View | None]:
+        adv = await self.api.call("GET", f"/adventures/{adventure_id}", as_user=uid)
+        if adv.get("my_signup"):
+            return "You're already signed up for this one.", None
+        chars = await self.api.call("GET", f"/campaigns/{adv['campaign_id']}/characters",
+                                    as_user=uid, params={"mine": "true", "status": "active"})
+        eligible = [c for c in chars if adv["level_min"] <= c["level"] <= adv["level_max"]]
+        if not eligible:
+            return f"None of your active characters is level {adv['level_min']}–{adv['level_max']}.", None
+        if len(eligible) == 1:
+            return await self.sign_up(uid, adventure_id, eligible[0]["id"]), None
+        select = discord.ui.Select(
+            custom_id=f"m:signupchar:{adventure_id}", placeholder="Which character?",
+            options=[discord.SelectOption(label=c["name"][:100], description=f"Level {c['level']}", value=c["id"])
+                     for c in eligible[:25]],
+        )
+        view = discord.ui.View(timeout=None)
+        view.add_item(select)
+        return f"Who's going on “{adv['title']}”?", view
+
+    async def sign_up(self, uid: int, adventure_id: str, character_id: str) -> str:
+        adv = await self.api.call("POST", f"/adventures/{adventure_id}/signups", as_user=uid,
+                                  json={"character_id": character_id})
+        mine = adv.get("my_signup") or {}
+        return {
+            "confirmed": f"You're in for “{adv['title']}”.",
+            "waitlisted": f"“{adv['title']}” is full, so you're on the waitlist (#{mine.get('waitlist_position')}).",
+            "pending": f"Signed up for “{adv['title']}”. The DM will approve or decline.",
+        }.get(mine.get("status", ""), "Signed up.")
+
+    async def withdraw(self, uid: int, adventure_id: str) -> str:
+        adv = await self.api.call("GET", f"/adventures/{adventure_id}", as_user=uid)
+        mine = adv.get("my_signup")
+        if not mine:
+            return "You're not signed up for this one."
+        await self.api.call("DELETE", f"/signups/{mine['id']}", as_user=uid)
+        return f"You've withdrawn from “{adv['title']}”."
+
+
+def build_commands(bot: MarchesBot) -> app_commands.Group:
+    group = app_commands.Group(name="marches", description="West Marches campaign tools", guild_only=True)
+
+    async def need_campaign(interaction: discord.Interaction) -> str | None:
+        cid = bot.campaign_for(interaction)
+        if cid is None:
+            await interaction.response.send_message(
+                "This server isn't linked to a Marches campaign yet. An admin can link it in the campaign settings.",
+                ephemeral=True)
+        return cid
+
+    async def adventure_choices(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+        cid = bot.campaign_for(interaction)
+        if not cid:
+            return []
+        try:
+            advs = await bot.api.call("GET", f"/campaigns/{cid}/adventures", as_user=interaction.user.id,
+                                      params={"when": "upcoming", "q": current})
+        except ApiError:
+            return []
+        return [app_commands.Choice(name=a["title"][:100], value=a["id"]) for a in advs
+                if a["state"] in ("open", "full")][:25]
+
+    async def my_signup_choices(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+        cid = bot.campaign_for(interaction)
+        if not cid:
+            return []
+        try:
+            rows = await bot.api.call("GET", f"/bot/campaigns/{cid}/signups",
+                                      params={"discord_id": str(interaction.user.id)})
+        except ApiError:
+            return []
+        return [app_commands.Choice(name=r["title"][:100], value=r["adventure_id"]) for r in rows
+                if current.lower() in r["title"].lower()][:25]
+
+    async def my_character_choices(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+        cid = bot.campaign_for(interaction)
+        if not cid:
+            return []
+        try:
+            chars = await bot.api.call("GET", f"/campaigns/{cid}/characters", as_user=interaction.user.id,
+                                       params={"mine": "true", "q": current})
+        except ApiError:
+            return []
+        return [app_commands.Choice(name=f"{c['name']} (level {c['level']})"[:100], value=c["id"]) for c in chars][:25]
+
+    @group.command(name="status", description="Check that Marches is up")
+    async def status(interaction: discord.Interaction) -> None:
+        try:
+            await bot.api.call("GET", "/health")
+            msg = f"Marches is up. {bot.public_url}".strip()
+        except ApiError:
+            msg = "Marches isn't responding right now."
+        await interaction.response.send_message(msg, ephemeral=True)
+
+    @group.command(name="signup", description="Sign up for an adventure")
+    @app_commands.describe(adventure="The adventure", character="Which character (if you have more than one)")
+    @app_commands.autocomplete(adventure=adventure_choices, character=my_character_choices)
+    async def signup(interaction: discord.Interaction, adventure: str, character: str | None = None) -> None:
+        if not await need_campaign(interaction):
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        view = None
+        try:
+            if character:
+                msg = await bot.sign_up(interaction.user.id, adventure, character)
+            else:
+                msg, view = await bot.signup_flow(interaction.user.id, adventure)
+        except ApiError as e:
+            msg = e.message
+        await interaction.followup.send(msg, view=view or discord.utils.MISSING, ephemeral=True)
+
+    @group.command(name="withdraw", description="Withdraw from an adventure")
+    @app_commands.autocomplete(adventure=my_signup_choices)
+    async def withdraw(interaction: discord.Interaction, adventure: str) -> None:
+        if not await need_campaign(interaction):
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            msg = await bot.withdraw(interaction.user.id, adventure)
+        except ApiError as e:
+            msg = e.message
+        await interaction.followup.send(msg, ephemeral=True)
+
+    @group.command(name="characters", description="List your characters")
+    async def characters(interaction: discord.Interaction) -> None:
+        cid = await need_campaign(interaction)
+        if not cid:
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            chars = await bot.api.call("GET", f"/campaigns/{cid}/characters", as_user=interaction.user.id,
+                                       params={"mine": "true"})
+            lines = [f"**{c['name']}**: level {c['level']}, {c['status']}" for c in chars]
+            msg = "\n".join(lines or ["You have no characters yet."])
+            if bot.public_url:
+                msg += f"\n{bot.public_url}/c/{cid}/characters"
+        except ApiError as e:
+            msg = e.message
+        await interaction.followup.send(msg, ephemeral=True)
+
+    @group.command(name="balance", description="XP, gold and other currencies for one of your characters")
+    @app_commands.autocomplete(character=my_character_choices)
+    async def balance(interaction: discord.Interaction, character: str | None = None) -> None:
+        cid = await need_campaign(interaction)
+        if not cid:
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        uid = interaction.user.id
+        try:
+            if not character:
+                chars = await bot.api.call("GET", f"/campaigns/{cid}/characters", as_user=uid,
+                                           params={"mine": "true", "status": "active"})
+                if not chars:
+                    raise ApiError(404, "You have no active characters.")
+                character = chars[0]["id"]
+            ch = await bot.api.call("GET", f"/characters/{character}", as_user=uid)
+            ledger = await bot.api.call("GET", f"/characters/{character}/ledger", as_user=uid)
+            curs = await bot.api.call("GET", f"/campaigns/{cid}/currencies", as_user=uid)
+            msg = "\n".join([f"**{ch['name']}** (level {ch['level']})", *balance_lines(ledger["balances"], curs)])
+        except ApiError as e:
+            msg = e.message
+        await interaction.followup.send(msg, ephemeral=True)
+
+    return group
+
 
 def main() -> None:
-    if not TOKEN:
+    if not TOKEN or len(BOT_API_TOKEN) < 32:
         # Idle instead of exiting so `restart: unless-stopped` doesn't crash-loop before setup.
-        log.warning("DISCORD_BOT_TOKEN is not set; the bot is idle. Set it in .env and restart.")
+        log.warning("DISCORD_BOT_TOKEN or BOT_API_TOKEN (32+ characters) is not set; the bot is idle.")
         while True:
             time.sleep(3600)
     MarchesBot().run(TOKEN, log_handler=None)

@@ -9,6 +9,8 @@ from app.core.db import utcnow
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
 from app.core.events import publish
 from app.modules.campaigns.models import Role
+from app.modules.discord.outbox import post as discord_post
+from app.modules.discord.service import url as discord_url
 from app.modules.journals.models import EntryKind, EntryStatus, JournalEntry, JournalLink
 from app.modules.journals.schemas import EntryIn, EntryOut, EntryPatch, KindT, ReviewIn, StatusT
 from app.modules.maps.models import HexCell, HexMap, Visibility
@@ -153,6 +155,11 @@ def create_entry(campaign_id: uuid.UUID, body: EntryIn, user: CurrentUser, db: D
     db.flush()
     audit(db, "journal.create", actor_id=user.id, campaign_id=campaign_id, target_type="journal", target_id=e.id,
           kind=e.kind, status=e.status)
+    if e.kind == EntryKind.official.value and e.status == EntryStatus.approved.value:
+        body = e.body.strip()
+        body = body if len(body) <= 700 else body[:699].rstrip() + "…"
+        discord_post(db, campaign_id, "recap_channel_id",
+                     f"📜 **{e.title}**\n{body}\n{discord_url(f'/c/{campaign_id}/journal')}")
     db.commit()
     publish(campaign_id, "journal.updated", entry_id=e.id)
     return _out(db, e, m)

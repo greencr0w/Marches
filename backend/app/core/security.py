@@ -62,9 +62,25 @@ def ensure_csrf_cookie(request: Request, response: Response) -> str:
     return token
 
 
+BOT_HEADER = "x-discord-user"
+
+
+def bot_token_ok(request: Request) -> bool:
+    """True when the request carries the Discord bot's shared secret."""
+    expected = get_settings().bot_api_token
+    if len(expected) < 32:
+        return False
+    auth = request.headers.get("authorization", "")
+    if not auth.startswith("Bot "):
+        return False
+    return secrets.compare_digest(auth[4:].encode(), expected.encode())
+
+
 def csrf_ok(request: Request) -> bool:
     if request.method in SAFE_METHODS:
         return True
+    if bot_token_ok(request):
+        return True  # no cookies involved, so there is nothing for a cross-site page to ride on
     cookie = request.cookies.get(CSRF_COOKIE)
     header = request.headers.get(CSRF_HEADER)
     return bool(cookie) and bool(header) and secrets.compare_digest(cookie, header)

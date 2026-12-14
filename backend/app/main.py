@@ -8,10 +8,16 @@ from app.api import ws
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.security import csrf_ok
+from app.modules.adventures.router import router as adventures_router
 from app.modules.campaigns.router import router as campaigns_router
+from app.modules.characters.router import router as characters_router
+from app.modules.discord.router import bot as bot_router
+from app.modules.discord.router import router as discord_router
 from app.modules.journals.router import router as journal_router
+from app.modules.ledger.router import router as ledger_router
 from app.modules.maps.router import router as maps_router
 from app.modules.media.router import router as media_router
+from app.modules.notifications.router import router as notifications_router
 from app.modules.users.router import router as auth_router
 from app.rulesets import available_rulesets
 
@@ -45,7 +51,10 @@ def rulesets() -> list[dict]:
     return [r.describe() for r in available_rulesets()]
 
 
-for r in (auth_router, campaigns_router, maps_router, journal_router, media_router):
+for r in (
+    auth_router, campaigns_router, characters_router, adventures_router, maps_router, journal_router,
+    media_router, notifications_router, ledger_router, discord_router, bot_router,
+):
     api.include_router(r)
 
 app.include_router(api)

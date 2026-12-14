@@ -18,6 +18,13 @@ export interface Campaign {
   archived: boolean;
   my_role: Role;
   join_code: string | null;
+  timezone: string;
+  char_auto_approve: boolean;
+  char_limit_per_player: number;
+  default_starting_xp: number;
+  default_starting_gold: number;
+  signup_requires_approval: boolean;
+  waitlist_policy: "fifo" | "fewest_recent";
 }
 
 export interface Member {
@@ -109,4 +116,169 @@ export interface JournalEntry {
   hex_ids: string[];
   can_edit: boolean;
   can_review: boolean;
+}
+
+export type CharacterStatus = "pending" | "rejected" | "active" | "retired" | "deceased" | "missing";
+export type AttrValue = string | number | boolean;
+
+export interface Character {
+  id: string;
+  campaign_id: string;
+  owner_id: string | null;
+  owner_name: string | null;
+  name: string;
+  ancestry: string;
+  char_class: string;
+  background: string;
+  biography: string;
+  sheet_url: string;
+  portrait_id: string | null;
+  status: CharacterStatus;
+  is_placeholder: boolean;
+  starting_xp: number;
+  starting_gold: number;
+  xp: number;
+  level: number;
+  attributes: Record<string, AttrValue>;
+  review_note: string;
+  approved_at: string | null;
+  created_at: string;
+  can_edit: boolean;
+  can_review: boolean;
+  balances: Record<string, number> | null;
+}
+
+export interface AttributeDef {
+  id: string;
+  key: string;
+  label: string;
+  kind: "text" | "number" | "select" | "boolean";
+  options: string[];
+  required: boolean;
+  player_editable: boolean;
+  position: number;
+}
+
+export interface Ruleset {
+  key: string;
+  name: string;
+  xp_ladder: number[];
+}
+
+export interface Fairness {
+  new_player: boolean;
+  last_played: string | null;
+  sessions_30d: number;
+}
+
+export type SignupStatus = "pending" | "confirmed" | "waitlisted" | "withdrawn" | "rejected" | "attended" | "no_show";
+
+export interface Signup {
+  id: string;
+  user_id: string;
+  user_name: string;
+  character_id: string;
+  character_name: string;
+  character_level: number;
+  portrait_id: string | null;
+  status: SignupStatus;
+  note: string;
+  queued_at: string;
+  waitlist_position: number | null;
+  fairness: Fairness | null;
+  can_withdraw: boolean;
+  can_decide: boolean;
+}
+
+export type AdventureState = "draft" | "scheduled" | "open" | "full" | "completed" | "cancelled";
+
+export interface Adventure {
+  id: string;
+  campaign_id: string;
+  dm_id: string | null;
+  dm_name: string | null;
+  title: string;
+  summary: string;
+  starts_at: string | null;
+  starts_at_local: string | null;
+  ends_at: string | null;
+  timezone: string;
+  duration_minutes: number;
+  min_players: number;
+  max_players: number;
+  level_min: number;
+  level_max: number;
+  start_hex_id: string | null;
+  start_hex_label: string | null;
+  destination: string;
+  vtt_url: string;
+  tags: string[];
+  status: "draft" | "open" | "completed" | "cancelled";
+  state: AdventureState;
+  publish_at: string | null;
+  signup_mode: "auto" | "approval";
+  cancelled_reason: string;
+  confirmed: number;
+  waitlisted: number;
+  pending: number;
+  my_signup: Signup | null;
+  signups: Signup[] | null;
+  can_manage: boolean;
+}
+
+export interface Notification {
+  id: string;
+  created_at: string;
+  campaign_id: string | null;
+  kind: string;
+  text: string;
+  link: string;
+  read_at: string | null;
+}
+
+export interface AvailabilityView {
+  timezone: string;
+  mine: number[];
+  heatmap: number[];
+  respondents: number;
+}
+
+export interface Currency {
+  id: string;
+  key: string;
+  name: string;
+  system: boolean;
+  transferable: boolean;
+  reset_period: "none" | "weekly" | "monthly";
+  reset_to: number;
+  last_reset_at: string | null;
+}
+
+export interface LedgerEntry {
+  id: string;
+  created_at: string;
+  character_id: string;
+  character_name: string;
+  currency: string;
+  amount: number;
+  kind: "reward" | "manual" | "correction" | "transfer" | "reset" | "purchase";
+  reason: string;
+  author_name: string | null;
+  adventure_id: string | null;
+  adventure_title: string | null;
+  corrects_id: string | null;
+  corrected: boolean;
+}
+
+export interface Ledger {
+  balances: Record<string, number>;
+  entries: LedgerEntry[];
+}
+
+export interface BalanceRow {
+  character_id: string;
+  character_name: string;
+  owner_name: string | null;
+  level: number;
+  balances: Record<string, number>;
 }

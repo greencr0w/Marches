@@ -1,6 +1,28 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
-import type { AuditEntry, Campaign, JournalEntry, MapSummary, MapView, Member, Tile, User } from "./types";
+import type {
+  Adventure,
+  AvailabilityView,
+  AttributeDef,
+  AuditEntry,
+  BalanceRow,
+  Campaign,
+  Character,
+  Currency,
+  JournalEntry,
+  Ledger,
+  LedgerEntry,
+  MapSummary,
+  MapView,
+  Member,
+  Notification,
+  Ruleset,
+  Tile,
+  User,
+} from "./types";
+
+const qs = (o: Record<string, string | boolean | undefined>) =>
+  new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== false).map(([k, v]) => [k, String(v)]));
 
 export const useMe = () =>
   useQuery({
@@ -68,3 +90,58 @@ export function useAction<TArgs, TResult = unknown>(fn: (a: TArgs) => Promise<TR
     onSuccess: () => invalidate.forEach((k) => qc.invalidateQueries({ queryKey: k })),
   });
 }
+
+export const useCharacters = (cid: string, f: { status?: string; mine?: boolean; q?: string } = {}, enabled = true) =>
+  useQuery({
+    queryKey: ["characters", cid, f],
+    queryFn: () => api.get<Character[]>(`/campaigns/${cid}/characters?${qs(f)}`),
+    enabled,
+  });
+
+export const useCharacter = (id: string) =>
+  useQuery({ queryKey: ["characters", "one", id], queryFn: () => api.get<Character>(`/characters/${id}`) });
+
+export const useAttributeDefs = (cid: string) =>
+  useQuery({
+    queryKey: ["attribute-defs", cid],
+    queryFn: () => api.get<AttributeDef[]>(`/campaigns/${cid}/character-attributes`),
+  });
+
+export const useRulesets = () =>
+  useQuery({ queryKey: ["rulesets"], queryFn: () => api.get<Ruleset[]>("/rulesets"), staleTime: Infinity });
+
+export interface AdventureFilter {
+  when?: "upcoming" | "past" | "all";
+  level?: string;
+  tag?: string;
+  dm_id?: string;
+  q?: string;
+}
+
+export const useAdventures = (cid: string, f: AdventureFilter = {}) =>
+  useQuery({
+    queryKey: ["adventures", cid, f],
+    queryFn: () => api.get<Adventure[]>(`/campaigns/${cid}/adventures?${qs({ ...f })}`),
+  });
+
+export const useAdventure = (id: string) =>
+  useQuery({ queryKey: ["adventures", "one", id], queryFn: () => api.get<Adventure>(`/adventures/${id}`) });
+
+export const useAvailability = (cid: string) =>
+  useQuery({ queryKey: ["availability", cid], queryFn: () => api.get<AvailabilityView>(`/campaigns/${cid}/availability`) });
+
+export const useNotifications = () =>
+  useQuery({ queryKey: ["notifications"], queryFn: () => api.get<Notification[]>("/notifications"), refetchInterval: 120_000 });
+
+export const useCurrencies = (cid: string) =>
+  useQuery({ queryKey: ["currencies", cid], queryFn: () => api.get<Currency[]>(`/campaigns/${cid}/currencies`) });
+
+// Under "characters" so the live characters.updated event refreshes them too.
+export const useLedger = (charId: string, enabled = true) =>
+  useQuery({ queryKey: ["characters", "ledger", charId], queryFn: () => api.get<Ledger>(`/characters/${charId}/ledger`), enabled });
+
+export const useBalances = (cid: string, enabled = true) =>
+  useQuery({ queryKey: ["characters", "balances", cid], queryFn: () => api.get<BalanceRow[]>(`/campaigns/${cid}/balances`), enabled });
+
+export const useAdventureRewards = (advId: string, enabled = true) =>
+  useQuery({ queryKey: ["characters", "rewards", advId], queryFn: () => api.get<LedgerEntry[]>(`/adventures/${advId}/rewards`), enabled });
