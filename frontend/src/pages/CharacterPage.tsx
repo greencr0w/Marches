@@ -40,8 +40,16 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
           </div>
           <p className="text-ink-700">{[x.ancestry, x.char_class, x.background].filter(Boolean).join(" · ")}</p>
           <p className="text-sm">
-            <span className="font-semibold">Level {x.level}</span> · {x.xp.toLocaleString()} XP
-            <XpBar campaign={campaign} xp={x.xp} level={x.level} />
+            <span className="font-semibold">Level {x.level}</span>
+            {campaign.progression === "milestone" ? (
+              <span className="text-ink-500"> · milestone levelling</span>
+            ) : (
+              <>
+                {" "}
+                · {x.xp.toLocaleString()} XP
+                <XpBar campaign={campaign} xp={x.xp} level={x.level} />
+              </>
+            )}
           </p>
           <p className="text-sm text-ink-500">Played by {x.owner_name ?? "nobody yet"}</p>
           {x.sheet_url && (

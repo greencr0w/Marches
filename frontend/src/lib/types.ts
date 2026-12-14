@@ -25,6 +25,7 @@ export interface Campaign {
   default_starting_gold: number;
   signup_requires_approval: boolean;
   waitlist_policy: "fifo" | "fewest_recent";
+  progression: "xp" | "milestone";
 }
 
 export interface Member {

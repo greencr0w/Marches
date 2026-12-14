@@ -18,6 +18,7 @@ from app.modules.characters.models import (
     CharacterAttributeDef,
     CharacterStatus,
 )
+from app.modules.characters.progress import level_from_balance
 from app.modules.characters.schemas import (
     AttributeDefIn,
     AttributeDefOut,
@@ -34,7 +35,6 @@ from app.modules.ledger.models import XP
 from app.modules.ledger.service import balances
 from app.modules.media.models import MediaFile
 from app.modules.users.models import User
-from app.rulesets import get_ruleset
 
 router = APIRouter(tags=["characters"])
 
@@ -53,7 +53,6 @@ def _visible(c: Character, m: Membership) -> bool:
 
 
 def to_out(db: Session, m: Membership, chars: list[Character]) -> list[CharacterOut]:
-    ruleset = get_ruleset(m.campaign.ruleset_key)
     bal = balances(db, chars)
     owner_ids = {c.owner_id for c in chars if c.owner_id}
     names = (
@@ -68,7 +67,8 @@ def to_out(db: Session, m: Membership, chars: list[Character]) -> list[Character
                 owner_name=names.get(c.owner_id) if c.owner_id else None, name=c.name, ancestry=c.ancestry,
                 char_class=c.char_class, background=c.background, biography=c.biography, sheet_url=c.sheet_url,
                 portrait_id=c.portrait_id, status=c.status, is_placeholder=c.is_placeholder,
-                starting_xp=c.starting_xp, starting_gold=c.starting_gold, xp=total, level=ruleset.level_for_xp(total),
+                starting_xp=c.starting_xp, starting_gold=c.starting_gold, xp=total,
+                level=level_from_balance(m.campaign, c, bal.get(c.id, {XP: c.starting_xp})),
                 balances=bal.get(c.id) if _can_edit(c, m) else None,
                 attributes=c.attributes or {}, sheet_provider=c.sheet_provider or "",
                 sheet_synced_at=c.sheet_synced_at,
