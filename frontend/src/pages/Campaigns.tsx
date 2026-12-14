@@ -5,6 +5,7 @@ import { Empty, ErrorText, RoleBadge } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction, useCampaigns, useMe } from "../lib/queries";
 import type { Campaign } from "../lib/types";
+import ThemePicker from "../theme/ThemePicker";
 
 export default function Campaigns() {
   const me = useMe().data!;
@@ -28,6 +29,7 @@ export default function Campaigns() {
         <h1 className="text-3xl font-bold">Marches</h1>
         <div className="flex items-center gap-3 text-sm">
           <span>{me.display_name}</span>
+          <ThemePicker />
           <button className="btn" onClick={logout}>
             Sign out
           </button>

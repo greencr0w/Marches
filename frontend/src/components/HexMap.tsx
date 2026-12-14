@@ -4,7 +4,13 @@ import { type Axial, axialToOffset, corners, gridCells, key, neighbours, toPixel
 import type { Cell, MapSummary, Marker, Tile } from "../lib/types";
 
 const SIZE = 40; // hex radius in SVG units
-const FOG = "#c9bfa8";
+// Map chrome follows the active theme; tile art, tile colours and anything drawn on a
+// tile stay theme-independent so maps look the same to everyone.
+const FOG = "var(--th-fog)";
+const GRID = "color-mix(in oklab, var(--th-t700) 22%, transparent)";
+const FOG_EDGE = "color-mix(in oklab, var(--th-t700) 30%, transparent)";
+const SELECT = "var(--th-d600)";
+const LABEL_HALO = "rgba(251,247,238,0.85)";
 const MARKER_ICON: Record<Marker["kind"], string> = { settlement: "⌂", dungeon: "☗", landmark: "◆", poi: "●" };
 
 interface Props {
@@ -129,7 +135,7 @@ export default function HexMap({ map, cells, markers, tiles, dmView, selected, s
   return (
     <svg
       ref={svgRef}
-      className="h-full w-full touch-none select-none bg-[#efe6cf]"
+      className="h-full w-full touch-none select-none bg-map-bg"
       viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -154,13 +160,12 @@ export default function HexMap({ map, cells, markers, tiles, dmView, selected, s
           <g key={key(a.q, a.r)} transform={`translate(${x},${y})`} onClick={click(a)} className="cursor-pointer">
             <polygon
               points={hexPoints}
-              fill={dmView ? "transparent" : FOG}
-              stroke={dmView ? "rgba(74,60,44,0.18)" : "rgba(74,60,44,0.25)"}
+              style={{ fill: dmView ? "transparent" : FOG, stroke: dmView ? GRID : FOG_EDGE }}
               strokeWidth={1}
             />
-            {selected.has(key(a.q, a.r)) && <polygon points={hexPoints} fill="none" stroke="#9b3b2f" strokeWidth={4} />}
+            {selected.has(key(a.q, a.r)) && <polygon points={hexPoints} fill="none" style={{ stroke: SELECT }} strokeWidth={4} />}
             {showCoords && dmView && (
-              <text y={SIZE * 0.62} textAnchor="middle" fontSize={9} fill="rgba(74,60,44,0.5)">
+              <text y={SIZE * 0.62} textAnchor="middle" fontSize={9} style={{ fill: "var(--th-t500)" }}>
                 {coordLabel(a)}
               </text>
             )}
@@ -202,16 +207,35 @@ export default function HexMap({ map, cells, markers, tiles, dmView, selected, s
               strokeDasharray={dmView && c.visibility === "dm_only" ? "6 4" : undefined}
             />
             {c.label && (
-              <text y={SIZE * 0.55} textAnchor="middle" fontSize={10} fontWeight={600} fill="#2b2219" className="font-display">
+              <text
+                y={SIZE * 0.55}
+                textAnchor="middle"
+                fontSize={10}
+                fontWeight={600}
+                fill="#2b2219"
+                stroke={LABEL_HALO}
+                strokeWidth={3}
+                strokeLinejoin="round"
+                paintOrder="stroke"
+                className="font-display"
+              >
                 {c.label}
               </text>
             )}
             {showCoords && (
-              <text y={-SIZE * 0.55} textAnchor="middle" fontSize={9} fill="rgba(43,34,25,0.55)">
+              <text
+                y={-SIZE * 0.55}
+                textAnchor="middle"
+                fontSize={9}
+                fill="rgba(43,34,25,0.75)"
+                stroke="rgba(251,247,238,0.6)"
+                strokeWidth={2.5}
+                paintOrder="stroke"
+              >
                 {coordLabel(c)}
               </text>
             )}
-            {selected.has(k) && <polygon points={hexPoints} fill="none" stroke="#9b3b2f" strokeWidth={4} />}
+            {selected.has(k) && <polygon points={hexPoints} fill="none" style={{ stroke: SELECT }} strokeWidth={4} />}
           </g>
         );
       })}

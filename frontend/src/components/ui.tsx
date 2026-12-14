@@ -24,7 +24,7 @@ export function StatusBadge({ status }: { status: EntryStatus }) {
   if (status === "approved") return null;
   const style = {
     draft: "bg-parchment-200 text-ink-700",
-    submitted: "bg-amber-200 text-amber-900",
+    submitted: "bg-warn-bg text-warn-text",
     rejected: "bg-blood-600/15 text-blood-600",
   }[status];
   const label = { draft: "Draft", submitted: "Awaiting review", rejected: "Returned" }[status];
@@ -41,7 +41,7 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 const CHAR_STATUS: Record<string, [string, string]> = {
-  pending: ["Awaiting approval", "bg-amber-200 text-amber-900"],
+  pending: ["Awaiting approval", "bg-warn-bg text-warn-text"],
   rejected: ["Returned", "bg-blood-600/15 text-blood-600"],
   active: ["Active", "bg-moss-600 text-parchment-50"],
   retired: ["Retired", "bg-parchment-300 text-ink-900"],
@@ -73,7 +73,7 @@ const ADV_STATE: Record<string, [string, string]> = {
   draft: ["Draft", "bg-parchment-200 text-ink-700"],
   scheduled: ["Scheduled", "bg-parchment-300 text-ink-900"],
   open: ["Open", "bg-moss-600 text-parchment-50"],
-  full: ["Full", "bg-amber-200 text-amber-900"],
+  full: ["Full", "bg-warn-bg text-warn-text"],
   completed: ["Completed", "bg-ink-700 text-parchment-50"],
   cancelled: ["Cancelled", "bg-blood-600/15 text-blood-600"],
 };
@@ -84,7 +84,7 @@ export function AdventureStateBadge({ state }: { state: string }) {
 }
 
 const SIGNUP: Record<string, [string, string]> = {
-  pending: ["Awaiting DM", "bg-amber-200 text-amber-900"],
+  pending: ["Awaiting DM", "bg-warn-bg text-warn-text"],
   confirmed: ["Confirmed", "bg-moss-600 text-parchment-50"],
   waitlisted: ["Waitlist", "bg-parchment-300 text-ink-900"],
   attended: ["Attended", "bg-ink-700 text-parchment-50"],
