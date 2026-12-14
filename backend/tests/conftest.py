@@ -1,0 +1,84 @@
+import os
+
+os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://marches:marches@localhost:5432/marches_test")
+os.environ["DEV_LOGIN"] = "true"
+os.environ["REDIS_URL"] = ""
+os.environ["PUBLIC_URL"] = "http://testserver"
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+
+from app.core.config import get_settings
+from app.core.db import set_engine
+
+BACKEND = os.path.dirname(os.path.dirname(__file__))
+
+
+@pytest.fixture(scope="session")
+def engine(tmp_path_factory):
+    get_settings.cache_clear()
+    os.environ["STORAGE_PATH"] = str(tmp_path_factory.mktemp("storage"))
+    url = os.environ["DATABASE_URL"]
+    eng = create_engine(url)
+    with eng.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
+    cfg = Config(os.path.join(BACKEND, "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(BACKEND, "migrations"))
+    command.upgrade(cfg, "head")
+    set_engine(eng)
+    return eng
+
+
+@pytest.fixture(autouse=True)
+def clean(engine):
+    yield
+    with engine.begin() as conn:
+        # DELETE, not TRUNCATE ... CASCADE, which would also wipe the built-in tiles.
+        for table in ("journal_links", "journal_entries", "map_markers", "hex_cells", "maps",
+                      "audit_logs", "campaign_members"):
+            conn.execute(text(f"DELETE FROM {table}"))
+        conn.execute(text("DELETE FROM tile_definitions WHERE campaign_id IS NOT NULL"))
+        for table in ("media_files", "campaigns", "users"):
+            conn.execute(text(f"DELETE FROM {table}"))
+
+
+class Api:
+    """A signed-in browser: keeps cookies and sends the CSRF header."""
+
+    def __init__(self, app, username: str):
+        self.c = TestClient(app)
+        self.c.get("/api/auth/config")
+        self.c.headers["X-CSRF-Token"] = self.c.cookies["marches_csrf"]
+        r = self.c.post("/api/auth/dev-login", json={"username": username})
+        assert r.status_code == 200, r.text
+        self.user = r.json()
+
+    def __getattr__(self, name):
+        return getattr(self.c, name)
+
+
+@pytest.fixture
+def make_user(engine):
+    from app.main import app
+
+    return lambda name: Api(app, name)
+
+
+@pytest.fixture
+def world(make_user):
+    """Admin (first user, superuser) + a DM + two players in one campaign."""
+    admin = make_user("admin")
+    dm = make_user("dungeonmaster")
+    p1 = make_user("player1")
+    p2 = make_user("player2")
+    camp = admin.post("/api/campaigns", json={"name": "The Marches"}).json()
+    for u in (dm, p1, p2):
+        assert u.post("/api/campaigns/join", json={"code": camp["join_code"]}).status_code == 200
+    r = admin.patch(f"/api/campaigns/{camp['id']}/members/{dm.user['id']}", json={"role": "dm"})
+    assert r.status_code == 200
+    map_id = admin.get(f"/api/campaigns/{camp['id']}/maps").json()[0]["id"]
+    tiles = {t["key"]: t["id"] for t in admin.get(f"/api/campaigns/{camp['id']}/tiles").json()}
+    return {"admin": admin, "dm": dm, "p1": p1, "p2": p2, "cid": camp["id"], "map": map_id, "tiles": tiles}

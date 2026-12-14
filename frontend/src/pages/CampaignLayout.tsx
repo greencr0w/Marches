@@ -1,0 +1,49 @@
+import { NavLink, Outlet, useParams } from "react-router-dom";
+import { RoleBadge } from "../components/ui";
+import { useCampaignLive } from "../lib/live";
+import { useCampaign, useMe } from "../lib/queries";
+
+export default function CampaignLayout() {
+  const { cid } = useParams() as { cid: string };
+  const campaign = useCampaign(cid);
+  const me = useMe().data!;
+  useCampaignLive(cid);
+
+  if (campaign.isError) return <div className="p-8">Campaign not found.</div>;
+  if (!campaign.data) return <div className="p-8 text-ink-500">Loading…</div>;
+  const c = campaign.data;
+
+  const link = ({ isActive }: { isActive: boolean }) =>
+    `rounded px-3 py-1.5 text-sm font-medium ${isActive ? "bg-ink-700 text-parchment-50" : "hover:bg-parchment-200"}`;
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-ink-700/20 bg-parchment-50 px-4 py-2">
+        <NavLink to="/" className="font-display text-xl font-bold">
+          Marches
+        </NavLink>
+        <span className="text-ink-500">/</span>
+        <span className="font-semibold">{c.name}</span>
+        <RoleBadge role={c.my_role} />
+        <nav className="flex flex-wrap gap-1 sm:ml-4">
+          <NavLink end to={`/c/${cid}`} className={link}>
+            Dashboard
+          </NavLink>
+          <NavLink to={`/c/${cid}/map`} className={link}>
+            World map
+          </NavLink>
+          <NavLink to={`/c/${cid}/journal`} className={link}>
+            Chronicle
+          </NavLink>
+          <NavLink to={`/c/${cid}/members`} className={link}>
+            {c.my_role === "admin" ? "Administration" : "Members"}
+          </NavLink>
+        </nav>
+        <span className="ml-auto text-sm text-ink-500">{me.display_name}</span>
+      </header>
+      <main className="min-h-0 flex-1 overflow-auto">
+        <Outlet context={c} />
+      </main>
+    </div>
+  );
+}

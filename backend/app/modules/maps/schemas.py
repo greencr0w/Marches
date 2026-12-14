@@ -1,0 +1,121 @@
+import uuid
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+VisibilityT = Literal["unknown", "revealed", "dm_only"]
+
+
+class MapIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    orientation: Literal["pointy", "flat"] = "pointy"
+    hex_scale_miles: float = Field(default=6.0, gt=0, le=1000)
+    cols: int = Field(default=31, ge=1, le=200)
+    rows: int = Field(default=31, ge=1, le=200)
+
+
+class MapPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    hex_scale_miles: float | None = Field(default=None, gt=0, le=1000)
+    cols: int | None = Field(default=None, ge=1, le=200)
+    rows: int | None = Field(default=None, ge=1, le=200)
+
+
+class MapSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    campaign_id: uuid.UUID
+    name: str
+    orientation: str
+    hex_scale_miles: float
+    cols: int
+    rows: int
+
+
+class TileOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    campaign_id: uuid.UUID | None
+    key: str
+    name: str
+    category: str
+    color: str
+    glyph: str
+    image_id: uuid.UUID | None
+
+
+class TileIn(BaseModel):
+    key: str = Field(min_length=1, max_length=60, pattern=r"^[a-z0-9_-]+$")
+    name: str = Field(min_length=1, max_length=80)
+    category: str = Field(min_length=1, max_length=40)
+    color: str = Field(default="#cccccc", pattern=r"^#[0-9a-fA-F]{6}$")
+    glyph: str = Field(default="", max_length=8)
+    image_id: uuid.UUID | None = None
+
+
+class CellIn(BaseModel):
+    tile_id: uuid.UUID | None = None
+    rotation: int = Field(default=0, ge=0, le=5)
+    visibility: VisibilityT = "unknown"
+    label: str = Field(default="", max_length=120)
+    dm_notes: str = Field(default="", max_length=10000)
+
+
+class CellOut(BaseModel):
+    id: uuid.UUID
+    q: int
+    r: int
+    tile_id: uuid.UUID | None
+    rotation: int
+    visibility: VisibilityT
+    label: str
+    dm_notes: str | None = None  # DMs only
+    revealed_at: datetime | None
+
+
+class MarkerIn(BaseModel):
+    q: int
+    r: int
+    kind: Literal["settlement", "dungeon", "landmark", "poi"] = "poi"
+    label: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=10000)
+    visibility: VisibilityT = "unknown"
+
+
+class MarkerPatch(BaseModel):
+    kind: Literal["settlement", "dungeon", "landmark", "poi"] | None = None
+    label: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=10000)
+    visibility: VisibilityT | None = None
+
+
+class MarkerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    q: int
+    r: int
+    kind: str
+    label: str
+    description: str
+    visibility: VisibilityT
+
+
+class MapView(BaseModel):
+    map: MapSummary
+    is_dm_view: bool
+    cells: list[CellOut]
+    markers: list[MarkerOut]
+
+
+class Coord(BaseModel):
+    q: int
+    r: int
+
+
+class RevealIn(BaseModel):
+    cells: list[Coord] = Field(min_length=1, max_length=2000)
+    reveal: bool = True

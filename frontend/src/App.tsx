@@ -1,0 +1,27 @@
+import { Navigate, Route, Routes } from "react-router-dom";
+import { useMe } from "./lib/queries";
+import CampaignLayout from "./pages/CampaignLayout";
+import Campaigns from "./pages/Campaigns";
+import Dashboard from "./pages/Dashboard";
+import JournalPage from "./pages/JournalPage";
+import Login from "./pages/Login";
+import MapPage from "./pages/MapPage";
+import MembersPage from "./pages/MembersPage";
+
+export default function App() {
+  const me = useMe();
+  if (me.isLoading) return <div className="p-8 text-ink-500">Loading…</div>;
+  if (!me.data) return <Login />;
+  return (
+    <Routes>
+      <Route path="/" element={<Campaigns />} />
+      <Route path="/c/:cid" element={<CampaignLayout />}>
+        <Route index element={<Dashboard />} />
+        <Route path="map" element={<MapPage />} />
+        <Route path="journal" element={<JournalPage />} />
+        <Route path="members" element={<MembersPage />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}

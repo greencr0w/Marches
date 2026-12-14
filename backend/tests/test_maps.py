@@ -1,0 +1,91 @@
+import pytest
+
+from app.modules.maps.hexgrid import axial_to_offset, distance, neighbours, offset_to_axial
+
+
+@pytest.mark.parametrize("orientation", ["pointy", "flat"])
+def test_offset_axial_roundtrip(orientation):
+    for col in range(-3, 8):
+        for row in range(-3, 8):
+            assert axial_to_offset(*offset_to_axial(col, row, orientation), orientation) == (col, row)
+
+
+def test_neighbours_are_distance_one():
+    assert all(distance((2, 3), n) == 1 for n in neighbours(2, 3))
+
+
+def put(u, world, q, r, tile="forest", **kw):
+    return u.put(f"/api/maps/{world['map']}/cells/{q}/{r}", json={"tile_id": world["tiles"][tile], **kw})
+
+
+def test_player_cannot_place_tiles(world):
+    assert put(world["p1"], world, 3, 3).status_code == 403
+
+
+def test_progressive_reveal(world):
+    dm, p1 = world["dm"], world["p1"]
+    assert put(dm, world, 3, 3, dm_notes="owlbear lair").status_code == 200
+    assert put(dm, world, 4, 3, tile="hills").status_code == 200
+
+    # Placed but fogged: players see nothing; DMs see both with notes.
+    assert p1.get(f"/api/maps/{world['map']}").json()["cells"] == []
+    dm_view = dm.get(f"/api/maps/{world['map']}").json()
+    assert dm_view["is_dm_view"] and len(dm_view["cells"]) == 2
+    assert {c["dm_notes"] for c in dm_view["cells"]} == {"owlbear lair", ""}
+
+    r = dm.post(f"/api/maps/{world['map']}/reveal", json={"cells": [{"q": 3, "r": 3}]})
+    assert r.status_code == 200 and len(r.json()) == 1
+
+    cells = p1.get(f"/api/maps/{world['map']}").json()["cells"]
+    assert [(c["q"], c["r"]) for c in cells] == [(3, 3)]
+    assert cells[0]["dm_notes"] is None and cells[0]["revealed_at"]
+
+    # DM preview of the player view matches what players get.
+    preview = dm.get(f"/api/maps/{world['map']}?as_player=true").json()
+    assert not preview["is_dm_view"] and len(preview["cells"]) == 1
+
+
+def test_bulk_reveal_skips_dm_only(world):
+    dm = world["dm"]
+    put(dm, world, 5, 5, visibility="dm_only")
+    r = dm.post(f"/api/maps/{world['map']}/reveal", json={"cells": [{"q": 5, "r": 5}]})
+    assert r.json() == []
+    assert world["p1"].get(f"/api/maps/{world['map']}").json()["cells"] == []
+
+
+def test_markers_hidden_independently(world):
+    dm, p1 = world["dm"], world["p1"]
+    put(dm, world, 2, 2, visibility="revealed")
+    base = {"q": 2, "r": 2, "kind": "dungeon"}
+    dm.post(f"/api/maps/{world['map']}/markers", json={**base, "label": "Hidden crypt", "visibility": "dm_only"})
+    dm.post(f"/api/maps/{world['map']}/markers", json={**base, "label": "Old shrine", "visibility": "revealed"})
+    # A revealed marker on a fogged hex must not leak the hex.
+    put(dm, world, 7, 7)
+    dm.post(f"/api/maps/{world['map']}/markers", json={"q": 7, "r": 7, "label": "Tower", "visibility": "revealed"})
+    labels = [mk["label"] for mk in p1.get(f"/api/maps/{world['map']}").json()["markers"]]
+    assert labels == ["Old shrine"]
+
+
+def test_out_of_bounds(world):
+    assert put(world["dm"], world, -50, 0).status_code == 422
+
+
+def test_adjacent_placements_and_overwrite(world):
+    dm, admin = world["dm"], world["admin"]
+    assert put(dm, world, 1, 1).status_code == 200
+    assert put(admin, world, 2, 1, tile="plains").status_code == 200
+    assert put(admin, world, 1, 1, tile="swamp", rotation=2).status_code == 200
+    cells = {(c["q"], c["r"]): c for c in dm.get(f"/api/maps/{world['map']}").json()["cells"]}
+    assert len(cells) == 2
+    assert cells[(1, 1)]["tile_id"] == world["tiles"]["swamp"] and cells[(1, 1)]["rotation"] == 2
+
+
+def test_custom_tile_scoped_to_campaign(world):
+    dm = world["dm"]
+    r = dm.post(f"/api/campaigns/{world['cid']}/tiles",
+                json={"key": "crystal", "name": "Crystal field", "category": "Special", "color": "#aaccff"})
+    assert r.status_code == 201
+    assert world["p1"].post(f"/api/campaigns/{world['cid']}/tiles",
+                            json={"key": "x", "name": "x", "category": "x"}).status_code == 403
+    assert put(dm, world, 0, 0).status_code == 200
+    assert dm.put(f"/api/maps/{world['map']}/cells/0/1", json={"tile_id": r.json()["id"]}).status_code == 200

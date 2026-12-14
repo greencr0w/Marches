@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@theme {
+  --color-parchment-50: #fbf7ee;
+  --color-parchment-100: #f4ecd8;
+  --color-parchment-200: #e8dbb9;
+  --color-parchment-300: #d8c592;
+  --color-ink-500: #6b5a45;
+  --color-ink-700: #4a3c2c;
+  --color-ink-900: #2b2219;
+  --color-moss-600: #4f7a41;
+  --color-moss-700: #3f6334;
+  --color-blood-600: #9b3b2f;
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-parchment-100 text-ink-900 antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center gap-1 rounded-md border border-ink-700/30 bg-parchment-50 px-3 py-1.5 text-sm font-medium shadow-sm hover:bg-parchment-200 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply border-moss-700 bg-moss-600 text-parchment-50 hover:bg-moss-700;
+  }
+  .btn-danger {
+    @apply border-blood-600 text-blood-600 hover:bg-blood-600 hover:text-parchment-50;
+  }
+  .input {
+    @apply w-full rounded-md border border-ink-700/30 bg-parchment-50 px-2 py-1.5 text-sm focus:border-moss-600 focus:outline-none;
+  }
+  .card {
+    @apply rounded-lg border border-ink-700/20 bg-parchment-50 p-4 shadow-sm;
+  }
+  .badge {
+    @apply inline-block rounded px-1.5 py-0.5 text-xs font-semibold;
+  }
+}

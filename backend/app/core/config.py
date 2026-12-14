@@ -1,0 +1,35 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql+psycopg://marches:marches@localhost:5432/marches"
+    redis_url: str | None = "redis://localhost:6379/0"
+    secret_key: str = "dev-insecure-secret-change-me"
+    public_url: str = "http://localhost:5173"
+    storage_path: str = "./storage"
+    max_upload_mb: int = 25
+
+    discord_client_id: str = ""
+    discord_client_secret: str = ""
+
+    # Lets you sign in by typing a name, without Discord. Never enable in production.
+    dev_login: bool = False
+
+    session_max_age_days: int = 30
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.public_url.startswith("https://")
+
+    @property
+    def discord_redirect_uri(self) -> str:
+        return f"{self.public_url.rstrip('/')}/api/auth/discord/callback"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

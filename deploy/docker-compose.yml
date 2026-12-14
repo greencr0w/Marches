@@ -1,0 +1,181 @@
+# Marches: production compose for hive-swarm02 (behind SWAG)
+#
+# - No Caddy: SWAG owns 80/443 and proxies to marches-frontend / marches-api.
+# - No published ports at all. Postgres and Redis live on an internal-only network.
+# - Images are built in CI and pulled from ghcr (same pattern as your other apps).
+# - Set MARCHES_VERSION in .env to a real tag; avoid :latest in production.
+
+name: marches
+
+x-backend: &backend
+  image: ghcr.io/greencr0w/marches-backend:${MARCHES_VERSION:?set MARCHES_VERSION in .env}
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@marches-db:5432/${POSTGRES_DB}
+    REDIS_URL: redis://marches-redis:6379/0
+    STORAGE_PATH: /app/storage
+    PUBLIC_URL: https://${MARCHES_DOMAIN}
+  volumes:
+    - ./storage:/app/storage
+  depends_on:
+    marches-db:
+      condition: service_healthy
+    marches-redis:
+      condition: service_healthy
+  networks:
+    - internal
+    - egress
+
+services:
+  marches-frontend:
+    image: ghcr.io/greencr0w/marches-frontend:${MARCHES_VERSION}
+    container_name: marches-frontend
+    restart: unless-stopped
+    # Static React build served by an unprivileged nginx on 8080.
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - swag
+
+  marches-api:
+    <<: *backend
+    container_name: marches-api
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - internal
+      - egress
+      - swag
+
+  marches-migrate:
+    <<: *backend
+    container_name: marches-migrate
+    # One-shot: applies Alembic migrations, then exits. Run before starting/upgrading the api.
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    profiles: ["migrate"]
+
+  marches-worker:
+    <<: *backend
+    container_name: marches-worker
+    # Explicit concurrency: Celery's default is one process per core (24 on this host).
+    command: ["celery", "-A", "app.worker", "worker", "--concurrency=2", "--loglevel=INFO"]
+    mem_limit: 1g
+
+  marches-scheduler:
+    <<: *backend
+    container_name: marches-scheduler
+    command: ["celery", "-A", "app.worker", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    mem_limit: 256m
+    volumes: []
+
+  marches-discord-bot:
+    image: ghcr.io/greencr0w/marches-discord-bot:${MARCHES_VERSION}
+    container_name: marches-discord-bot
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MARCHES_API_URL: http://marches-api:8000/api
+    mem_limit: 256m
+    depends_on:
+      marches-api:
+        condition: service_healthy
+    networks:
+      - internal
+      - egress
+
+  marches-db:
+    image: postgis/postgis:17-3.5
+    container_name: marches-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "effective_cache_size=2GB", "-c", "max_connections=50"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    mem_limit: 2g
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  marches-redis:
+    image: redis:7.4-alpine
+    container_name: marches-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - internal
+
+  marches-backup:
+    image: postgis/postgis:17-3.5
+    container_name: marches-backup
+    restart: unless-stopped
+    environment:
+      PGHOST: marches-db
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    # Nightly custom-format dump + tarball of uploads, pruned after KEEP_DAYS.
+    # These are LOCAL copies: sync ./backups off this server (see README).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          ts=$$(date +%Y-%m-%d_%H%M)
+          pg_dump -Fc -f /backups/marches-db-$$ts.dump && echo "db dump ok $$ts"
+          tar -czf /backups/marches-storage-$$ts.tar.gz -C /storage . && echo "storage archive ok $$ts"
+          find /backups -type f -mtime +$$KEEP_DAYS -delete
+          sleep 86400
+        done
+    volumes:
+      - ./backups:/backups
+      - ./storage:/storage:ro
+    mem_limit: 256m
+    depends_on:
+      marches-db:
+        condition: service_healthy
+    networks:
+      - internal
+
+networks:
+  # Postgres/Redis only. internal: true = no route in or out of the host.
+  internal:
+    internal: true
+  # Outbound internet for Discord, D&D Beyond, AI provider, etc.
+  egress: {}
+  # SWAG's existing network. Find its name with:
+  #   docker inspect swag --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}'
+  swag:
+    external: true
+    name: ${SWAG_NETWORK:?set SWAG_NETWORK in .env}
+
+volumes:
+  postgres_data:
+  redis_data:

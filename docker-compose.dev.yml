@@ -1,0 +1,55 @@
+# Local development: `docker compose -f docker-compose.dev.yml up`
+# Then open http://localhost:5173 and use the development sign-in.
+name: marches-dev
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_USER: marches
+      POSTGRES_PASSWORD: marches
+      POSTGRES_DB: marches
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [dev_pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marches"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    ports: ["127.0.0.1:6379:6379"]
+
+  api:
+    build: ./backend
+    user: root
+    environment:
+      DATABASE_URL: postgresql+psycopg://marches:marches@db:5432/marches
+      REDIS_URL: redis://redis:6379/0
+      PUBLIC_URL: http://localhost:5173
+      STORAGE_PATH: /app/storage
+      DEV_LOGIN: "true"
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/migrations:/app/migrations
+      - dev_storage:/app/storage
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  frontend:
+    image: node:22-alpine
+    working_dir: /src
+    environment:
+      MARCHES_API: http://api:8000
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    volumes: [./frontend:/src, dev_node_modules:/src/node_modules]
+    ports: ["127.0.0.1:5173:5173"]
+    depends_on: [api]
+
+volumes:
+  dev_pg:
+  dev_storage:
+  dev_node_modules:
