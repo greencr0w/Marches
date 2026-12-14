@@ -33,7 +33,14 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   A **local site-admin account** (username and password, no Discord) can be created from
   the command line; it can create campaigns and grant or remove roles for Discord accounts.
   If no local admin exists, the first account to sign in becomes the site administrator.
-- **Campaigns** with per-campaign roles (player, DM, admin), invite codes and an audit log.
+- **Campaigns** with per-campaign roles (player, DM, admin), invite codes, an audit log and a
+  campaign time zone.
+- **Characters**: portrait, ancestry, class, background, sheet link (D&D Beyond or any https link),
+  biography and admin-defined custom fields (text, number, choice, yes/no; optionally DM-only).
+  New characters wait for DM approval (or are approved automatically, per campaign). Starting XP
+  and gold lock on approval. Each player has a configurable character limit; DMs can add placeholder
+  characters that skip it. Statuses: active, retired, deceased, missing; nothing approved is ever
+  deleted. Level comes from the ruleset's XP ladder (D&D 5e 2014).
 - **World map**: a hex grid (pointy- or flat-top, axial coordinates) where DMs place
   terrain tiles from a library, rotate them, and keep them fogged, revealed or DM-only.
   Bulk reveal after a session; points of interest with their own visibility; DM notes per hex;
@@ -49,8 +56,8 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 ## Roadmap
 
 1. **Foundations**: sign-in, campaigns, roles, audit log *(done)*
-2. **Characters and sessions**: D&D 5e (2014) characters, approval, adventures, signups and
-   waiting lists, Discord notifications
+2. **Characters and sessions**: characters and approval *(done)*; adventures, signups and
+   waiting lists, rewards ledger, Discord integration
 3. **Journals and knowledge**: catch-up views, search, links to NPCs and places *(started)*
 4. **World maps**: tile placement, fog of war, progressive reveal *(started)*; regional image maps, annotations, imports
 5. **Hubs and world**: hub towns with their own DMs, NPCs, factions, quests, rumours

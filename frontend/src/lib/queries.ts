@@ -1,6 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
-import type { AuditEntry, Campaign, JournalEntry, MapSummary, MapView, Member, Tile, User } from "./types";
+import type {
+  AttributeDef,
+  AuditEntry,
+  Campaign,
+  Character,
+  JournalEntry,
+  MapSummary,
+  MapView,
+  Member,
+  Ruleset,
+  Tile,
+  User,
+} from "./types";
+
+const qs = (o: Record<string, string | boolean | undefined>) =>
+  new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== false).map(([k, v]) => [k, String(v)]));
 
 export const useMe = () =>
   useQuery({
@@ -68,3 +83,22 @@ export function useAction<TArgs, TResult = unknown>(fn: (a: TArgs) => Promise<TR
     onSuccess: () => invalidate.forEach((k) => qc.invalidateQueries({ queryKey: k })),
   });
 }
+
+export const useCharacters = (cid: string, f: { status?: string; mine?: boolean; q?: string } = {}, enabled = true) =>
+  useQuery({
+    queryKey: ["characters", cid, f],
+    queryFn: () => api.get<Character[]>(`/campaigns/${cid}/characters?${qs(f)}`),
+    enabled,
+  });
+
+export const useCharacter = (id: string) =>
+  useQuery({ queryKey: ["characters", "one", id], queryFn: () => api.get<Character>(`/characters/${id}`) });
+
+export const useAttributeDefs = (cid: string) =>
+  useQuery({
+    queryKey: ["attribute-defs", cid],
+    queryFn: () => api.get<AttributeDef[]>(`/campaigns/${cid}/character-attributes`),
+  });
+
+export const useRulesets = () =>
+  useQuery({ queryKey: ["rulesets"], queryFn: () => api.get<Ruleset[]>("/rulesets"), staleTime: Infinity });

@@ -13,7 +13,11 @@ class Ruleset(ABC):
     def level_for_xp(self, xp: int) -> int: ...
 
     @abstractmethod
+    def xp_ladder(self) -> list[int]:
+        """XP needed for each level, starting at level 1."""
+
+    @abstractmethod
     def validate_character_data(self, data: dict[str, Any]) -> dict[str, Any]: ...
 
-    def describe(self) -> dict[str, str]:
-        return {"key": self.key, "name": self.name}
+    def describe(self) -> dict[str, Any]:
+        return {"key": self.key, "name": self.name, "xp_ladder": self.xp_ladder()}

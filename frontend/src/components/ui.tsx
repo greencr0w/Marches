@@ -39,3 +39,32 @@ export function ErrorText({ error }: { error: unknown }) {
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="py-6 text-center text-sm text-ink-500 italic">{children}</p>;
 }
+
+const CHAR_STATUS: Record<string, [string, string]> = {
+  pending: ["Awaiting approval", "bg-amber-200 text-amber-900"],
+  rejected: ["Returned", "bg-blood-600/15 text-blood-600"],
+  active: ["Active", "bg-moss-600 text-parchment-50"],
+  retired: ["Retired", "bg-parchment-300 text-ink-900"],
+  deceased: ["Deceased", "bg-ink-900 text-parchment-50"],
+  missing: ["Missing", "bg-ink-500 text-parchment-50"],
+};
+
+export function CharStatusBadge({ status }: { status: string }) {
+  const [label, style] = CHAR_STATUS[status] ?? [status, ""];
+  return <span className={`badge ${style}`}>{label}</span>;
+}
+
+export function Portrait({ id, name, size = 48 }: { id: string | null; name: string; size?: number }) {
+  if (id)
+    return (
+      <img src={`/api/media/${id}`} alt="" width={size} height={size} className="rounded-full border border-ink-700/20 object-cover" style={{ width: size, height: size }} />
+    );
+  return (
+    <div
+      className="flex items-center justify-center rounded-full border border-ink-700/20 bg-parchment-300 font-display font-bold text-ink-700"
+      style={{ width: size, height: size, fontSize: size * 0.4 }}
+    >
+      {name.slice(0, 1).toUpperCase()}
+    </div>
+  );
+}

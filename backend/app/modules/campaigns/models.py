@@ -2,7 +2,7 @@ import enum
 import secrets
 import uuid
 
-from sqlalchemy import Boolean, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, IdMixin, TimestampMixin
@@ -32,6 +32,14 @@ class Campaign(IdMixin, TimestampMixin, Base):
     join_code: Mapped[str] = mapped_column(String(32), unique=True, default=new_join_code)
     created_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    # IANA zone used to enter and display session times; each viewer also sees their own local time.
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC", server_default="UTC")
+
+    # Character rules
+    char_auto_approve: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    char_limit_per_player: Mapped[int] = mapped_column(Integer, default=2, server_default="2")
+    default_starting_xp: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    default_starting_gold: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     members: Mapped[list["CampaignMember"]] = relationship(back_populates="campaign", cascade="all, delete-orphan")
 

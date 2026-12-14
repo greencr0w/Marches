@@ -2,6 +2,7 @@
 
 from app.core.audit import AuditLog  # noqa: F401
 from app.modules.campaigns.models import Campaign, CampaignMember  # noqa: F401
+from app.modules.characters.models import Character, CharacterAttributeDef  # noqa: F401
 from app.modules.journals.models import JournalEntry, JournalLink  # noqa: F401
 from app.modules.maps.models import HexCell, HexMap, MapMarker, TileDefinition  # noqa: F401
 from app.modules.media.models import MediaFile  # noqa: F401

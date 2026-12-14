@@ -18,6 +18,7 @@ export function useCampaignLive(cid: string) {
         const e = JSON.parse(ev.data) as { type: string; map_id?: string };
         if (e.type === "map.updated") qc.invalidateQueries({ queryKey: ["map", e.map_id] });
         if (e.type === "journal.updated") qc.invalidateQueries({ queryKey: ["journal", cid] });
+        if (e.type === "characters.updated") qc.invalidateQueries({ queryKey: ["characters"] });
       };
       ws.onclose = (ev) => {
         if (stopped || ev.code >= 4400) return; // auth/permission refusals: don't hammer

@@ -29,6 +29,9 @@ export default function CampaignLayout() {
           <NavLink end to={`/c/${cid}`} className={link}>
             Dashboard
           </NavLink>
+          <NavLink to={`/c/${cid}/characters`} className={link}>
+            Characters
+          </NavLink>
           <NavLink to={`/c/${cid}/map`} className={link}>
             World map
           </NavLink>

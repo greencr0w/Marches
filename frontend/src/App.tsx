@@ -1,6 +1,8 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useMe } from "./lib/queries";
 import CampaignLayout from "./pages/CampaignLayout";
+import CharacterPage from "./pages/CharacterPage";
+import CharactersPage from "./pages/CharactersPage";
 import Campaigns from "./pages/Campaigns";
 import Dashboard from "./pages/Dashboard";
 import JournalPage from "./pages/JournalPage";
@@ -18,6 +20,9 @@ export default function App() {
       <Route path="/c/:cid" element={<CampaignLayout />}>
         <Route index element={<Dashboard />} />
         <Route path="map" element={<MapPage />} />
+        <Route path="characters" element={<CharactersPage />} />
+        <Route path="characters/new" element={<CharacterPage />} />
+        <Route path="characters/:charId" element={<CharacterPage />} />
         <Route path="journal" element={<JournalPage />} />
         <Route path="members" element={<MembersPage />} />
       </Route>

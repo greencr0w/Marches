@@ -1,8 +1,9 @@
 import uuid
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.modules.campaigns.models import Role
 
@@ -17,6 +18,21 @@ class CampaignPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=5000)
     archived: bool | None = None
+    timezone: str | None = Field(default=None, max_length=64)
+    char_auto_approve: bool | None = None
+    char_limit_per_player: int | None = Field(default=None, ge=0, le=50)
+    default_starting_xp: int | None = Field(default=None, ge=0, le=10_000_000)
+    default_starting_gold: int | None = Field(default=None, ge=0, le=10_000_000)
+
+    @field_validator("timezone")
+    @classmethod
+    def _tz(cls, v: str | None) -> str | None:
+        if v is not None:
+            try:
+                ZoneInfo(v)
+            except (ZoneInfoNotFoundError, ValueError):
+                raise ValueError("Unknown time zone") from None
+        return v
 
 
 class CampaignOut(BaseModel):
@@ -27,6 +43,11 @@ class CampaignOut(BaseModel):
     archived: bool
     my_role: Role
     join_code: str | None = None  # admins only
+    timezone: str
+    char_auto_approve: bool
+    char_limit_per_player: int
+    default_starting_xp: int
+    default_starting_gold: int
 
 
 class JoinIn(BaseModel):

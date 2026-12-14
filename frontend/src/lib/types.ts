@@ -18,6 +18,11 @@ export interface Campaign {
   archived: boolean;
   my_role: Role;
   join_code: string | null;
+  timezone: string;
+  char_auto_approve: boolean;
+  char_limit_per_player: number;
+  default_starting_xp: number;
+  default_starting_gold: number;
 }
 
 export interface Member {
@@ -109,4 +114,50 @@ export interface JournalEntry {
   hex_ids: string[];
   can_edit: boolean;
   can_review: boolean;
+}
+
+export type CharacterStatus = "pending" | "rejected" | "active" | "retired" | "deceased" | "missing";
+export type AttrValue = string | number | boolean;
+
+export interface Character {
+  id: string;
+  campaign_id: string;
+  owner_id: string | null;
+  owner_name: string | null;
+  name: string;
+  ancestry: string;
+  char_class: string;
+  background: string;
+  biography: string;
+  sheet_url: string;
+  portrait_id: string | null;
+  status: CharacterStatus;
+  is_placeholder: boolean;
+  starting_xp: number;
+  starting_gold: number;
+  xp: number;
+  level: number;
+  attributes: Record<string, AttrValue>;
+  review_note: string;
+  approved_at: string | null;
+  created_at: string;
+  can_edit: boolean;
+  can_review: boolean;
+}
+
+export interface AttributeDef {
+  id: string;
+  key: string;
+  label: string;
+  kind: "text" | "number" | "select" | "boolean";
+  options: string[];
+  required: boolean;
+  player_editable: boolean;
+  position: number;
+}
+
+export interface Ruleset {
+  key: string;
+  name: string;
+  xp_ladder: number[];
 }

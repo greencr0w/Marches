@@ -9,6 +9,7 @@ from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.security import csrf_ok
 from app.modules.campaigns.router import router as campaigns_router
+from app.modules.characters.router import router as characters_router
 from app.modules.journals.router import router as journal_router
 from app.modules.maps.router import router as maps_router
 from app.modules.media.router import router as media_router
@@ -45,7 +46,7 @@ def rulesets() -> list[dict]:
     return [r.describe() for r in available_rulesets()]
 
 
-for r in (auth_router, campaigns_router, maps_router, journal_router, media_router):
+for r in (auth_router, campaigns_router, characters_router, maps_router, journal_router, media_router):
     api.include_router(r)
 
 app.include_router(api)

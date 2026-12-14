@@ -31,6 +31,11 @@ def _out(m: Membership) -> CampaignOut:
         archived=c.archived,
         my_role=m.role,
         join_code=c.join_code if m.is_admin else None,
+        timezone=c.timezone,
+        char_auto_approve=c.char_auto_approve,
+        char_limit_per_player=c.char_limit_per_player,
+        default_starting_xp=c.default_starting_xp,
+        default_starting_gold=c.default_starting_gold,
     )
 
 
