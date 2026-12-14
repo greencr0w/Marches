@@ -195,12 +195,12 @@ def test_import_by_link_then_create(world, ddb):
     assert c["sheet"]["abilities"]["str"] == 17 and c["sheet_report"]["level"] == 5
     assert c["sheet_url"] == "https://www.dndbeyond.com/characters/123456789"
 
-    # The DM sees the sheet and the report; after approval other players see the character only.
+    # The DM sees the sheet and the report; after approval other players see the sheet but not the report.
     seen = dm.get(f"/api/characters/{c['id']}").json()
     assert seen["sheet"]["ac"] == 19 and seen["sheet_report"]["homebrew"]
     dm.post(f"/api/characters/{c['id']}/review", json={"decision": "approve"})
     other = p2.get(f"/api/characters/{c['id']}").json()
-    assert other["sheet"] is None and other["sheet_report"] is None and other["sheet_provider"] == "dndbeyond"
+    assert other["sheet"]["ac"] == 19 and "homebrew" not in other["sheet"] and other["sheet_report"] is None
 
     # An import is used once.
     again = p1.post(f"/api/campaigns/{world['cid']}/characters", json={"name": "Twin", "import_id": out["id"]})
@@ -294,3 +294,35 @@ def test_portrait_is_copied_and_cleaned(world, monkeypatch):
     assert seen[-1] == "https://www.dndbeyond.com/avatars/1/2/3.jpeg"
     assert out["portrait_id"]
     assert world["p1"].get(f"/api/media/{out['portrait_id']}").status_code == 200
+
+
+def test_players_can_hide_sections_from_other_players_but_not_the_dm(world, ddb):
+    p1, p2, dm = world["p1"], world["p2"], world["dm"]
+    out = imp(p1, world, url="https://www.dndbeyond.com/characters/77").json()
+    c = p1.post(f"/api/campaigns/{world['cid']}/characters",
+                json={"name": "Brannoc", "biography": "Secret past", "import_id": out["id"]}).json()
+    dm.post(f"/api/characters/{c['id']}/review", json={"decision": "approve"})
+
+    # Nothing hidden: other players see the sheet, minus the DM's import notes.
+    other = p2.get(f"/api/characters/{c['id']}").json()
+    assert other["sheet"]["abilities"]["str"] == 17 and other["sheet"]["spells"]
+    assert "homebrew" not in other["sheet"] and "warnings" not in other["sheet"]
+    assert other["biography"] == "Secret past" and other["hidden_sections"] == []
+
+    r = p1.patch(f"/api/characters/{c['id']}", json={"hidden_sections": ["spells", "magic_items", "biography", "spells"]})
+    assert r.status_code == 200 and r.json()["hidden_sections"] == ["biography", "magic_items", "spells"]
+
+    other = p2.get(f"/api/characters/{c['id']}").json()
+    assert "spells" not in other["sheet"] and "magic_items" not in other["sheet"] and "item_count" not in other["sheet"]
+    assert other["sheet"]["abilities"]["str"] == 17 and other["sheet"]["ac"] == 19
+    assert other["biography"] == ""
+    listed = {x["id"]: x for x in p2.get(f"/api/campaigns/{world['cid']}/characters").json()}[c["id"]]
+    assert "spells" not in listed["sheet"] and listed["biography"] == ""
+
+    for viewer in (p1, dm):
+        full = viewer.get(f"/api/characters/{c['id']}").json()
+        assert full["sheet"]["spells"] and full["biography"] == "Secret past"
+        assert full["hidden_sections"] == ["biography", "magic_items", "spells"]
+
+    assert p1.patch(f"/api/characters/{c['id']}", json={"hidden_sections": ["diary"]}).status_code == 422
+    assert p2.patch(f"/api/characters/{c['id']}", json={"hidden_sections": []}).status_code == 403

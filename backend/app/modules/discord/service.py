@@ -144,7 +144,7 @@ def character_payload(db: Session, ch: Character, camp: Campaign) -> dict:
     lines = [f"**{ch.name}**" + (f" — {who}" if who else ""), f"Player: {mention(owner)}"]
     if ch.sheet_url:
         lines.append(f"Sheet: {ch.sheet_url}")
-    if ch.biography:
+    if ch.biography and "biography" not in (ch.hidden_sections or []):
         lines += ["", _clip(ch.biography, 1000)]
     if ch.review_note and ch.status == CharacterStatus.rejected.value:
         lines += ["", f"**DM note:** {_clip(ch.review_note, 400)}"]

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../lib/api";
 import { useAction, useSheetProviders } from "../lib/queries";
-import type { Campaign, SheetImport, SheetReport, SheetSnapshot } from "../lib/types";
+import type { Campaign, Character, SheetImport, SheetReport, SheetSection, SheetSnapshot } from "../lib/types";
 import { ErrorText } from "./ui";
 
 const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"] as const;
@@ -9,10 +9,12 @@ const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"] as const;
 export const abilityMod = (score: number) => Math.floor((score - 10) / 2);
 const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
-/** Compact stat block for an imported sheet. */
+/** Compact stat block for an imported sheet. Parts the owner hid from this viewer are simply absent. */
 export function SheetBlock({ sheet, syncedAt }: { sheet: SheetSnapshot; syncedAt: string | null }) {
   const [open, setOpen] = useState(false);
-  const coins = (["pp", "gp", "ep", "sp", "cp"] as const).filter((k) => sheet.currencies[k]);
+  const { abilities, currencies, magic_items: items, spells, feats } = sheet;
+  const coins = currencies ? (["pp", "gp", "ep", "sp", "cp"] as const).filter((k) => currencies[k]) : [];
+  const lists = [items, spells, feats].filter((l) => l !== undefined);
   return (
     <section className="card space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -22,30 +24,30 @@ export function SheetBlock({ sheet, syncedAt }: { sheet: SheetSnapshot; syncedAt
           {syncedAt && `, read ${new Date(syncedAt).toLocaleDateString()}`}
         </span>
       </div>
-      {Object.keys(sheet.abilities).length === 6 && (
+      {abilities && Object.keys(abilities).length === 6 && (
         <dl className="grid grid-cols-6 gap-1 text-center">
           {ABILITIES.map((a) => (
             <div key={a} className="rounded bg-parchment-200 py-1">
               <dt className="text-xs font-semibold text-ink-500 uppercase">{a}</dt>
-              <dd className="text-lg font-bold">{sheet.abilities[a]}</dd>
-              <dd className="text-xs text-ink-700">{signed(abilityMod(sheet.abilities[a] ?? 10))}</dd>
+              <dd className="text-lg font-bold">{abilities[a]}</dd>
+              <dd className="text-xs text-ink-700">{signed(abilityMod(abilities[a] ?? 10))}</dd>
             </div>
           ))}
         </dl>
       )}
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        {sheet.ac !== null && (
+        {sheet.ac != null && (
           <span title={sheet.ac_estimated ? "Worked out from equipped armour; check the sheet" : undefined}>
             <b>AC</b> {sheet.ac}
             {sheet.ac_estimated && "*"}
           </span>
         )}
-        {sheet.hp_max !== null && (
+        {sheet.hp_max != null && (
           <span>
             <b>HP</b> {sheet.hp_max}
           </span>
         )}
-        {sheet.speed !== null && (
+        {sheet.speed != null && (
           <span>
             <b>Speed</b> {sheet.speed} ft
           </span>
@@ -53,46 +55,95 @@ export function SheetBlock({ sheet, syncedAt }: { sheet: SheetSnapshot; syncedAt
         <span>
           <b>Sheet level</b> {sheet.level}
         </span>
-        {coins.length > 0 && (
+        {currencies && coins.length > 0 && (
           <span>
-            <b>Coin</b> {coins.map((k) => `${sheet.currencies[k]} ${k}`).join(", ")}
+            <b>Coin</b> {coins.map((k) => `${currencies[k]} ${k}`).join(", ")}
           </span>
         )}
       </p>
-      {(sheet.magic_items.length > 0 || sheet.spells.length > 0 || sheet.feats.length > 0) && (
+      {lists.some((l) => l && l.length > 0) && (
         <button className="text-sm text-moss-700 underline" onClick={() => setOpen(!open)}>
-          {open ? "Hide" : "Show"} magic items, feats and spells
+          {open ? "Hide" : "Show"} {[items && "magic items", feats && "feats", spells && "spells"].filter(Boolean).join(", ")}
         </button>
       )}
       {open && (
         <div className="grid gap-3 text-sm sm:grid-cols-3">
-          <List title={`Magic items (${sheet.magic_items.length})`}>
-            {sheet.magic_items.map((m, i) => (
-              <li key={i}>
-                {m.name}
-                <span className="text-ink-500">
-                  {m.rarity && ` · ${m.rarity}`}
-                  {m.attuned && " · attuned"}
-                  {m.homebrew && " · homebrew"}
-                </span>
-              </li>
-            ))}
-          </List>
-          <List title={`Feats (${sheet.feats.length})`}>
-            {sheet.feats.map((f) => (
-              <li key={f}>{f}</li>
-            ))}
-          </List>
-          <List title={`Spells (${sheet.spells.length})`}>
-            {sheet.spells.map((s) => (
-              <li key={s.name}>
-                {s.name} <span className="text-ink-500">{s.level === 0 ? "cantrip" : `L${s.level}`}</span>
-              </li>
-            ))}
-          </List>
+          {items && (
+            <List title={`Magic items (${items.length})`}>
+              {items.map((m, i) => (
+                <li key={i}>
+                  {m.name}
+                  <span className="text-ink-500">
+                    {m.rarity && ` · ${m.rarity}`}
+                    {m.attuned && " · attuned"}
+                    {m.homebrew && " · homebrew"}
+                  </span>
+                </li>
+              ))}
+            </List>
+          )}
+          {feats && (
+            <List title={`Feats (${feats.length})`}>
+              {feats.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </List>
+          )}
+          {spells && (
+            <List title={`Spells (${spells.length})`}>
+              {spells.map((x) => (
+                <li key={x.name}>
+                  {x.name} <span className="text-ink-500">{x.level === 0 ? "cantrip" : `L${x.level}`}</span>
+                </li>
+              ))}
+            </List>
+          )}
         </div>
       )}
     </section>
+  );
+}
+
+const SECTIONS: { key: SheetSection; label: string }[] = [
+  { key: "abilities", label: "Ability scores" },
+  { key: "combat", label: "AC, HP and speed" },
+  { key: "coin", label: "Coin on the sheet" },
+  { key: "magic_items", label: "Magic items" },
+  { key: "spells", label: "Spells" },
+  { key: "feats", label: "Feats" },
+  { key: "biography", label: "Biography" },
+];
+
+/** Owner (or DM): choose what other players can see. DMs always see everything. */
+export function SectionPrivacy({ ch }: { ch: Character }) {
+  const save = useAction(
+    (hidden: SheetSection[]) => api.patch(`/characters/${ch.id}`, { hidden_sections: hidden }),
+    [["characters"]],
+  );
+  const hidden = new Set(ch.hidden_sections);
+  const toggle = (k: SheetSection) => {
+    const next = new Set(hidden);
+    if (next.has(k)) next.delete(k);
+    else next.add(k);
+    save.mutate([...next]);
+  };
+  const keys = SECTIONS.filter((x) => x.key === "biography" || ch.sheet);
+  return (
+    <details className="card text-sm">
+      <summary className="cursor-pointer font-semibold">
+        What other players see{hidden.size > 0 && <span className="font-normal text-ink-500"> · {hidden.size} hidden</span>}
+      </summary>
+      <p className="mt-2 text-xs text-ink-500">Untick anything you want to keep to yourself. DMs always see everything.</p>
+      <div className="mt-2 grid gap-1 sm:grid-cols-2">
+        {keys.map((x) => (
+          <label key={x.key} className="flex items-center gap-2">
+            <input type="checkbox" checked={!hidden.has(x.key)} disabled={save.isPending} onChange={() => toggle(x.key)} />
+            {x.label}
+          </label>
+        ))}
+      </div>
+      <ErrorText error={save.error} />
+    </details>
   );
 }
 

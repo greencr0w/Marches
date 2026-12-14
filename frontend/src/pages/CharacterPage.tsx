@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { LedgerPanel } from "../components/Ledger";
-import { SheetBlock, SheetImportBox, SheetReportPanel } from "../components/Sheet";
+import { SectionPrivacy, SheetBlock, SheetImportBox, SheetReportPanel } from "../components/Sheet";
 import { CharStatusBadge, ErrorText, Portrait } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction, useAttributeDefs, useCharacter, useMe, useMembers, useRulesets } from "../lib/queries";
@@ -71,6 +71,8 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
       {x.can_review && <ReviewPanel campaign={campaign} ch={x} />}
 
       {x.sheet && <SheetBlock sheet={x.sheet} syncedAt={x.sheet_synced_at} />}
+
+      {x.can_edit && <SectionPrivacy ch={x} />}
 
       {defs.data && defs.data.length > 0 && (
         <section className="card">

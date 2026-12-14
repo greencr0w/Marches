@@ -152,9 +152,13 @@ export interface Character {
   sheet_provider: string;
   sheet_synced_at: string | null;
   sheet: SheetSnapshot | null;
+  hidden_sections: SheetSection[];
   sheet_report: SheetReport | null;
 }
 
+export type SheetSection = "abilities" | "combat" | "coin" | "magic_items" | "spells" | "feats" | "biography";
+
+/** An imported sheet. Other players get it without the sections its owner hid, so most parts can be missing. */
 export interface SheetSnapshot {
   provider: string;
   external_id: string;
@@ -166,18 +170,18 @@ export interface SheetSnapshot {
   classes: { name: string; subclass: string; level: number }[];
   level: number;
   xp: number;
-  abilities: Partial<Record<"str" | "dex" | "con" | "int" | "wis" | "cha", number>>;
-  hp_max: number | null;
-  ac: number | null;
-  ac_estimated: boolean;
-  speed: number | null;
-  currencies: Record<string, number>;
-  magic_items: { name: string; rarity: string; attuned: boolean; equipped: boolean; homebrew: boolean }[];
-  item_count: number;
-  spells: { name: string; level: number }[];
-  feats: string[];
-  homebrew: { kind: string; name: string }[];
-  warnings: string[];
+  abilities?: Partial<Record<"str" | "dex" | "con" | "int" | "wis" | "cha", number>>;
+  hp_max?: number | null;
+  ac?: number | null;
+  ac_estimated?: boolean;
+  speed?: number | null;
+  currencies?: Record<string, number>;
+  magic_items?: { name: string; rarity: string; attuned: boolean; equipped: boolean; homebrew: boolean }[];
+  item_count?: number;
+  spells?: { name: string; level: number }[];
+  feats?: string[];
+  homebrew?: { kind: string; name: string }[];
+  warnings?: string[];
 }
 
 export interface SheetReport {

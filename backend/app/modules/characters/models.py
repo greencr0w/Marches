@@ -18,6 +18,17 @@ class CharacterStatus(enum.StrEnum):
     missing = "missing"
 
 
+# Parts of a character a player can hide from other players, and the sheet keys each one covers.
+HIDEABLE: dict[str, tuple[str, ...]] = {
+    "abilities": ("abilities",),
+    "combat": ("ac", "ac_estimated", "hp_max", "speed"),
+    "coin": ("currencies",),
+    "magic_items": ("magic_items", "item_count"),
+    "spells": ("spells",),
+    "feats": ("feats",),
+    "biography": (),  # the character's biography text, not part of the sheet
+}
+
 # Statuses that count toward the per-player character limit.
 COUNTS_TOWARD_LIMIT = (CharacterStatus.pending.value, CharacterStatus.active.value, CharacterStatus.missing.value)
 # Statuses visible to every campaign member (the rest only to the owner and DMs).
@@ -52,6 +63,8 @@ class Character(IdMixin, TimestampMixin, Base):
     sheet_provider: Mapped[str] = mapped_column(String(30), default="", server_default="")
     sheet_external_id: Mapped[str | None] = mapped_column(String(40))
     sheet_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Parts the owner keeps from other players (see HIDEABLE). DMs always see everything.
+    hidden_sections: Mapped[list[str]] = mapped_column(JSONType, default=list, server_default="[]")
     review_note: Mapped[str] = mapped_column(Text, default="")
     approved_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
