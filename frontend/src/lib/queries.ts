@@ -20,6 +20,10 @@ import type {
   Ruleset,
   Tile,
   User,
+  WikiPage,
+  WikiRevision,
+  WikiRevisionSummary,
+  WikiSummary,
 } from "./types";
 
 const qs = (o: Record<string, string | boolean | undefined>) =>
@@ -165,3 +169,39 @@ export const useBalances = (cid: string, enabled = true) =>
 
 export const useAdventureRewards = (advId: string, enabled = true) =>
   useQuery({ queryKey: ["characters", "rewards", advId], queryFn: () => api.get<LedgerEntry[]>(`/adventures/${advId}/rewards`), enabled });
+
+export interface WikiFilter {
+  q?: string;
+  page_type?: string;
+  category?: string;
+  links_to?: string;
+}
+
+// Everything wiki lives under ["wiki", cid] so the live wiki.updated event refreshes it all.
+export const useWikiPages = (cid: string, f: WikiFilter = {}, enabled = true) =>
+  useQuery({
+    queryKey: ["wiki", cid, "list", f],
+    queryFn: () => api.get<WikiSummary[]>(`/campaigns/${cid}/wiki?${qs({ ...f })}`),
+    enabled,
+  });
+
+export const useWikiPage = (cid: string, id: string | undefined) =>
+  useQuery({ queryKey: ["wiki", cid, "page", id], queryFn: () => api.get<WikiPage>(`/wiki/${id}`), enabled: !!id });
+
+export const useWikiCategories = (cid: string) =>
+  useQuery({ queryKey: ["wiki", cid, "categories"], queryFn: () => api.get<string[]>(`/campaigns/${cid}/wiki/categories`) });
+
+export const useWikiRevisions = (cid: string, id: string, enabled = true) =>
+  useQuery({
+    queryKey: ["wiki", cid, "revisions", id],
+    queryFn: () => api.get<WikiRevisionSummary[]>(`/wiki/${id}/revisions`),
+    enabled,
+  });
+
+export const useWikiRevision = (cid: string, id: string, n: number | undefined) =>
+  useQuery({
+    queryKey: ["wiki", cid, "revision", id, n],
+    queryFn: () => api.get<WikiRevision>(`/wiki/${id}/revisions/${n}`),
+    enabled: n !== undefined,
+    staleTime: Infinity,
+  });

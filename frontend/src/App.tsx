@@ -13,6 +13,7 @@ import JournalPage from "./pages/JournalPage";
 import Login from "./pages/Login";
 import MapPage from "./pages/MapPage";
 import MembersPage from "./pages/MembersPage";
+import { WikiEdit, WikiHistory, WikiIndex, WikiView } from "./pages/WikiPages";
 import type { Campaign } from "./lib/types";
 
 /** Pages only DMs can use: players are sent back instead of filling in a form they can't submit. */
@@ -47,6 +48,32 @@ export default function App() {
         <Route path="characters/new" element={<CharacterPage />} />
         <Route path="characters/:charId" element={<CharacterPage />} />
         <Route path="journal" element={<JournalPage />} />
+        <Route path="wiki" element={<WikiIndex />} />
+        <Route
+          path="wiki/new"
+          element={
+            <RequireDm>
+              <WikiEdit />
+            </RequireDm>
+          }
+        />
+        <Route path="wiki/:pageId" element={<WikiView />} />
+        <Route
+          path="wiki/:pageId/edit"
+          element={
+            <RequireDm>
+              <WikiEdit />
+            </RequireDm>
+          }
+        />
+        <Route
+          path="wiki/:pageId/history"
+          element={
+            <RequireDm>
+              <WikiHistory />
+            </RequireDm>
+          }
+        />
         <Route path="members" element={<MembersPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

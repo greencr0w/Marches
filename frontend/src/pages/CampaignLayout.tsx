@@ -72,6 +72,9 @@ export default function CampaignLayout() {
           <NavLink to={`/c/${cid}/journal`} className={link}>
             Chronicle
           </NavLink>
+          <NavLink to={`/c/${cid}/wiki`} className={link}>
+            Wiki
+          </NavLink>
           <NavLink to={`/c/${cid}/members`} className={link}>
             {c.my_role === "admin" ? "Administration" : "Members"}
           </NavLink>
@@ -92,5 +95,6 @@ const SECTION_TITLES: Record<string, string> = {
   map: "World map",
   characters: "Characters",
   journal: "Chronicle",
+  wiki: "Wiki",
   members: "Members",
 };

@@ -71,6 +71,12 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 - **Chronicle**: players submit session notes, which stay private until a DM approves them.
   DMs publish official recaps (canon) and keep DM-only notes. Entries can be linked to hexes,
   so clicking a hex shows what has been written about it.
+- **World wiki**: DMs write pages for NPCs, places, factions, items and lore, grouped in folders,
+  with a category, a facts box and a DM-notes box players never see. Each page is a draft (its
+  author only), DM only, or shared with players, enforced by the server. Links are written as
+  `[[Page title]]` or `[[@Character name]]` and stored by id, so renames never break them; links to
+  pages that don't exist yet show as "wanted". Pages show what links to them, can be tied to map
+  hexes, and are searchable. Every save keeps a revision that DMs can compare and restore.
 - **Live updates** over WebSockets: a reveal appears on players' screens without a reload.
 - **Themes**: six colour themes (Parchment, Frost, Verdant, Arcane, Ember, Tide), each in
   light and dark, or following the device's setting. Chosen from the header and saved per browser.

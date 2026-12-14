@@ -23,6 +23,7 @@ export function useCampaignLive(cid: string) {
           qc.invalidateQueries({ queryKey: ["maps", cid] });
         }
         if (e.type === "journal.updated") qc.invalidateQueries({ queryKey: ["journal", cid] });
+        if (e.type === "wiki.updated") qc.invalidateQueries({ queryKey: ["wiki", cid] });
         if (e.type === "characters.updated") qc.invalidateQueries({ queryKey: ["characters"] });
         if (e.type === "adventures.updated") qc.invalidateQueries({ queryKey: ["adventures"] });
         // Sent on this person's own channel only.
