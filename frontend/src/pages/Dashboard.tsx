@@ -1,4 +1,5 @@
 import { Link, useOutletContext } from "react-router-dom";
+import { MyNotificationSettings } from "../components/DiscordSettings";
 import { CharStatusBadge, Empty, Portrait } from "../components/ui";
 import { useAdventures, useCharacters, useJournal, useMe, useMembers } from "../lib/queries";
 import { AdventureCard } from "./AdventuresPage";
@@ -126,6 +127,7 @@ export default function Dashboard() {
           ))}
         </ul>
       </section>
+      <MyNotificationSettings cid={c.id} />
     </div>
   );
 }

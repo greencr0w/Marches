@@ -20,9 +20,16 @@ build will produce: `ghcr.io/greencr0w/marches-backend`, `marches-frontend` and
 3. **SWAG network name**:
    `docker inspect swag --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}'`
    Put the result in `SWAG_NETWORK` in `.env`.
-4. **Secrets**: `openssl rand -base64 32` for `POSTGRES_PASSWORD`, `openssl rand -hex 64` for `SECRET_KEY`.
-5. **Discord app**: create it, add the bot to your server, and register the OAuth2 redirect
-   `https://marches.horan-hive.co.uk/api/auth/discord/callback`.
+4. **Secrets**: `openssl rand -base64 32` for `POSTGRES_PASSWORD`, `openssl rand -hex 64` for `SECRET_KEY`,
+   `openssl rand -hex 32` for `BOT_API_TOKEN` (the bot and the API share it; the bot stays idle without it).
+5. **Discord app** (https://discord.com/developers/applications):
+   - *OAuth2*: copy the client id and secret into `.env` and add the redirect
+     `https://marches.horan-hive.co.uk/api/auth/discord/callback`.
+   - *Bot*: reset and copy the token into `DISCORD_BOT_TOKEN`. No privileged intents are needed.
+   - Put your server's id in `DISCORD_GUILD_ID` so slash commands appear at once.
+   - Then, in Marches, a campaign admin opens **Members → Discord**, uses the "add the bot to your
+     server" link, and fills in the forum, channel and role ids. In Discord's role list, drag the
+     bot's role above the roles it should hand out.
 6. **Folders**: `mkdir -p /opt/marches/{storage,backups}`.
 
 ## Deploy / upgrade

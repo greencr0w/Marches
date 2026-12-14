@@ -23,11 +23,11 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 | *DMs place and rotate tiles from a library, with custom art.* | *Player notes stay private until a DM approves them.* |
 | ![Members, roles and the audit log](docs/screenshots/admin.png) | ![A character's purse and ledger history](docs/screenshots/character-ledger.png) |
 | *A site admin manages roles; every change is in the audit log.* | *Every XP and gold change has a reason and an author.* |
-| ![Handing out rewards after a session](docs/screenshots/dm-rewards.png) | |
-| *After a session the DM rewards everyone who attended in one go.* | |
+| ![Handing out rewards after a session](docs/screenshots/dm-rewards.png) | ![Linking a campaign to a Discord server](docs/screenshots/discord-settings.png) |
+| *After a session the DM rewards everyone who attended in one go.* | *Admins link a Discord server: forums, channels and roles to sync.* |
 
-> Status: early development. This is milestone 1 of the
-> [proposal](#roadmap), plus working prototypes of the map and the chronicle.
+> Status: early development. Milestones 1 and 2 of the [roadmap](#roadmap) are done,
+> plus working prototypes of the map and the chronicle. Not yet tested against a live Discord server.
 
 ## What works today
 
@@ -59,8 +59,9 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   can give gold (or any currency the admin allows) to other characters. Admins can add currencies
   such as downtime days, with an optional weekly or monthly reset in the campaign's time zone.
   Balances are visible only to the character's player and the DMs.
-- **Notifications** in the app for confirmations, promotions, approvals, cancellations and
-  reschedules (the Discord bot will deliver the same ones as DMs).
+- **Notifications** in the app for confirmations, promotions, approvals, cancellations,
+  reschedules, rewards and a reminder 30 minutes before a session. Players can opt in to hear
+  about new adventures that one of their characters qualifies for.
 - **World map**: a hex grid (pointy- or flat-top, axial coordinates) where DMs place
   terrain tiles from a library, rotate them, and keep them fogged, revealed or DM-only.
   Bulk reveal after a session; points of interest with their own visibility; DM notes per hex;
@@ -71,13 +72,24 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   DMs publish official recaps (canon) and keep DM-only notes. Entries can be linked to hexes,
   so clicking a hex shows what has been written about it.
 - **Live updates** over WebSockets: a reveal appears on players' screens without a reload.
-- **Discord bot** skeleton with a `/marches status` command.
+- **Discord**: link a campaign to a Discord server in its settings and the bot
+  - keeps Discord roles in step with campaign roles (player, DM, admin), with Marches in charge;
+  - posts each adventure in a forum channel and edits the post as seats fill, times change or
+    it's cancelled, with Sign up and Withdraw buttons, an optional role ping and a Discord event;
+  - opens a forum post per new character for approval talk, renamed as its status changes;
+  - sends notifications as DMs, including signup requests to the DM with Approve and Reject buttons;
+  - announces rewards and official recaps in their own channels;
+  - has slash commands: `/marches signup`, `withdraw`, `characters`, `balance` and `status`.
+
+  The bot only uses the Marches API. It authenticates with a shared secret and can act for a
+  Discord user only to read, sign up, withdraw and approve signups; everything else needs the
+  website.
 
 ## Roadmap
 
 1. **Foundations**: sign-in, campaigns, roles, audit log *(done)*
-2. **Characters and sessions**: characters, adventures, signups and waitlists, rewards ledger
-   *(done)*; Discord integration
+2. **Characters and sessions**: characters, adventures, signups and waitlists, rewards ledger,
+   Discord integration *(done)*
 3. **Journals and knowledge**: catch-up views, search, links to NPCs and places *(started)*
 4. **World maps**: tile placement, fog of war, progressive reveal *(started)*; regional image maps, annotations, imports
 5. **Hubs and world**: hub towns with their own DMs, NPCs, factions, quests, rumours

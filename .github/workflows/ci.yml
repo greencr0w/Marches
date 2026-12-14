@@ -37,6 +37,22 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://marches:marches@localhost:5432/marches_test
 
+  discord-bot:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: discord_bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest ruff
+      - run: ruff check .
+      - run: python -m pytest -q tests
+      - name: Bot module imports
+        run: python -c "import bot"
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
