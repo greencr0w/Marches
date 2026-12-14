@@ -16,6 +16,7 @@ from app.modules.characters.models import Character, CharacterStatus
 from app.modules.discord.outbox import post as discord_post
 from app.modules.discord.service import mention as discord_mention
 from app.modules.discord.service import url as discord_url
+from app.modules.economy.models import EconomyTxn
 from app.modules.ledger.models import XP, Currency, EntryKind, LedgerEntry
 from app.modules.ledger.schemas import (
     AdjustIn,
@@ -49,13 +50,15 @@ def _entries_out(db: Session, entries: list[LedgerEntry]) -> list[EntryOut]:
     users = {u.id: u.display_name for u in db.scalars(select(User).where(User.id.in_({e.author_id for e in entries if e.author_id})))}
     advs = {a.id: a.title for a in db.scalars(select(Adventure).where(Adventure.id.in_({e.adventure_id for e in entries if e.adventure_id})))}
     corrected = set(db.scalars(select(LedgerEntry.corrects_id).where(LedgerEntry.corrects_id.in_([e.id for e in entries]))))
+    groups = {e.transfer_group for e in entries if e.transfer_group}
+    economy = set(db.scalars(select(EconomyTxn.id).where(EconomyTxn.id.in_(groups)))) if groups else set()
     return [
         EntryOut(
             id=e.id, created_at=e.created_at, character_id=e.character_id, character_name=chars.get(e.character_id, "?"),
             currency=curs.get(e.currency_id, "?"), amount=e.amount, kind=e.kind, reason=e.reason,
             author_name=users.get(e.author_id) if e.author_id else None, adventure_id=e.adventure_id,
             adventure_title=advs.get(e.adventure_id) if e.adventure_id else None, corrects_id=e.corrects_id,
-            corrected=e.id in corrected,
+            corrected=e.id in corrected, economy=e.transfer_group in economy,
         )
         for e in entries
     ]
@@ -310,6 +313,9 @@ def correct(entry_id: uuid.UUID, body: CorrectIn, user: CurrentUser, db: DB) -> 
         raise HTTPException(409, "Transfers can't be corrected; make a new transfer back")
     if orig.kind == EntryKind.correction.value:
         raise HTTPException(409, "Correct the original entry instead")
+    if orig.transfer_group and db.get(EconomyTxn, orig.transfer_group):
+        raise HTTPException(409, "This came from an item hand-out, purchase or trade. Reverse it from the "
+                                 "character's inventory so the items and coins stay together.")
     if db.scalar(select(LedgerEntry.id).where(LedgerEntry.corrects_id == orig.id).limit(1)):
         raise HTTPException(409, "This entry has already been corrected")
     out = [LedgerEntry(campaign_id=orig.campaign_id, character_id=orig.character_id, currency_id=orig.currency_id,

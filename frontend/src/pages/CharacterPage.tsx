@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { InventoryPanel } from "../components/Inventory";
 import { LedgerPanel } from "../components/Ledger";
 import { CharStatusBadge, ErrorText, Portrait } from "../components/ui";
 import { api } from "../lib/api";
@@ -82,6 +83,9 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
       </section>
 
       {x.balances && <LedgerPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />}
+      {x.balances && x.status !== "pending" && x.status !== "rejected" && (
+        <InventoryPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />
+      )}
 
       {x.can_edit && <Actions campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} onEdit={() => setEditing(true)} />}
     </div>

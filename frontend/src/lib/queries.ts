@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { api } from "./api";
 import type {
   Adventure,
@@ -10,15 +10,19 @@ import type {
   Campaign,
   Character,
   Currency,
+  Inventory,
+  Item,
   JournalEntry,
   Ledger,
   LedgerEntry,
+  LootTable,
   MapSummary,
   MapView,
   Member,
   Notification,
   Ruleset,
   Tile,
+  Txn,
   User,
 } from "./types";
 
@@ -165,3 +169,33 @@ export const useBalances = (cid: string, enabled = true) =>
 
 export const useAdventureRewards = (advId: string, enabled = true) =>
   useQuery({ queryKey: ["characters", "rewards", advId], queryFn: () => api.get<LedgerEntry[]>(`/adventures/${advId}/rewards`), enabled });
+
+export const useItems = (cid: string, archived = false) =>
+  useQuery({ queryKey: ["items", cid, archived], queryFn: () => api.get<Item[]>(`/campaigns/${cid}/items?${qs({ archived })}`) });
+
+export const useInventory = (charId: string, enabled = true) =>
+  useQuery({ queryKey: ["characters", "inventory", charId], queryFn: () => api.get<Inventory>(`/characters/${charId}/inventory`), enabled });
+
+export const useLootTables = (cid: string) =>
+  useQuery({ queryKey: ["loot-tables", cid], queryFn: () => api.get<LootTable[]>(`/campaigns/${cid}/loot-tables`) });
+
+export const useEconomyActivity = (cid: string, enabled = true) =>
+  useQuery({ queryKey: ["characters", "activity", cid], queryFn: () => api.get<Txn[]>(`/campaigns/${cid}/economy/activity`), enabled });
+
+function uuid4(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID(); // needs https or localhost
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/**
+ * An id for one economy action, sent as request_id. Resending it (a retry after a dropped connection,
+ * a second tab) gets the first answer back instead of buying twice. Call renew() after a success.
+ */
+export function useRequestId(): [string, () => void] {
+  const [id, setId] = useState(uuid4);
+  return [id, () => setId(uuid4())];
+}

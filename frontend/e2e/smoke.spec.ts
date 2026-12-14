@@ -99,3 +99,43 @@ test("DM and player main flows", async ({ browser }) => {
   await navLink.click();
   await expect(mobile).toHaveURL(new RegExp(`/c/${camp.id}/adventures`));
 });
+
+test("DM hands out an item and the player uses it", async ({ browser }) => {
+  // Same DM name as above: the site admin, who may create campaigns.
+  const dmCtx = await browser.newContext();
+  const dm = await dmCtx.newPage();
+  await signIn(dm, `dm-${run}`);
+  const camp = await api<{ id: string; join_code: string }>(dmCtx, "POST", "/campaigns", { name: `Market ${run}` });
+  await api(dmCtx, "PATCH", `/campaigns/${camp.id}`, { char_auto_approve: true });
+
+  const pCtx = await browser.newContext();
+  const player = await pCtx.newPage();
+  await signIn(player, `shopper-${run}`);
+  await api(pCtx, "POST", "/campaigns/join", { code: camp.join_code });
+  const ch = await api<{ id: string }>(pCtx, "POST", `/campaigns/${camp.id}/characters`, { name: "Moss" });
+
+  // DM: add an item to the catalogue, then give two to the character.
+  await dm.goto(`/c/${camp.id}/market`);
+  await dm.getByRole("button", { name: "New item" }).click();
+  await dm.getByPlaceholder("Name").fill("Potion of Healing");
+  await dm.getByText("Used up when used").click();
+  await dm.getByRole("button", { name: "Add to catalogue" }).click();
+  await expect(dm.getByRole("button", { name: "Potion of Healing" })).toBeVisible();
+
+  await dm.goto(`/c/${camp.id}/characters/${ch.id}`);
+  await dm.getByText("DM: give items or coins").click();
+  await dm.getByLabel("Add an item").selectOption({ label: "Potion of Healing" });
+  await dm.getByRole("button", { name: "Add", exact: true }).click();
+  await dm.getByLabel("How many Potion of Healing").fill("2");
+  await dm.getByPlaceholder("Reason, shown in the history").fill("Found in the barrow");
+  await dm.getByRole("button", { name: "Give to Moss" }).click();
+  await expect(dm.getByText("× 2")).toBeVisible();
+
+  // Player: sees it, drinks one.
+  await player.goto(`/c/${camp.id}/characters/${ch.id}`);
+  await player.getByRole("button", { name: "Potion of Healing" }).click();
+  await player.getByRole("button", { name: "Use", exact: true }).click();
+  await expect(player.getByText("× 2")).toBeHidden();
+  const inv = await api<{ holdings: { quantity: number }[] }>(pCtx, "GET", `/characters/${ch.id}/inventory`);
+  expect(inv.holdings[0].quantity).toBe(1);
+});

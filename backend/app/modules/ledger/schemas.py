@@ -49,6 +49,7 @@ class EntryOut(BaseModel):
     adventure_title: str | None
     corrects_id: uuid.UUID | None
     corrected: bool
+    economy: bool = False  # part of an item hand-out, purchase or trade: reversed from the inventory
 
 
 class LedgerOut(BaseModel):

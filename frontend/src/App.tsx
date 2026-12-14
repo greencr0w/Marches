@@ -12,6 +12,7 @@ import Dashboard from "./pages/Dashboard";
 import JournalPage from "./pages/JournalPage";
 import Login from "./pages/Login";
 import MapPage from "./pages/MapPage";
+import MarketPage from "./pages/MarketPage";
 import MembersPage from "./pages/MembersPage";
 import type { Campaign } from "./lib/types";
 
@@ -47,6 +48,7 @@ export default function App() {
         <Route path="characters/new" element={<CharacterPage />} />
         <Route path="characters/:charId" element={<CharacterPage />} />
         <Route path="journal" element={<JournalPage />} />
+        <Route path="market" element={<MarketPage />} />
         <Route path="members" element={<MembersPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

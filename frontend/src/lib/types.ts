@@ -263,13 +263,15 @@ export interface LedgerEntry {
   character_name: string;
   currency: string;
   amount: number;
-  kind: "reward" | "manual" | "correction" | "transfer" | "reset" | "purchase";
+  kind: "reward" | "manual" | "correction" | "transfer" | "reset" | "purchase" | "sale" | "trade" | "loot";
   reason: string;
   author_name: string | null;
   adventure_id: string | null;
   adventure_title: string | null;
   corrects_id: string | null;
   corrected: boolean;
+  /** Part of an item hand-out, purchase or trade: reversed from the inventory, not corrected here. */
+  economy: boolean;
 }
 
 export interface Ledger {
@@ -283,4 +285,76 @@ export interface BalanceRow {
   owner_name: string | null;
   level: number;
   balances: Record<string, number>;
+}
+
+// ---- economy ----------------------------------------------------------------
+
+export interface Item {
+  id: string;
+  name: string;
+  category: string;
+  rarity: string;
+  description: string;
+  value: number;
+  value_currency: string;
+  attunement: boolean;
+  consumable: boolean;
+  dm_only: boolean;
+  archived: boolean;
+}
+
+export interface InvEntry {
+  id: string;
+  created_at: string;
+  item_id: string;
+  item_name: string;
+  quantity: number;
+  kind: string;
+  reason: string;
+  author_name: string | null;
+}
+
+export type TxnKind = "grant" | "loot" | "remove" | "use" | "purchase" | "sale" | "trade" | "reversal";
+
+export interface Txn {
+  id: string;
+  created_at: string;
+  kind: TxnKind;
+  summary: string;
+  author_name: string | null;
+  character_id: string | null;
+  adventure_id: string | null;
+  reversed: boolean;
+  reverses_id: string | null;
+  items: InvEntry[];
+  money: Record<string, number>;
+}
+
+export interface Inventory {
+  holdings: { item: Item; quantity: number }[];
+  history: Txn[];
+}
+
+export interface LootLine {
+  id?: string;
+  item_id: string | null;
+  item_name?: string | null;
+  currency: string | null;
+  min_qty: number;
+  max_qty: number;
+  weight: number;
+  always: boolean;
+}
+
+export interface LootTable {
+  id: string;
+  name: string;
+  description: string;
+  rolls: number;
+  lines: LootLine[];
+}
+
+export interface LootRoll {
+  items: { item_id: string; quantity: number }[];
+  currencies: Record<string, number>;
 }

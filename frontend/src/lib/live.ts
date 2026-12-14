@@ -24,6 +24,7 @@ export function useCampaignLive(cid: string) {
         }
         if (e.type === "journal.updated") qc.invalidateQueries({ queryKey: ["journal", cid] });
         if (e.type === "characters.updated") qc.invalidateQueries({ queryKey: ["characters"] });
+        if (e.type === "items.updated") qc.invalidateQueries({ queryKey: ["items", cid] });
         if (e.type === "adventures.updated") qc.invalidateQueries({ queryKey: ["adventures"] });
         // Sent on this person's own channel only.
         if (e.type === "notifications.updated") qc.invalidateQueries({ queryKey: ["notifications"] });
