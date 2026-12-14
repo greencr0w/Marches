@@ -146,6 +146,8 @@ def character_payload(db: Session, ch: Character, camp: Campaign) -> dict:
         lines.append(f"Sheet: {ch.sheet_url}")
     if ch.biography and "biography" not in (ch.hidden_sections or []):
         lines += ["", _clip(ch.biography, 1000)]
+    if (ch.system_data or {}).get("sheet_review"):
+        lines += ["", "**Sheet changes are waiting for a DM** (level, class or new magic items)."]
     if ch.review_note and ch.status == CharacterStatus.rejected.value:
         lines += ["", f"**DM note:** {_clip(ch.review_note, 400)}"]
     lines += ["", f"Status: **{CHAR_LABEL.get(ch.status, ch.status)}** · [Open in Marches]({link})"]

@@ -21,7 +21,14 @@ from app.core.audit import audit
 from app.core.config import get_settings
 from app.core.db import utcnow
 from app.core.deps import DB, CurrentUser, Membership, get_membership
-from app.integrations.sheets import SheetImportError, SheetSnapshot, available_providers, get_provider, limits
+from app.integrations.sheets import (
+    ParsedSheet,
+    SheetImportError,
+    SheetSnapshot,
+    available_providers,
+    get_provider,
+    limits,
+)
 from app.modules.characters.models import Character, CharacterSheetImport, CharacterStatus, SheetImportStatus
 from app.modules.media.router import save_image_bytes
 from app.rulesets import get_ruleset
@@ -126,32 +133,34 @@ def _copy_portrait(db: Session, provider, url: str, campaign_id: uuid.UUID, user
         return None
 
 
-@router.post("/campaigns/{campaign_id}/sheet-imports", response_model=SheetImportOut, status_code=201)
-def import_sheet(campaign_id: uuid.UUID, body: SheetImportIn, user: CurrentUser, db: DB) -> SheetImportOut:
-    m = get_membership(db, campaign_id, user)
-    method = "link" if body.url is not None else "paste"
+def read_sheet(
+    db: Session, campaign_id: uuid.UUID, user_id: uuid.UUID, provider_key: str, url: str | None,
+    data: dict[str, Any] | None, character_id: uuid.UUID | None = None,
+) -> tuple[Any, ParsedSheet, str]:
+    """Read and parse a sheet by link (or a bare id) or from pasted JSON. Returns (provider, parsed,
+    method). A failure is recorded, committed, and raised as an HTTPException."""
+    method = "link" if url is not None else "paste"
     try:
-        provider = get_provider(body.provider)
-        limits.check_user(user.id)
-        if body.url is not None:
-            ext_id = provider.parse_ref(body.url)
+        provider = get_provider(provider_key)
+        limits.check_user(user_id)
+        if url is not None:
+            ext_id = provider.parse_ref(url)
             raw = limits.cached(provider.key, ext_id)
             if raw is None:
                 limits.before_fetch(provider.key)
                 raw = provider.fetch(ext_id)
                 limits.store(provider.key, ext_id, raw)
         else:
-            raw = provider.unwrap(body.data)
+            raw = provider.unwrap(data)
             ext_id = ""
         parsed = provider.parse(raw, utcnow())
     except SheetImportError as e:
         db.add(CharacterSheetImport(
-            campaign_id=campaign_id, user_id=user.id, provider=body.provider[:30], method=method,
-            status=SheetImportStatus.failed.value, error=f"{e.code}: {e.message}"[:2000],
+            campaign_id=campaign_id, character_id=character_id, user_id=user_id, provider=provider_key[:30],
+            method=method, status=SheetImportStatus.failed.value, error=f"{e.code}: {e.message}"[:2000],
         ))
         db.commit()
         raise HTTPException(e.status, e.message) from None
-
     snap = parsed.snapshot
     if ext_id and snap.external_id != ext_id:
         # The response is for a different character than the link: trust the link's id.
@@ -159,6 +168,14 @@ def import_sheet(campaign_id: uuid.UUID, body: SheetImportIn, user: CurrentUser,
         snap.url = provider.canonical_url(ext_id)
     if not snap.name:
         raise HTTPException(422, "That sheet has no character name")
+    return provider, parsed, method
+
+
+@router.post("/campaigns/{campaign_id}/sheet-imports", response_model=SheetImportOut, status_code=201)
+def import_sheet(campaign_id: uuid.UUID, body: SheetImportIn, user: CurrentUser, db: DB) -> SheetImportOut:
+    m = get_membership(db, campaign_id, user)
+    provider, parsed, method = read_sheet(db, campaign_id, user.id, body.provider, body.url, body.data)
+    snap = parsed.snapshot
 
     portrait_id = _copy_portrait(db, provider, parsed.avatar_url, campaign_id, user.id) if parsed.avatar_url else None
     report = build_report(db, m, snap, method)
@@ -207,3 +224,274 @@ def apply_import(db: Session, m: Membership, c: Character, import_id: uuid.UUID)
     audit(db, "character.sheet_import", actor_id=m.user.id, campaign_id=c.campaign_id, target_type="character",
           target_id=c.id, provider=imp.provider, method=imp.method, external_id=snap.external_id,
           level=snap.level, homebrew=len(snap.homebrew))
+
+
+# ---- refresh, diff and DM review ---------------------------------------------------------------
+
+ABILITY_LABELS = {"str": "STR", "dex": "DEX", "con": "CON", "int": "INT", "wis": "WIS", "cha": "CHA"}
+
+
+def _change(field: str, label: str, old: Any, new: Any, review: bool = False) -> dict[str, Any]:
+    return {"field": field, "label": label, "old": old, "new": new, "review": review}
+
+
+def diff_sheets(old: dict[str, Any], new: SheetSnapshot) -> list[dict[str, Any]]:
+    """What changed between the stored snapshot and a fresh one. `review` marks changes a DM must
+    accept: who the character is (name, ancestry), how far they've come (level, classes) and new magic
+    items. Everything else (HP, AC, ability scores, spells, coin...) just updates."""
+    o = SheetSnapshot.model_validate(old) if old else None
+    n = new
+    out: list[dict[str, Any]] = []
+    if o is None:
+        return [_change("sheet", "Sheet", None, "linked", review=False)]
+    if o.name != n.name:
+        out.append(_change("name", "Name", o.name, n.name, review=True))
+    if o.ancestry != n.ancestry:
+        out.append(_change("ancestry", "Ancestry", o.ancestry, n.ancestry, review=True))
+    if o.level != n.level:
+        out.append(_change("level", "Level", o.level, n.level, review=True))
+    if o.class_summary != n.class_summary:
+        out.append(_change("classes", "Classes", o.class_summary, n.class_summary, review=True))
+    if o.background != n.background:
+        out.append(_change("background", "Background", o.background, n.background))
+    for k, label in ABILITY_LABELS.items():
+        if o.abilities.get(k) != n.abilities.get(k):
+            out.append(_change(f"abilities.{k}", label, o.abilities.get(k), n.abilities.get(k)))
+    for f, label in (("hp_max", "Max HP"), ("ac", "AC"), ("speed", "Speed"), ("xp", "Sheet XP")):
+        if getattr(o, f) != getattr(n, f):
+            out.append(_change(f, label, getattr(o, f), getattr(n, f)))
+    if o.gold_value() != n.gold_value():
+        out.append(_change("coin", "Coin (gp)", o.gold_value(), n.gold_value()))
+    old_items = {m.name for m in o.magic_items}
+    new_items = {m.name for m in n.magic_items}
+    if new_items - old_items:
+        out.append(_change("magic_items.added", "New magic items", None, sorted(new_items - old_items), review=True))
+    if old_items - new_items:
+        out.append(_change("magic_items.removed", "Magic items gone", sorted(old_items - new_items), None))
+    for f, label in (("spells", "spells"), ("feats", "feats")):
+        before = {x.name if hasattr(x, "name") else x for x in getattr(o, f)}
+        after = {x.name if hasattr(x, "name") else x for x in getattr(n, f)}
+        if after - before:
+            out.append(_change(f"{f}.added", f"New {label}", None, sorted(after - before)))
+        if before - after:
+            out.append(_change(f"{f}.removed", f"{label.capitalize()} gone", sorted(before - after), None))
+    old_hb = {(h.kind, h.name) for h in o.homebrew}
+    new_hb = [f"{name} ({kind})" for kind, name in sorted({(h.kind, h.name) for h in n.homebrew} - old_hb)]
+    if new_hb:
+        out.append(_change("homebrew.added", "New homebrew", None, new_hb, review=True))
+    return out
+
+
+def _held_back(old: dict[str, Any], new: SheetSnapshot) -> dict[str, Any]:
+    """The new snapshot with the parts that need review kept at their old values."""
+    o = SheetSnapshot.model_validate(old)
+    merged = new.model_copy(deep=True)
+    merged.name, merged.ancestry, merged.level, merged.classes = o.name, o.ancestry, o.level, o.classes
+    old_names = {m.name for m in o.magic_items}
+    merged.magic_items = [m for m in new.magic_items if m.name in old_names]
+    old_hb = {(h.kind, h.name) for h in o.homebrew}
+    merged.homebrew = [h for h in new.homebrew if (h.kind, h.name) in old_hb]
+    return merged.model_dump(mode="json")
+
+
+class RefreshIn(BaseModel):
+    url: str | None = Field(default=None, max_length=500)  # only needed to link a sheet for the first time
+    data: dict[str, Any] | None = None  # pasted JSON instead of reading by link
+
+    @model_validator(mode="after")
+    def _size(self) -> "RefreshIn":
+        if self.url is not None and self.data is not None:
+            raise ValueError("Give either a link or the sheet's JSON, not both")
+        if self.data is not None and len(self.data) > MAX_PASTE_KEYS:
+            raise ValueError("That JSON is too large to be a character")
+        return self
+
+
+class RefreshOut(BaseModel):
+    result: str  # unchanged, applied, review
+    applied: list[dict[str, Any]]
+    pending: list[dict[str, Any]]
+    import_id: uuid.UUID | None
+
+
+class SheetReviewIn(BaseModel):
+    decision: str = Field(pattern="^(approve|reject)$")
+    note: str = Field(default="", max_length=2000)
+
+
+class SheetImportHistory(BaseModel):
+    id: uuid.UUID
+    created_at: Any
+    method: str
+    status: str
+    by: str | None
+    changes: list[dict[str, Any]]
+    error: str
+
+
+def _char_for_sheet(db: Session, char_id: uuid.UUID, user) -> tuple[Character, Membership]:
+    c = db.get(Character, char_id)
+    if c is None:
+        raise HTTPException(404, "Character not found")
+    m = get_membership(db, c.campaign_id, user)
+    if not (m.is_dm or c.owner_id == user.id):
+        raise HTTPException(404 if c.status not in BLOCKING else 403, "Only the owner or a DM can do that")
+    return c, m
+
+
+def _notify_dms(db: Session, c: Character, text: str) -> None:
+    from app.modules.campaigns.models import CampaignMember, Role
+    from app.modules.notifications.service import notify
+
+    dms = db.scalars(select(CampaignMember.user_id).where(
+        CampaignMember.campaign_id == c.campaign_id, CampaignMember.role.in_((Role.dm.value, Role.admin.value)),
+    ))
+    for uid in dms:
+        notify(db, uid, c.campaign_id, "character.sheet_review", text, f"/c/{c.campaign_id}/characters/{c.id}")
+
+
+def _finish(db: Session, c: Character) -> None:
+    from app.core.events import publish
+    from app.modules.discord.outbox import enqueue
+    from app.modules.notifications.service import flush_events
+
+    enqueue(db, c.campaign_id, "character", c.id)
+    db.commit()
+    flush_events(db)
+    publish(c.campaign_id, "characters.updated", character_id=c.id)
+
+
+@router.post("/characters/{char_id}/sheet-refresh", response_model=RefreshOut)
+def refresh_sheet(char_id: uuid.UUID, body: RefreshIn, user: CurrentUser, db: DB) -> RefreshOut:
+    """Read the character's sheet again and update what Marches shows. Changes to level, classes,
+    name, ancestry and new magic items or homebrew wait for a DM, unless a DM ran the refresh or the
+    character hasn't been approved yet (the DM sees everything at approval then)."""
+    c, m = _char_for_sheet(db, char_id, user)
+    if c.status in (CharacterStatus.retired.value, CharacterStatus.deceased.value):
+        raise HTTPException(409, "Retired and fallen characters keep their last sheet")
+    provider_key = c.sheet_provider or "dndbeyond"
+    url = body.url
+    if body.data is None and url is None:
+        if not c.sheet_external_id:
+            raise HTTPException(422, "This character has no linked sheet yet. Give the sheet's link.")
+        url = c.sheet_external_id
+    try:
+        other_sheet = url is not None and c.sheet_external_id and \
+            get_provider(provider_key).parse_ref(url) != c.sheet_external_id
+    except SheetImportError as e:
+        raise HTTPException(e.status, e.message) from None
+    if other_sheet:
+        raise HTTPException(409, "That's a different character's sheet")
+    provider, parsed, method = read_sheet(db, c.campaign_id, user.id, provider_key, url, body.data, c.id)
+    snap = parsed.snapshot
+    if method == "paste" and c.sheet_external_id and snap.external_id and snap.external_id != c.sheet_external_id:
+        raise HTTPException(409, "That's a different character's sheet")
+    if not c.sheet_external_id and snap.external_id:
+        dupes = build_report(db, m, snap, method, exclude_character=c.id)["duplicates"]
+        if dupes:
+            raise HTTPException(409, f"This sheet is already in the campaign as {dupes[0]['name']}.")
+
+    sd = dict(c.system_data or {})
+    old = sd.get("sheet") or {}
+    changes = diff_sheets(old, snap)
+    pending = [x for x in changes if x["review"]]
+    applied = [x for x in changes if not x["review"]]
+    direct = m.is_dm or c.status in (CharacterStatus.pending.value, CharacterStatus.rejected.value) or not old
+    if direct:
+        applied, pending = changes, []
+
+    # A newer refresh replaces any review still waiting.
+    for prev in db.scalars(select(CharacterSheetImport).where(
+        CharacterSheetImport.character_id == c.id, CharacterSheetImport.status == SheetImportStatus.review.value,
+    )):
+        prev.status = SheetImportStatus.superseded.value
+    sd.pop("sheet_review", None)
+
+    imp = CharacterSheetImport(
+        campaign_id=c.campaign_id, character_id=c.id, user_id=user.id, provider=provider.key, method=method,
+        external_id=snap.external_id or (c.sheet_external_id or ""),
+        status=(SheetImportStatus.review if pending else SheetImportStatus.applied).value,
+        snapshot=snap.model_dump(mode="json"), report={"changes": changes, "player_supplied": method != "link"},
+    )
+    db.add(imp)
+    db.flush()
+    if not changes:
+        c.sheet_synced_at = snap.fetched_at
+        db.commit()
+        return RefreshOut(result="unchanged", applied=[], pending=[], import_id=imp.id)
+
+    sd["sheet"] = snap.model_dump(mode="json") if direct else _held_back(old, snap)
+    if c.status in (CharacterStatus.pending.value, CharacterStatus.rejected.value) or not old:
+        sd["sheet_report"] = build_report(db, m, snap, method, exclude_character=c.id)
+    if pending:
+        sd["sheet_review"] = {"import_id": str(imp.id), "changes": pending, "requested_at": utcnow().isoformat(),
+                              "by": m.user.display_name, "player_supplied": method != "link"}
+        summary = ", ".join(f"{x['label']} {x['old'] if x['old'] is not None else ''}→{x['new']}" for x in pending
+                            if x["field"] in ("level", "classes"))
+        _notify_dms(db, c, f"{c.name}'s sheet changed and needs a look" + (f": {summary}" if summary else "."))
+    c.system_data = sd
+    c.sheet_provider = provider.key
+    if snap.external_id and not c.sheet_external_id:
+        c.sheet_external_id = snap.external_id
+    if not c.sheet_url and snap.url:
+        c.sheet_url = snap.url
+    c.sheet_synced_at = snap.fetched_at
+    audit(db, "character.sheet_refresh", actor_id=user.id, campaign_id=c.campaign_id, target_type="character",
+          target_id=c.id, method=method, applied=[x["field"] for x in applied], pending=[x["field"] for x in pending])
+    _finish(db, c)
+    return RefreshOut(result="review" if pending else "applied", applied=applied, pending=pending, import_id=imp.id)
+
+
+@router.post("/sheet-imports/{import_id}/review", response_model=RefreshOut)
+def review_sheet_changes(import_id: uuid.UUID, body: SheetReviewIn, user: CurrentUser, db: DB) -> RefreshOut:
+    from app.core.deps import require
+    from app.modules.campaigns.models import Role
+    from app.modules.notifications.service import notify
+
+    imp = db.get(CharacterSheetImport, import_id)
+    if imp is None or imp.character_id is None:
+        raise HTTPException(404, "Not found")
+    m = get_membership(db, imp.campaign_id, user)
+    require(m, Role.dm)
+    if imp.status != SheetImportStatus.review.value:
+        raise HTTPException(409, "These changes were already dealt with or replaced by a newer refresh")
+    c = db.get(Character, imp.character_id)
+    db.refresh(c, with_for_update=True)
+    sd = dict(c.system_data or {})
+    pending = (sd.get("sheet_review") or {}).get("changes", [])
+    sd.pop("sheet_review", None)
+    if body.decision == "approve":
+        snap = SheetSnapshot.model_validate(imp.snapshot)
+        sd["sheet"] = imp.snapshot
+        c.char_class = snap.class_summary[:120] or c.char_class
+        c.ancestry = snap.ancestry[:80] or c.ancestry
+        imp.status = SheetImportStatus.applied.value
+        text = f"A DM accepted the sheet changes for {c.name}."
+    else:
+        imp.status = SheetImportStatus.rejected.value
+        text = f"A DM turned down the sheet changes for {c.name}" + (f": {body.note}" if body.note else ".")
+    imp.report = {**(imp.report or {}), "review_note": body.note, "reviewed_by": m.user.display_name}
+    c.system_data = sd
+    notify(db, c.owner_id, c.campaign_id, "character.sheet_review", text, f"/c/{c.campaign_id}/characters/{c.id}")
+    audit(db, "character.sheet_review", actor_id=user.id, campaign_id=c.campaign_id, target_type="character",
+          target_id=c.id, decision=body.decision, note=body.note, import_id=str(imp.id))
+    _finish(db, c)
+    approved = body.decision == "approve"
+    return RefreshOut(result="applied" if approved else "rejected", applied=pending if approved else [],
+                      pending=[], import_id=imp.id)
+
+
+@router.get("/characters/{char_id}/sheet-imports", response_model=list[SheetImportHistory])
+def sheet_history(char_id: uuid.UUID, user: CurrentUser, db: DB, limit: int = 20) -> list[SheetImportHistory]:
+    from app.modules.users.models import User
+
+    c, _ = _char_for_sheet(db, char_id, user)
+    rows = list(db.scalars(
+        select(CharacterSheetImport).where(CharacterSheetImport.character_id == c.id)
+        .order_by(CharacterSheetImport.created_at.desc()).limit(min(max(limit, 1), 100))
+    ))
+    names = {u.id: u.display_name for u in db.scalars(select(User).where(User.id.in_({r.user_id for r in rows})))}
+    return [SheetImportHistory(
+        id=r.id, created_at=r.created_at, method=r.method, status=r.status, by=names.get(r.user_id),
+        changes=(r.report or {}).get("changes", []), error=r.error.split(": ", 1)[-1] if r.error else "",
+    ) for r in rows]

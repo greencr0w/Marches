@@ -326,3 +326,123 @@ def test_players_can_hide_sections_from_other_players_but_not_the_dm(world, ddb)
 
     assert p1.patch(f"/api/characters/{c['id']}", json={"hidden_sections": ["diary"]}).status_code == 422
     assert p2.patch(f"/api/characters/{c['id']}", json={"hidden_sections": []}).status_code == 403
+
+
+# ---- refresh and review -------------------------------------------------------------------------
+
+
+@pytest.fixture
+def sheet_store(monkeypatch):
+    """A fake D&D Beyond whose sheet the test can change between reads."""
+    state = {"data": raw()}
+
+    def fetch(self, ext_id):
+        d = copy.deepcopy(state["data"])
+        d["id"] = int(ext_id)
+        return d
+
+    monkeypatch.setattr(DndBeyond, "fetch", fetch)
+    monkeypatch.setattr(sheets_mod, "_copy_portrait", lambda *a, **kw: None)
+    return state
+
+
+def approved_import(world, ext="123456789"):
+    out = imp(world["p1"], world, url=f"https://www.dndbeyond.com/characters/{ext}").json()
+    c = world["p1"].post(f"/api/campaigns/{world['cid']}/characters", json={"name": "Brannoc", "import_id": out["id"]}).json()
+    world["dm"].post(f"/api/characters/{c['id']}/review", json={"decision": "approve"})
+    return c
+
+
+def refresh(u, c, **body):
+    return u.post(f"/api/characters/{c['id']}/sheet-refresh", json=body)
+
+
+def test_refresh_unchanged_and_small_changes_apply_directly(world, sheet_store):
+    p1 = world["p1"]
+    c = approved_import(world)
+    r = refresh(p1, c).json()
+    assert r["result"] == "unchanged"
+
+    sheet_store["data"]["removedHitPoints"] = 20  # current HP isn't tracked: still unchanged
+    sheet_store["data"]["baseHitPoints"] = 40
+    sheet_store["data"]["classSpells"][0]["spells"].append({"definition": {"name": "Haste", "level": 3}})
+    r = refresh(p1, c).json()
+    assert r["result"] == "applied" and not r["pending"]
+    assert {x["field"] for x in r["applied"]} == {"hp_max", "spells.added"}
+    now = p1.get(f"/api/characters/{c['id']}").json()
+    assert now["sheet"]["hp_max"] == 60 and now["sheet_review"] is None
+
+
+def test_level_and_class_changes_wait_for_the_dm(world, sheet_store):
+    p1, p2, dm = world["p1"], world["p2"], world["dm"]
+    c = approved_import(world)
+    sheet_store["data"]["classes"][1]["level"] = 5  # Fighter 4 -> 5
+    sheet_store["data"]["baseHitPoints"] = 39
+    sheet_store["data"]["inventory"].append({"equipped": False, "definition": {"id": 1, "name": "Flame Tongue", "magic": True}})
+    r = refresh(p1, c).json()
+    assert r["result"] == "review"
+    assert {x["field"] for x in r["pending"]} == {"level", "classes", "magic_items.added"}
+    assert {x["field"] for x in r["applied"]} == {"hp_max"}
+
+    mine = p1.get(f"/api/characters/{c['id']}").json()
+    assert mine["sheet"]["level"] == 5 and mine["sheet"]["hp_max"] == 39 + 4 * 6  # level held back, HP applied
+    assert mine["sheet"]["classes"][0]["level"] == 4  # held back
+    assert "Flame Tongue" not in [m["name"] for m in mine["sheet"]["magic_items"]]
+    assert mine["sheet_review"]["changes"][0]["review"]
+    assert p2.get(f"/api/characters/{c['id']}").json()["sheet_review"] is None
+    assert "character.sheet_review" in [n["kind"] for n in dm.get("/api/notifications").json()]
+
+    imp_id = mine["sheet_review"]["import_id"]
+    assert p1.post(f"/api/sheet-imports/{imp_id}/review", json={"decision": "approve"}).status_code == 403
+    r = dm.post(f"/api/sheet-imports/{imp_id}/review", json={"decision": "approve"})
+    assert r.status_code == 200, r.text
+    after = p1.get(f"/api/characters/{c['id']}").json()
+    assert after["sheet"]["level"] == 6 and after["sheet_review"] is None
+    assert after["char_class"] == "Fighter (Champion) 5 / Rogue 1"
+    assert "Flame Tongue" in [m["name"] for m in after["sheet"]["magic_items"]]
+    assert dm.post(f"/api/sheet-imports/{imp_id}/review", json={"decision": "approve"}).status_code == 409
+
+    hist = p1.get(f"/api/characters/{c['id']}/sheet-imports").json()
+    assert [h["status"] for h in hist][:2] == ["applied", "applied"]
+
+
+def test_dm_can_turn_changes_down_and_newer_refresh_supersedes(world, sheet_store):
+    p1, dm = world["p1"], world["dm"]
+    c = approved_import(world)
+    sheet_store["data"]["classes"][0]["level"] = 2
+    first = refresh(p1, c).json()
+    sheet_store["data"]["classes"][0]["level"] = 3
+    second = refresh(p1, c).json()
+    assert dm.post(f"/api/sheet-imports/{first['import_id']}/review", json={"decision": "approve"}).status_code == 409
+    r = dm.post(f"/api/sheet-imports/{second['import_id']}/review", json={"decision": "reject", "note": "Not yet"})
+    assert r.status_code == 200
+    now = p1.get(f"/api/characters/{c['id']}").json()
+    assert now["sheet"]["level"] == 5 and now["sheet_review"] is None
+    assert any("Not yet" in n["text"] for n in p1.get("/api/notifications").json())
+
+
+def test_dm_refresh_applies_everything(world, sheet_store):
+    c = approved_import(world)
+    sheet_store["data"]["classes"][0]["level"] = 2
+    r = refresh(world["dm"], c).json()
+    assert r["result"] == "applied" and {x["field"] for x in r["applied"]} >= {"level", "classes"}
+
+
+def test_refresh_guards(world, sheet_store):
+    p1, p2 = world["p1"], world["p2"]
+    c = approved_import(world)
+    assert refresh(p2, c).status_code == 403
+    assert refresh(p1, c, url="https://www.dndbeyond.com/characters/999").status_code == 409
+    other = raw()
+    other["id"] = 555
+    assert refresh(p1, c, data=other).status_code == 409  # pasted a different character
+    plain = p1.post(f"/api/campaigns/{world['cid']}/characters", json={"name": "Paper"}).json()
+    assert refresh(p1, plain).status_code == 422  # no sheet linked yet
+    # Linking a sheet to a character made by hand
+    r = refresh(p1, plain, url="https://www.dndbeyond.com/characters/4242")
+    assert r.status_code == 200 and r.json()["result"] == "applied"
+    linked = p1.get(f"/api/characters/{plain['id']}").json()
+    assert linked["sheet_provider"] == "dndbeyond" and linked["sheet"]["level"] == 5 and linked["sheet_report"]
+    # ...but not one that's already in the campaign
+    assert refresh(p2, p2.post(f"/api/campaigns/{world['cid']}/characters", json={"name": "Copy"}).json(),
+                   url="https://www.dndbeyond.com/characters/4242").status_code == 409

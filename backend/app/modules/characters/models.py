@@ -79,6 +79,9 @@ Index("ix_characters_sheet_source", Character.campaign_id, Character.sheet_provi
 class SheetImportStatus(enum.StrEnum):
     preview = "preview"  # read and shown to the player, not used yet
     applied = "applied"  # used to create or refresh a character
+    review = "review"  # a refresh with changes waiting for a DM (level, class, new magic items...)
+    rejected = "rejected"  # a DM turned those changes down
+    superseded = "superseded"  # a newer refresh replaced this one before it was reviewed
     failed = "failed"
 
 

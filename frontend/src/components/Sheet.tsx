@@ -1,7 +1,18 @@
 import { useState } from "react";
 import { api } from "../lib/api";
 import { useAction, useSheetProviders } from "../lib/queries";
-import type { Campaign, Character, SheetImport, SheetReport, SheetSection, SheetSnapshot } from "../lib/types";
+import { useQuery } from "@tanstack/react-query";
+import type {
+  Campaign,
+  Character,
+  SheetChange,
+  SheetHistoryEntry,
+  SheetImport,
+  SheetRefreshResult,
+  SheetReport,
+  SheetSection,
+  SheetSnapshot,
+} from "../lib/types";
 import { ErrorText } from "./ui";
 
 const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"] as const;
@@ -10,7 +21,7 @@ export const abilityMod = (score: number) => Math.floor((score - 10) / 2);
 const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
 /** Compact stat block for an imported sheet. Parts the owner hid from this viewer are simply absent. */
-export function SheetBlock({ sheet, syncedAt }: { sheet: SheetSnapshot; syncedAt: string | null }) {
+export function SheetBlock({ sheet, syncedAt, marchesLevel }: { sheet: SheetSnapshot; syncedAt: string | null; marchesLevel?: number }) {
   const [open, setOpen] = useState(false);
   const { abilities, currencies, magic_items: items, spells, feats } = sheet;
   const coins = currencies ? (["pp", "gp", "ep", "sp", "cp"] as const).filter((k) => currencies[k]) : [];
@@ -54,6 +65,12 @@ export function SheetBlock({ sheet, syncedAt }: { sheet: SheetSnapshot; syncedAt
         )}
         <span>
           <b>Sheet level</b> {sheet.level}
+          {marchesLevel !== undefined && marchesLevel !== sheet.level && (
+            <span className="text-warn-text" title="Marches levels come from rewards; the sheet may be ahead or behind">
+              {" "}
+              (Marches says {marchesLevel})
+            </span>
+          )}
         </span>
         {currencies && coins.length > 0 && (
           <span>
@@ -276,5 +293,178 @@ export function SheetImportBox({ campaign, onImported }: { campaign: Campaign; o
         </p>
       )}
     </div>
+  );
+}
+
+const showValue = (v: SheetChange["old"]) => (v === null || v === undefined ? "—" : Array.isArray(v) ? v.join(", ") : String(v));
+
+function ChangeList({ changes }: { changes: SheetChange[] }) {
+  return (
+    <ul className="space-y-0.5 text-sm">
+      {changes.map((x) => (
+        <li key={x.field}>
+          <span className="font-medium">{x.label}:</span>{" "}
+          {x.old === null ? (
+            showValue(x.new)
+          ) : x.new === null ? (
+            <s className="text-ink-500">{showValue(x.old)}</s>
+          ) : (
+            <>
+              {showValue(x.old)} → <b>{showValue(x.new)}</b>
+            </>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Owner or DM: read the sheet again (or link one to a hand-made character). */
+export function SheetRefresh({ ch }: { ch: Character }) {
+  const linked = !!ch.sheet_provider;
+  const [url, setUrl] = useState("");
+  const [paste, setPaste] = useState("");
+  const [usePaste, setUsePaste] = useState(false);
+  const [result, setResult] = useState<SheetRefreshResult | null>(null);
+  const run = useAction(async () => {
+    let body: Record<string, unknown> = {};
+    if (usePaste) {
+      try {
+        body = { data: JSON.parse(paste) };
+      } catch {
+        throw new Error("That isn't valid JSON. Copy the whole page.");
+      }
+    } else if (!linked) body = { url: url.trim() };
+    return api.post<SheetRefreshResult>(`/characters/${ch.id}/sheet-refresh`, body);
+  }, [["characters"], ["sheet-history", ch.id]]);
+  const go = () => run.mutate(undefined, { onSuccess: (r) => setResult(r as SheetRefreshResult) });
+
+  return (
+    <div className="space-y-2 text-sm">
+      {!linked && !usePaste && (
+        <div className="flex gap-2">
+          <input
+            className="input flex-1"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="Link a D&D Beyond sheet: https://www.dndbeyond.com/characters/…"
+          />
+          <button className="btn" disabled={!url.trim() || run.isPending} onClick={go}>
+            {run.isPending ? "Reading…" : "Link sheet"}
+          </button>
+        </div>
+      )}
+      {linked && !usePaste && (
+        <button className="btn" disabled={run.isPending} onClick={go}>
+          {run.isPending ? "Reading…" : "Refresh from D&D Beyond"}
+        </button>
+      )}
+      {usePaste && (
+        <>
+          <textarea
+            className="input min-h-20 font-mono text-xs"
+            placeholder="Paste the sheet's JSON"
+            value={paste}
+            onChange={(e) => setPaste(e.target.value)}
+          />
+          <button className="btn" disabled={!paste.trim() || run.isPending} onClick={go}>
+            {run.isPending ? "Reading…" : "Use pasted sheet"}
+          </button>
+        </>
+      )}
+      <button className="ml-2 text-xs text-moss-700 underline" onClick={() => setUsePaste(!usePaste)}>
+        {usePaste ? "Use the link instead" : "Paste the sheet's data instead"}
+      </button>
+      <ErrorText error={run.error} />
+      {result && !run.isPending && (
+        <div className="rounded bg-parchment-200 p-2">
+          {result.result === "unchanged" && <p>Nothing has changed since the last read.</p>}
+          {result.applied.length > 0 && (
+            <>
+              <p className="font-medium">Updated:</p>
+              <ChangeList changes={result.applied} />
+            </>
+          )}
+          {result.pending.length > 0 && (
+            <>
+              <p className="mt-1 font-medium text-warn-text">Waiting for a DM:</p>
+              <ChangeList changes={result.pending} />
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Sheet changes waiting for a DM. DMs accept or turn them down; the owner sees what's waiting. */
+export function SheetReviewPanel({ ch, isDm }: { ch: Character; isDm: boolean }) {
+  const [note, setNote] = useState("");
+  const review = useAction(
+    (decision: "approve" | "reject") => api.post(`/sheet-imports/${ch.sheet_review!.import_id}/review`, { decision, note }),
+    [["characters"], ["sheet-history", ch.id]],
+  );
+  const r = ch.sheet_review;
+  if (!r) return null;
+  return (
+    <section className="card space-y-2 border-warn-text/60">
+      <h2 className="font-semibold">Sheet changes waiting for a DM</h2>
+      <p className="text-xs text-ink-500">
+        Read by {r.by} on {new Date(r.requested_at).toLocaleDateString()}
+        {r.player_supplied && ", pasted rather than read from D&D Beyond"}. Other changes (HP, scores, spells) are already
+        shown.
+      </p>
+      <ChangeList changes={r.changes} />
+      {isDm && (
+        <>
+          <input className="input" placeholder="Note to the player (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+          <div className="flex gap-2">
+            <button className="btn btn-primary" onClick={() => review.mutate("approve")}>
+              Accept changes
+            </button>
+            <button className="btn btn-danger" onClick={() => review.mutate("reject")}>
+              Turn down
+            </button>
+          </div>
+          <p className="text-xs text-ink-500">Accepting doesn't change Marches levels; those still come from rewards.</p>
+        </>
+      )}
+      <ErrorText error={review.error} />
+    </section>
+  );
+}
+
+const STATUS_LABEL: Record<SheetHistoryEntry["status"], string> = {
+  preview: "Read",
+  applied: "Applied",
+  review: "Waiting for a DM",
+  rejected: "Turned down",
+  superseded: "Replaced by a newer read",
+  failed: "Failed",
+};
+
+export function SheetHistory({ ch }: { ch: Character }) {
+  const [open, setOpen] = useState(false);
+  const hist = useQuery({
+    queryKey: ["sheet-history", ch.id],
+    queryFn: () => api.get<SheetHistoryEntry[]>(`/characters/${ch.id}/sheet-imports`),
+    enabled: open,
+  });
+  return (
+    <details className="text-sm" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary className="cursor-pointer text-moss-700">Sheet history</summary>
+      <ul className="mt-2 space-y-2">
+        {(hist.data ?? []).map((h) => (
+          <li key={h.id}>
+            <span className="text-ink-500">{new Date(h.created_at).toLocaleString()}</span> · {STATUS_LABEL[h.status]}
+            {h.by && ` · ${h.by}`}
+            {h.method === "paste" && " · pasted"}
+            {h.error && <span className="block text-blood-600">{h.error}</span>}
+            {h.changes.length > 0 && <ChangeList changes={h.changes} />}
+          </li>
+        ))}
+        {hist.data?.length === 0 && <li className="text-ink-500">No reads yet.</li>}
+      </ul>
+    </details>
   );
 }

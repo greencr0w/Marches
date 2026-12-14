@@ -78,6 +78,7 @@ def to_out(db: Session, m: Membership, chars: list[Character]) -> list[Character
                 sheet=visible_sheet(c, full=_can_edit(c, m)),
                 hidden_sections=hidden(c) if _can_edit(c, m) else [],
                 sheet_report=(c.system_data or {}).get("sheet_report") if _can_edit(c, m) else None,
+                sheet_review=(c.system_data or {}).get("sheet_review") if _can_edit(c, m) else None,
                 review_note=c.review_note if _can_edit(c, m) else "",
                 approved_at=c.approved_at, created_at=c.created_at, can_edit=_can_edit(c, m),
                 can_review=m.is_dm and c.status == CharacterStatus.pending.value,

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { LedgerPanel } from "../components/Ledger";
-import { SectionPrivacy, SheetBlock, SheetImportBox, SheetReportPanel } from "../components/Sheet";
+import { SectionPrivacy, SheetBlock, SheetHistory, SheetImportBox, SheetRefresh, SheetReportPanel, SheetReviewPanel } from "../components/Sheet";
 import { CharStatusBadge, ErrorText, Portrait } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction, useAttributeDefs, useCharacter, useMe, useMembers, useRulesets } from "../lib/queries";
@@ -66,11 +66,20 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
         </p>
       )}
 
-      {x.sheet_report && (isDm || x.status === "pending" || x.status === "rejected") && <SheetReportPanel report={x.sheet_report} />}
+      {x.sheet_report && (x.status === "pending" || x.status === "rejected") && <SheetReportPanel report={x.sheet_report} />}
 
       {x.can_review && <ReviewPanel campaign={campaign} ch={x} />}
 
-      {x.sheet && <SheetBlock sheet={x.sheet} syncedAt={x.sheet_synced_at} />}
+      {x.sheet_review && <SheetReviewPanel ch={x} isDm={isDm} />}
+
+      {x.sheet && <SheetBlock sheet={x.sheet} syncedAt={x.sheet_synced_at} marchesLevel={x.can_edit ? x.level : undefined} />}
+
+      {x.can_edit && !["retired", "deceased"].includes(x.status) && (
+        <section className="card space-y-2">
+          <SheetRefresh ch={x} />
+          {x.sheet_provider && <SheetHistory ch={x} />}
+        </section>
+      )}
 
       {x.can_edit && <SectionPrivacy ch={x} />}
 

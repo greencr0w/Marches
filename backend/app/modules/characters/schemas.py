@@ -93,6 +93,7 @@ class CharacterOut(BaseModel):
     sheet: dict[str, Any] | None
     hidden_sections: list[str]  # owner and DMs only; empty for everyone else
     sheet_report: dict[str, Any] | None  # owner and DMs only
+    sheet_review: dict[str, Any] | None  # sheet changes waiting for a DM; owner and DMs only
     review_note: str
     approved_at: datetime | None
     created_at: datetime

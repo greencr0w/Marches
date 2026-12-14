@@ -154,6 +154,40 @@ export interface Character {
   sheet: SheetSnapshot | null;
   hidden_sections: SheetSection[];
   sheet_report: SheetReport | null;
+  sheet_review: SheetReview | null;
+}
+
+export interface SheetChange {
+  field: string;
+  label: string;
+  old: string | number | string[] | null;
+  new: string | number | string[] | null;
+  review: boolean;
+}
+
+export interface SheetReview {
+  import_id: string;
+  changes: SheetChange[];
+  requested_at: string;
+  by: string;
+  player_supplied: boolean;
+}
+
+export interface SheetRefreshResult {
+  result: "unchanged" | "applied" | "review" | "rejected";
+  applied: SheetChange[];
+  pending: SheetChange[];
+  import_id: string | null;
+}
+
+export interface SheetHistoryEntry {
+  id: string;
+  created_at: string;
+  method: "link" | "paste";
+  status: "preview" | "applied" | "review" | "rejected" | "superseded" | "failed";
+  by: string | null;
+  changes: SheetChange[];
+  error: string;
 }
 
 export type SheetSection = "abilities" | "combat" | "coin" | "magic_items" | "spells" | "feats" | "biography";
