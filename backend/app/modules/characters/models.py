@@ -50,6 +50,8 @@ class Character(IdMixin, TimestampMixin, Base):
     review_note: Mapped[str] = mapped_column(Text, default="")
     approved_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Forum thread in the campaign's character channel, for approval talk (set by the Discord bot).
+    discord_thread_id: Mapped[str | None] = mapped_column(String(32))
     status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

@@ -28,6 +28,7 @@ from app.modules.characters.schemas import (
     ReviewIn,
     StatusIn,
 )
+from app.modules.discord.outbox import enqueue
 from app.modules.ledger.models import XP
 from app.modules.ledger.service import balances
 from app.modules.media.models import MediaFile
@@ -201,6 +202,7 @@ def create_character(campaign_id: uuid.UUID, body: CharacterIn, user: CurrentUse
     db.flush()
     audit(db, "character.create", actor_id=user.id, campaign_id=campaign_id, target_type="character",
           target_id=c.id, name=c.name, status=c.status, placeholder=c.is_placeholder)
+    enqueue(db, campaign_id, "character", c.id)
     db.commit()
     publish(campaign_id, "characters.updated", character_id=c.id)
     return to_out(db, m, [c])[0]
@@ -230,6 +232,7 @@ def update_character(char_id: uuid.UUID, body: CharacterPatch, user: CurrentUser
         c.status = CharacterStatus.pending.value  # fixing a returned character resubmits it
     audit(db, "character.update", actor_id=user.id, campaign_id=c.campaign_id, target_type="character",
           target_id=c.id, fields=sorted(changes))
+    enqueue(db, c.campaign_id, "character", c.id)
     db.commit()
     publish(c.campaign_id, "characters.updated", character_id=c.id)
     return to_out(db, m, [c])[0]
@@ -253,6 +256,7 @@ def review_character(char_id: uuid.UUID, body: ReviewIn, user: CurrentUser, db: 
         c.status_changed_at = utcnow()
     audit(db, f"character.{body.decision}", actor_id=user.id, campaign_id=c.campaign_id, target_type="character",
           target_id=c.id, starting_xp=c.starting_xp, starting_gold=c.starting_gold)
+    enqueue(db, c.campaign_id, "character", c.id)
     db.commit()
     publish(c.campaign_id, "characters.updated", character_id=c.id)
     return to_out(db, m, [c])[0]
@@ -273,6 +277,7 @@ def set_status(char_id: uuid.UUID, body: StatusIn, user: CurrentUser, db: DB) ->
     c.status_changed_at = utcnow()
     audit(db, "character.status", actor_id=user.id, campaign_id=c.campaign_id, target_type="character",
           target_id=c.id, old=old, new=body.status, note=body.note)
+    enqueue(db, c.campaign_id, "character", c.id)
     db.commit()
     publish(c.campaign_id, "characters.updated", character_id=c.id)
     return to_out(db, m, [c])[0]
@@ -286,6 +291,9 @@ def delete_character(char_id: uuid.UUID, user: CurrentUser, db: DB) -> None:
         raise HTTPException(403, "You can't delete this character")
     if c.status not in EDITABLE_BEFORE_APPROVAL and not (m.is_dm and c.is_placeholder):
         raise HTTPException(409, "Approved characters can't be deleted; retire them instead")
+    if c.discord_thread_id:
+        enqueue(db, c.campaign_id, "archive", payload={"thread_id": c.discord_thread_id,
+                                                       "note": f"{c.name} was withdrawn."})
     db.delete(c)
     audit(db, "character.delete", actor_id=user.id, campaign_id=c.campaign_id, target_type="character",
           target_id=c.id, name=c.name)

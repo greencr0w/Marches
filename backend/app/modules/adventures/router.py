@@ -35,6 +35,7 @@ from app.modules.adventures.schemas import (
 )
 from app.modules.adventures.service import (
     adventure_link,
+    announce_open,
     check_conflict,
     counts,
     fairness,
@@ -49,6 +50,7 @@ from app.modules.adventures.service import (
 from app.modules.campaigns.models import CampaignMember, Role
 from app.modules.characters.models import Character, CharacterStatus
 from app.modules.characters.progress import xp_totals
+from app.modules.discord.outbox import enqueue
 from app.modules.maps.models import HexCell, HexMap
 from app.modules.notifications.service import flush_events, notify
 from app.modules.users.models import User
@@ -162,6 +164,7 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
 
 
 def _commit(db: Session, adv: Adventure) -> None:
+    enqueue(db, adv.campaign_id, "adventure", adv.id)
     db.commit()
     flush_events(db)
     publish(adv.campaign_id, "adventures.updated", adventure_id=adv.id)
@@ -243,6 +246,8 @@ def create_adventure(campaign_id: uuid.UUID, body: AdventureIn, user: CurrentUse
     _apply_publish(adv, body, tz)
     db.add(adv)
     db.flush()
+    if adv.status == AdventureStatus.open.value:
+        announce_open(db, adv)
     audit(db, "adventure.create", actor_id=user.id, campaign_id=campaign_id, target_type="adventure",
           target_id=adv.id, title=adv.title, status=adv.status)
     _commit(db, adv)
@@ -265,6 +270,8 @@ def update_adventure(adv_id: uuid.UUID, body: AdventurePatch, user: CurrentUser,
     if "starts_at_local" in changes:
         local = changes.pop("starts_at_local")
         adv.starts_at = parse_local(local, m.campaign.timezone) if local else None
+        if adv.starts_at != old_start:
+            adv.reminded_at = None
     for k, v in changes.items():
         setattr(adv, k, v)
     if adv.min_players > adv.max_players or adv.level_min > adv.level_max:
@@ -289,6 +296,7 @@ def publish_adventure(adv_id: uuid.UUID, body: PublishIn, user: CurrentUser, db:
         adv.publish_at = parse_local(body.at_local, m.campaign.timezone)
     else:
         adv.status, adv.published_at, adv.publish_at = AdventureStatus.open.value, utcnow(), None
+        announce_open(db, adv)
     audit(db, "adventure.publish", actor_id=user.id, campaign_id=adv.campaign_id, target_type="adventure",
           target_id=adv.id, at=str(adv.publish_at or "now"))
     _commit(db, adv)

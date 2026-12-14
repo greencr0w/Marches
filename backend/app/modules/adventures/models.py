@@ -52,8 +52,10 @@ class Adventure(IdMixin, TimestampMixin, Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancelled_reason: Mapped[str] = mapped_column(Text, default="")
     cloned_from_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("adventures.id", ondelete="SET NULL"))
-    # Set by the Discord bot (milestone 2d)
+    # Set by the Discord bot: the forum thread (same id as its first message) and scheduled event.
     discord_message_id: Mapped[str | None] = mapped_column(String(32))
+    discord_event_id: Mapped[str | None] = mapped_column(String(32))
+    reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Signup(IdMixin, TimestampMixin, Base):

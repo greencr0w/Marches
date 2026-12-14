@@ -9,6 +9,7 @@ celery_app.conf.update(task_ignore_result=True, timezone="UTC", broker_connectio
 celery_app.conf.beat_schedule = {
     "publish-scheduled-adventures": {"task": "marches.publish_due", "schedule": 60.0},
     "currency-resets": {"task": "marches.currency_resets", "schedule": 15 * 60.0},
+    "adventure-reminders": {"task": "marches.reminders", "schedule": 60.0},
 }
 
 
@@ -52,3 +53,16 @@ def currency_resets_task() -> int:
 
 
 app = celery_app  # `celery -A app.worker` looks for `app` / `celery`
+
+
+@celery_app.task(name="marches.reminders")
+def reminders_task() -> int:
+    import app.models  # noqa: F401
+    from app.core.db import get_db
+    from app.modules.adventures.service import send_reminders
+
+    db = next(get_db())
+    try:
+        return send_reminders(db)
+    finally:
+        db.close()

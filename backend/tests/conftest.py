@@ -4,6 +4,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://marches:marches@loca
 os.environ["DEV_LOGIN"] = "true"
 os.environ["REDIS_URL"] = ""
 os.environ["PUBLIC_URL"] = "http://testserver"
+os.environ["BOT_API_TOKEN"] = "test-bot-token-" + "x" * 32
 
 import pytest
 from alembic import command
@@ -38,7 +39,7 @@ def clean(engine):
     with engine.begin() as conn:
         # DELETE, not TRUNCATE ... CASCADE, which would also wipe the built-in tiles.
         for table in ("journal_links", "journal_entries", "map_markers", "hex_cells", "maps",
-                      "ledger_entries", "currencies", "signups", "adventures", "availability", "notifications",
+                      "discord_outbox", "ledger_entries", "currencies", "signups", "adventures", "availability", "notifications",
                       "characters", "character_attribute_defs", "audit_logs", "campaign_members"):
             conn.execute(text(f"DELETE FROM {table}"))
         conn.execute(text("DELETE FROM tile_definitions WHERE campaign_id IS NOT NULL"))

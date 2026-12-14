@@ -15,6 +15,9 @@ class Settings(BaseSettings):
 
     discord_client_id: str = ""
     discord_client_secret: str = ""
+    # Shared secret the Discord bot sends as "Authorization: Bot <token>". At least 32 characters;
+    # leave empty to turn the bot API off. Generate with: openssl rand -hex 32
+    bot_api_token: str = ""
 
     # Lets you sign in by typing a name, without Discord. Never enable in production.
     dev_login: bool = False

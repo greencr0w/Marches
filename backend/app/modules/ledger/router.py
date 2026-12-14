@@ -11,6 +11,9 @@ from app.core.events import publish
 from app.modules.adventures.models import Adventure, AdventureStatus, Signup, SignupStatus
 from app.modules.campaigns.models import Role
 from app.modules.characters.models import Character, CharacterStatus
+from app.modules.discord.outbox import post as discord_post
+from app.modules.discord.service import mention as discord_mention
+from app.modules.discord.service import url as discord_url
 from app.modules.ledger.models import XP, Currency, EntryKind, LedgerEntry
 from app.modules.ledger.schemas import (
     AdjustIn,
@@ -229,10 +232,27 @@ def distribute_rewards(adv_id: uuid.UUID, body: RewardsIn, user: CurrentUser, db
     if not written:
         raise HTTPException(422, "Nothing to hand out")
     db.flush()
+    _post_rewards(db, adv, written, curs)
     audit(db, "rewards.distribute", actor_id=user.id, campaign_id=adv.campaign_id, target_type="adventure",
           target_id=adv.id, entries=len(written))
     _done(db, adv.campaign_id)
     return _entries_out(db, written)
+
+
+def _post_rewards(db: Session, adv: Adventure, written: list[LedgerEntry], curs: dict[str, Currency]) -> None:
+    by_id = {c.id: c for c in curs.values()}
+    per: dict[uuid.UUID, dict[str, int]] = defaultdict(dict)
+    for e in written:
+        per[e.character_id][by_id[e.currency_id].key] = e.amount
+    chars = {c.id: c for c in db.scalars(select(Character).where(Character.id.in_(per)))}
+    owners = {u.id: u for u in db.scalars(select(User).where(User.id.in_({c.owner_id for c in chars.values() if c.owner_id})))}
+    lines = [f"🏆 **Rewards for “{adv.title}”**"]
+    for cid, amounts in per.items():
+        ch = chars[cid]
+        mention = discord_mention(owners.get(ch.owner_id)) if ch.owner_id else ""
+        lines.append(f"• {ch.name}{f' ({mention})' if mention else ''}: {_summary(amounts, curs)}")
+    lines.append(discord_url(f"/c/{adv.campaign_id}/adventures/{adv.id}"))
+    discord_post(db, adv.campaign_id, "rewards_channel_id", "\n".join(lines))
 
 
 @router.post("/characters/{char_id}/ledger", response_model=EntryOut, status_code=201)

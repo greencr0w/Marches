@@ -1,18 +1,50 @@
+import re
 import uuid
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.db import get_db
-from app.core.security import read_session
+from app.core.security import BOT_HEADER, bot_token_ok, read_session
 from app.modules.campaigns.models import Campaign, CampaignMember, Role
 from app.modules.users.models import User
 
 DB = Annotated[Session, Depends(get_db)]
 
 
+# What the bot may do on a Discord user's behalf: read, sign up, withdraw, and approve or reject
+# signups (the DM's buttons). Everything else, such as roles or settings, needs the web app.
+_BOT_WRITES = (
+    ("POST", re.compile(r"^/api/adventures/[0-9a-f-]{36}/signups$")),
+    ("DELETE", re.compile(r"^/api/signups/[0-9a-f-]{36}$")),
+    ("POST", re.compile(r"^/api/signups/[0-9a-f-]{36}/decide$")),
+)
+
+
+def _bot_user(request: Request, db: Session) -> User | None:
+    discord_id = request.headers.get(BOT_HEADER, "")
+    if not discord_id.isdigit():
+        return None
+    path = request.url.path
+    if path.startswith(("/api/auth", "/api/bot")):
+        return None
+    if request.method != "GET" and not any(m == request.method and r.match(path) for m, r in _BOT_WRITES):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Do this in Marches itself: " + get_settings().public_url)
+    user = db.scalar(select(User).where(User.discord_id == discord_id))
+    if user is None:
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            f"Sign in to Marches with Discord once first: {get_settings().public_url}",
+        )
+    return user
+
+
 def user_from_request(request: Request, db: Session) -> User | None:
+    if bot_token_ok(request):
+        return _bot_user(request, db)
     sess = read_session(request)
     if sess is None:
         return None
