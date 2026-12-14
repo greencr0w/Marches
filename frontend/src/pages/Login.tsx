@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ErrorText } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuthConfig } from "../lib/queries";
+import ThemePicker from "../theme/ThemePicker";
 
 export default function Login() {
   const cfg = useAuthConfig();
@@ -34,7 +35,8 @@ export default function Login() {
   };
 
   return (
-    <div className="flex min-h-full items-center justify-center p-6">
+    <div className="relative flex min-h-full items-center justify-center p-6">
+      <ThemePicker className="absolute top-4 right-4" />
       <div className="card w-full max-w-sm space-y-5 text-center">
         <div>
           <h1 className="text-4xl font-bold tracking-wide">Marches</h1>

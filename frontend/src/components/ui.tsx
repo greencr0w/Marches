@@ -24,7 +24,7 @@ export function StatusBadge({ status }: { status: EntryStatus }) {
   if (status === "approved") return null;
   const style = {
     draft: "bg-parchment-200 text-ink-700",
-    submitted: "bg-amber-200 text-amber-900",
+    submitted: "bg-warn-bg text-warn-text",
     rejected: "bg-blood-600/15 text-blood-600",
   }[status];
   const label = { draft: "Draft", submitted: "Awaiting review", rejected: "Returned" }[status];

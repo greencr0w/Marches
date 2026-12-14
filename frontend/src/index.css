@@ -1,16 +1,32 @@
 @import "tailwindcss";
 
+@import "./theme/themes.css";
+
+/* Dark-mode variant follows the chosen mode, not just the OS setting. */
+@custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
+
+/* Colour names are kept from the original palette but every value now comes from the
+   active theme (src/theme/palettes.ts): parchment = surfaces, ink = text, moss = accent,
+   blood = danger. In dark mode the scales invert, so e.g. "text-parchment-50 on
+   bg-moss-600" stays readable in every theme. */
+@theme inline {
+  --color-parchment-50: var(--th-s50);
+  --color-parchment-100: var(--th-s100);
+  --color-parchment-200: var(--th-s200);
+  --color-parchment-300: var(--th-s300);
+  --color-ink-500: var(--th-t500);
+  --color-ink-700: var(--th-t700);
+  --color-ink-900: var(--th-t900);
+  --color-moss-600: var(--th-a600);
+  --color-moss-700: var(--th-a700);
+  --color-blood-600: var(--th-d600);
+  --color-warn-bg: var(--th-warn-bg);
+  --color-warn-text: var(--th-warn-text);
+  --color-map-bg: var(--th-map-bg);
+  --color-fog: var(--th-fog);
+}
+
 @theme {
-  --color-parchment-50: #fbf7ee;
-  --color-parchment-100: #f4ecd8;
-  --color-parchment-200: #e8dbb9;
-  --color-parchment-300: #d8c592;
-  --color-ink-500: #6b5a45;
-  --color-ink-700: #4a3c2c;
-  --color-ink-900: #2b2219;
-  --color-moss-600: #4f7a41;
-  --color-moss-700: #3f6334;
-  --color-blood-600: #9b3b2f;
   --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
 }
 
@@ -22,6 +38,7 @@ body,
 
 body {
   @apply bg-parchment-100 text-ink-900 antialiased;
+  transition: background-color 150ms, color 150ms;
 }
 
 h1,
@@ -41,7 +58,7 @@ h3 {
     @apply border-blood-600 text-blood-600 hover:bg-blood-600 hover:text-parchment-50;
   }
   .input {
-    @apply w-full rounded-md border border-ink-700/30 bg-parchment-50 px-2 py-1.5 text-sm focus:border-moss-600 focus:outline-none;
+    @apply w-full rounded-md border border-ink-700/30 bg-parchment-50 px-2 py-1.5 text-sm placeholder:text-ink-500 focus:border-moss-600 focus:outline-none;
   }
   .card {
     @apply rounded-lg border border-ink-700/20 bg-parchment-50 p-4 shadow-sm;

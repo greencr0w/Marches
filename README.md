@@ -44,6 +44,9 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   DMs publish official recaps (canon) and keep DM-only notes. Entries can be linked to hexes,
   so clicking a hex shows what has been written about it.
 - **Live updates** over WebSockets: a reveal appears on players' screens without a reload.
+- **Themes**: six colour themes (Parchment, Frost, Verdant, Arcane, Ember, Tide), each in
+  light and dark, or following the device's setting. Chosen from the header and saved per browser.
+  Palettes live in `frontend/src/theme/palettes.ts`; a test checks WCAG contrast for every combination.
 - **Discord bot** skeleton with a `/marches status` command.
 
 ## Roadmap

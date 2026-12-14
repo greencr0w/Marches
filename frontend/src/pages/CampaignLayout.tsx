@@ -2,6 +2,7 @@ import { NavLink, Outlet, useParams } from "react-router-dom";
 import { RoleBadge } from "../components/ui";
 import { useCampaignLive } from "../lib/live";
 import { useCampaign, useMe } from "../lib/queries";
+import ThemePicker from "../theme/ThemePicker";
 
 export default function CampaignLayout() {
   const { cid } = useParams() as { cid: string };
@@ -40,6 +41,7 @@ export default function CampaignLayout() {
           </NavLink>
         </nav>
         <span className="ml-auto text-sm text-ink-500">{me.display_name}</span>
+        <ThemePicker />
       </header>
       <main className="min-h-0 flex-1 overflow-auto">
         <Outlet context={c} />
