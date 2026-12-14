@@ -1,0 +1,37 @@
+# Marches with its own Caddy reverse proxy. Two ways to use it (install.sh writes these to .env):
+#
+#   Public, automatic HTTPS (fresh VPS, nothing else on 80/443):
+#     CADDY_SITE=marches.example.com
+#     CADDY_HTTP_BIND=0.0.0.0:80   CADDY_HTTPS_BIND=0.0.0.0:443
+#
+#   Plain HTTP on a local port, for an existing proxy (Nginx, Traefik, NPM, Cloudflare Tunnel...)
+#   that terminates TLS and forwards everything to one address:
+#     CADDY_SITE=:80
+#     CADDY_HTTP_BIND=127.0.0.1:8088   CADDY_HTTPS_BIND=127.0.0.1:8443
+
+services:
+  marches-caddy:
+    image: caddy:2.10-alpine
+    container_name: marches-caddy
+    restart: unless-stopped
+    environment:
+      CADDY_SITE: ${CADDY_SITE:?set CADDY_SITE in .env}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+    ports:
+      - "${CADDY_HTTP_BIND:-0.0.0.0:80}:80"
+      - "${CADDY_HTTPS_BIND:-0.0.0.0:443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 128m
+    depends_on:
+      - marches-frontend
+      - marches-api
+    networks:
+      - web
+      - egress
+
+volumes:
+  caddy_data:
+  caddy_config:

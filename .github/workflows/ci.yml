@@ -69,3 +69,30 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shellcheck deploy scripts
+        run: shellcheck deploy/*.sh
+      - name: Validate compose files for every proxy mode
+        working-directory: deploy
+        run: |
+          base="MARCHES_VERSION=0.0.0
+          MARCHES_DOMAIN=marches.example.com
+          POSTGRES_USER=marches
+          POSTGRES_PASSWORD=x
+          POSTGRES_DB=marches
+          CADDY_SITE=:80
+          SWAG_NETWORK=swag_default"
+          for f in compose.caddy.yml compose.swag.yml; do
+            printf '%s\nCOMPOSE_FILE=docker-compose.yml:%s\n' "$base" "$f" | sed 's/^ *//' > .env
+            docker compose config --quiet && echo "ok: $f"
+          done
+          rm .env
+      - name: Validate Caddyfile
+        run: |
+          docker run --rm -e CADDY_SITE=marches.example.com -e MAX_UPLOAD_MB=25 \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.10-alpine \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

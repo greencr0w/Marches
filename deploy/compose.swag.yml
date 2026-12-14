@@ -1,0 +1,16 @@
+# Marches behind an existing SWAG (linuxserver/swag) container.
+# Adds the frontend and API to SWAG's Docker network so swag/marches.subdomain.conf can reach them.
+# SWAG_NETWORK in .env = that network's name (install.sh detects it).
+
+services:
+  marches-frontend:
+    networks:
+      - swag
+  marches-api:
+    networks:
+      - swag
+
+networks:
+  swag:
+    external: true
+    name: ${SWAG_NETWORK:?set SWAG_NETWORK in .env}

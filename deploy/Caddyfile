@@ -1,0 +1,22 @@
+# Used by compose.caddy.yml. CADDY_SITE is a hostname (automatic HTTPS via Let's Encrypt)
+# or ":80" (plain HTTP, when another proxy in front handles TLS).
+{$CADDY_SITE} {
+	encode zstd gzip
+
+	request_body {
+		max_size {$MAX_UPLOAD_MB}MB
+	}
+
+	# API and live updates (WebSockets are proxied automatically).
+	handle /api/* {
+		reverse_proxy marches-api:8000
+	}
+	handle /ws/* {
+		reverse_proxy marches-api:8000
+	}
+
+	# Uploaded media is served by the API with permission checks, never from disk here.
+	handle {
+		reverse_proxy marches-frontend:8080
+	}
+}
