@@ -1,9 +1,31 @@
 # Marches
 
-A self-hosted platform for running a West Marches campaign: one shared world, many DMs,
-players who come and go. This is the **milestone 1 foundation** from the project proposal,
-plus early prototypes of the two defining features, the progressive hex tile map and the
-player-written chronicle.
+**A self-hosted campaign platform for West Marches games.** One shared world, many DMs, and
+players who come and go. DMs map the frontier hex by hex as it is explored. Players write up what
+happened, and DMs decide what becomes canon. Everyone can catch up on what they missed.
+
+![The DM's view of the world map: placed tiles, fogged hexes, a DM-only dungeon and the hex inspector](docs/screenshots/dm-map.png)
+
+<table>
+  <tr>
+    <td width="32%"><img src="docs/screenshots/player-map-mobile.png" alt="A player's view on a phone: only revealed hexes, with fog around the edges"></td>
+    <td><img src="docs/screenshots/chronicle.png" alt="The chronicle: official recaps and DM-approved player accounts"></td>
+  </tr>
+  <tr>
+    <td><em>Players see only what has been explored, on any device.</em></td>
+    <td><em>The chronicle keeps official recaps apart from players' own accounts.</em></td>
+  </tr>
+</table>
+
+| | |
+|---|---|
+| ![Placing terrain tiles from the tile library](docs/screenshots/dm-tiles.png) | ![A DM reviewing player notes](docs/screenshots/dm-review.png) |
+| *DMs place and rotate tiles from a library, with custom art.* | *Player notes stay private until a DM approves them.* |
+| ![Members, roles and the audit log](docs/screenshots/admin.png) | |
+| *A site admin manages roles; every change is in the audit log.* | |
+
+> Status: early development. This is milestone 1 of the
+> [proposal](#roadmap), plus working prototypes of the map and the chronicle.
 
 ## What works today
 
@@ -24,8 +46,24 @@ player-written chronicle.
 - **Live updates** over WebSockets: a reveal appears on players' screens without a reload.
 - **Discord bot** skeleton with a `/marches status` command.
 
-Not yet: characters, adventures and signups, D&D Beyond, hubs/NPCs/quests, economy. See the
-roadmap in the proposal (milestones 2 onwards).
+## Roadmap
+
+1. **Foundations**: sign-in, campaigns, roles, audit log *(done)*
+2. **Characters and sessions**: D&D 5e (2014) characters, approval, adventures, signups and
+   waiting lists, Discord notifications
+3. **Journals and knowledge**: catch-up views, search, links to NPCs and places *(started)*
+4. **World maps**: tile placement, fog of war, progressive reveal *(started)*; regional image maps, annotations, imports
+5. **Hubs and world**: hub towns with their own DMs, NPCs, factions, quests, rumours
+6. **Economy and downtime**: item catalogue, merchants, currency ledger, trades, crafting
+7. **Integrations**: D&D Beyond where possible, VTT links, optional AI summaries, more rulesets
+8. **Production release**: security review, load and restore tests, documentation
+
+Battle maps and combat stay in your VTT. Marches is for the world between sessions.
+
+## Tech
+
+FastAPI, SQLAlchemy and Alembic on PostgreSQL; Redis and Celery; React, TypeScript and Tailwind; discord.py.
+Ships as three Docker images on ghcr.io and runs behind any reverse proxy (a SWAG config is included).
 
 ## Layout
 
