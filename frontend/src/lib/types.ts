@@ -134,6 +134,8 @@ export interface JournalEntry {
   created_at: string;
   updated_at: string;
   hex_ids: string[];
+  adventure_id: string | null;
+  adventure_title: string | null;
   can_edit: boolean;
   can_review: boolean;
 }
@@ -605,4 +607,70 @@ export interface WikiRevision extends WikiRevisionSummary {
     parent_id: string | null;
     hex_ids: string[];
   };
+}
+
+export interface CatchupChronicle {
+  id: string;
+  kind: "recollection" | "official";
+  title: string;
+  excerpt: string;
+  author_name: string | null;
+  session_date: string | null;
+  adventure_id: string | null;
+  at: string;
+}
+
+export interface CatchupSession {
+  id: string;
+  title: string;
+  summary: string;
+  dm_name: string | null;
+  starts_at: string | null;
+  completed_at: string | null;
+  party: { character_id: string; name: string; player_name: string | null }[];
+  recap_ids: string[];
+}
+
+export interface CatchupHex {
+  id: string;
+  map_id: string;
+  map_name: string;
+  q: number;
+  r: number;
+  label: string;
+  revealed_at: string | null;
+}
+
+export interface RewardLine {
+  character_id: string;
+  character_name: string;
+  currency: string;
+  amount: number;
+}
+
+export interface Digest {
+  since: string;
+  until: string;
+  scope: "campaign" | "character" | "region";
+  scope_label: string;
+  sessions: CatchupSession[];
+  chronicle: CatchupChronicle[];
+  hexes: CatchupHex[];
+  hexes_total: number;
+  wiki: { id: string; title: string; page_type: WikiPageType; summary: string; is_new: boolean; at: string }[];
+  adventures: { id: string; title: string; starts_at: string | null; published_at: string | null }[];
+  rewards: RewardLine[];
+  empty: boolean;
+}
+
+export interface SessionSummary extends CatchupSession {
+  recaps: CatchupChronicle[];
+  rewards: RewardLine[];
+  hexes_revealed: CatchupHex[];
+  start_hex: CatchupHex | null;
+}
+
+export interface Timeline {
+  days: { day: string; sessions: CatchupSession[]; chronicle: CatchupChronicle[] }[];
+  next_before: string | null;
 }

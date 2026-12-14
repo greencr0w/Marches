@@ -76,7 +76,13 @@ export default function JournalPage() {
       )}
 
       {composing && (
-        <Composer cid={c.id} isDm={isDm} hexIds={hex ? [hex] : []} onDone={() => set("compose", null)} />
+        <Composer
+          cid={c.id}
+          isDm={isDm}
+          hexIds={hex ? [hex] : []}
+          adventureId={params.get("adventure") ?? undefined}
+          onDone={() => set("compose", null)}
+        />
       )}
 
       {entries.isSuccess && list.length === 0 && (

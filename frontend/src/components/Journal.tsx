@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../lib/api";
-import { useAction } from "../lib/queries";
+import { Link } from "react-router-dom";
+import { useAction, useAdventures } from "../lib/queries";
 import type { EntryKind, JournalEntry } from "../lib/types";
 import { ErrorText, KindBadge, StatusBadge } from "./ui";
 
@@ -9,10 +10,13 @@ interface ComposerProps {
   isDm: boolean;
   entry?: JournalEntry;
   hexIds?: string[];
+  adventureId?: string;
   onDone: () => void;
 }
 
-export function Composer({ cid, isDm, entry, hexIds = [], onDone }: ComposerProps) {
+export function Composer({ cid, isDm, entry, hexIds = [], adventureId, onDone }: ComposerProps) {
+  const [adv, setAdv] = useState(entry ? (entry.adventure_id ?? "") : (adventureId ?? ""));
+  const past = useAdventures(cid, { when: "past" });
   const [kind, setKind] = useState<EntryKind>(entry?.kind ?? "recollection");
   const [title, setTitle] = useState(entry?.title ?? "");
   const [body, setBody] = useState(entry?.body ?? "");
@@ -20,7 +24,7 @@ export function Composer({ cid, isDm, entry, hexIds = [], onDone }: ComposerProp
   const save = useAction(
     (submit: boolean) =>
       entry
-        ? api.patch(`/journal/${entry.id}`, { title, body, session_date: date || null })
+        ? api.patch(`/journal/${entry.id}`, { title, body, session_date: date || null, adventure_id: adv || null })
         : api.post(`/campaigns/${cid}/journal`, {
             kind,
             title,
@@ -28,6 +32,7 @@ export function Composer({ cid, isDm, entry, hexIds = [], onDone }: ComposerProp
             session_date: date || null,
             submit,
             hex_ids: hexIds,
+            adventure_id: adv || null,
           }),
     [["journal", cid]],
   );
@@ -61,6 +66,22 @@ export function Composer({ cid, isDm, entry, hexIds = [], onDone }: ComposerProp
         value={body}
         onChange={(e) => setBody(e.target.value)}
       />
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        About the session
+        <select className="input w-auto" value={adv} onChange={(e) => setAdv(e.target.value)}>
+          <option value="">None</option>
+          {entry?.adventure_id && !past.data?.some((a) => a.id === entry.adventure_id) && (
+            <option value={entry.adventure_id}>{entry.adventure_title}</option>
+          )}
+          {past.data
+            ?.filter((a) => a.status === "completed")
+            .map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.title}
+              </option>
+            ))}
+        </select>
+      </label>
       {hexIds.length > 0 && <p className="text-xs text-ink-500">Linked to the selected hex.</p>}
       {isNote && <p className="text-xs text-ink-500">Player notes are shared with everyone once a DM approves them.</p>}
       <div className="flex gap-2">
@@ -105,6 +126,14 @@ export function EntryCard({ e, cid, isDm, isAdmin, myId }: { e: JournalEntry; ci
           {e.session_date && ` · session ${e.session_date}`}
         </span>
       </header>
+      {e.adventure_id && (
+        <p className="text-sm text-ink-500">
+          About{" "}
+          <Link className="underline" to={`/c/${cid}/adventures/${e.adventure_id}/summary`}>
+            {e.adventure_title}
+          </Link>
+        </p>
+      )}
       <div className="font-serif whitespace-pre-wrap text-ink-900">{e.body || <em className="text-ink-500">No text.</em>}</div>
       {e.review_note && (
         <p className="rounded bg-parchment-200 px-2 py-1 text-sm">
