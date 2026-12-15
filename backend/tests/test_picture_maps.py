@@ -148,3 +148,52 @@ def test_party_marker_moves(world):
     dm.patch(f"/api/markers/{party['id']}", json={"q": 5})
     assert p1.get(f"/api/maps/{world['map']}").json()["markers"] == []
     assert dm.patch(f"/api/markers/{party['id']}", json={"q": -90}).status_code == 422
+
+
+def wiki_page(world, title, visibility="players"):
+    r = world["dm"].post(f"/api/campaigns/{world['cid']}/wiki", json={"title": title, "visibility": visibility})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_marker_links_to_wiki_pages(world):
+    dm, p1 = world["dm"], world["p1"]
+    cell(world, 2, 2, "revealed")
+    cell(world, 3, 3, "unknown")
+    town = wiki_page(world, "Thornwick")
+    secret = wiki_page(world, "The Lich", visibility="dm")
+    mk = f"/api/maps/{world['map']}/markers"
+    base = {"visibility": "revealed"}
+    assert dm.post(mk, json={**base, "q": 2, "r": 2, "label": "Thornwick", "link_page_id": town["id"]}).status_code == 201
+    assert dm.post(mk, json={**base, "q": 2, "r": 2, "label": "Crypt", "link_page_id": secret["id"]}).status_code == 201
+    # A revealed marker on a fogged hex, and a hidden marker, both linking to the town page.
+    dm.post(mk, json={**base, "q": 3, "r": 3, "label": "Town outskirts", "link_page_id": town["id"]})
+    dm.post(mk, json={"q": 2, "r": 2, "label": "Smuggler tunnel", "visibility": "dm_only", "link_page_id": town["id"]})
+
+    seen = {m["label"]: m for m in p1.get(f"/api/maps/{world['map']}").json()["markers"]}
+    assert seen["Thornwick"]["link_page_title"] == "Thornwick"
+    assert seen["Crypt"]["link_page_id"] is None and seen["Crypt"]["link_page_title"] is None
+    prev = {m["label"]: m for m in dm.get(f"/api/maps/{world['map']}?as_player=true").json()["markers"]}
+    assert prev["Crypt"]["link_page_id"] is None
+    full = {m["label"]: m for m in dm.get(f"/api/maps/{world['map']}").json()["markers"]}
+    assert full["Crypt"]["link_page_title"] == "The Lich"
+
+    # The page's "On the map" list: players only get markers they could see on the map.
+    on_map = f"/api/campaigns/{world['cid']}/markers"
+    assert [m["label"] for m in p1.get(on_map, params={"page": town["id"]}).json()] == ["Thornwick"]
+    assert {m["label"] for m in dm.get(on_map, params={"page": town["id"]}).json()} == {
+        "Thornwick", "Town outskirts", "Smuggler tunnel"}
+    # A page players can't read is a 404, so its markers can't be listed either.
+    assert p1.get(on_map, params={"page": secret["id"]}).status_code == 404
+    # Hiding the whole map hides its markers from the list.
+    dm.patch(f"/api/maps/{world['map']}", json={"visible_to_players": False})
+    assert p1.get(on_map, params={"page": town["id"]}).json() == []
+
+    # Pages from another campaign are refused, and deleting a page just drops the link.
+    other = world["admin"].post("/api/campaigns", json={"name": "Elsewhere"}).json()
+    foreign = world["admin"].post(f"/api/campaigns/{other['id']}/wiki", json={"title": "Far", "visibility": "players"})
+    r = world["admin"].post(mk, json={**base, "q": 2, "r": 2, "label": "x", "link_page_id": foreign.json()["id"]})
+    assert r.status_code == 422
+    assert dm.delete(f"/api/wiki/{town['id']}").status_code == 204
+    links = {m["label"]: m["link_page_id"] for m in dm.get(f"/api/maps/{world['map']}").json()["markers"]}
+    assert links == {"Thornwick": None, "Town outskirts": None, "Smuggler tunnel": None, "Crypt": secret["id"]}

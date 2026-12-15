@@ -135,6 +135,7 @@ class MarkerIn(BaseModel):
     visibility: VisibilityT = "unknown"
     link_map_id: uuid.UUID | None = None
     link_entry_id: uuid.UUID | None = None
+    link_page_id: uuid.UUID | None = None
 
 
 class MarkerPatch(BaseModel):
@@ -149,6 +150,7 @@ class MarkerPatch(BaseModel):
     y: float | None = Fraction
     link_map_id: uuid.UUID | None = None
     link_entry_id: uuid.UUID | None = None
+    link_page_id: uuid.UUID | None = None
 
 
 class MarkerOut(BaseModel):
@@ -167,6 +169,21 @@ class MarkerOut(BaseModel):
     link_map_name: str | None = None
     link_entry_id: uuid.UUID | None = None
     link_entry_title: str | None = None
+    link_page_id: uuid.UUID | None = None
+    link_page_title: str | None = None
+
+
+class MarkerPlace(BaseModel):
+    """Where a marker that links to a wiki page sits, for the page's "On the map" list."""
+
+    id: uuid.UUID
+    label: str
+    kind: str
+    map_id: uuid.UUID
+    map_name: str
+    map_kind: Literal["hex", "image"]
+    q: int
+    r: int
 
 
 class MapView(BaseModel):

@@ -99,6 +99,7 @@ class MapMarker(IdMixin, TimestampMixin, Base):
     # Where the marker leads: another map (a close-up, a dungeon level) and/or a chronicle entry.
     link_map_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("maps.id", ondelete="SET NULL"))
     link_entry_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("journal_entries.id", ondelete="SET NULL"))
+    link_page_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("wiki_pages.id", ondelete="SET NULL"), index=True)
     label: Mapped[str] = mapped_column(String(120))
     description: Mapped[str] = mapped_column(Text, default="")
     visibility: Mapped[str] = mapped_column(String(10), default=Visibility.unknown.value)

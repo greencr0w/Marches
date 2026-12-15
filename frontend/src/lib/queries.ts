@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api } from "./api";
-import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, Digest, Hub, HubPage, Inventory, Item, JournalEntry, Lead, Ledger, LedgerEntry, LootTable, MapSummary, MapView, Member, Notification, Outcome, Quote, Ruleset, SessionSummary, SheetProvider, Shop, Sketch, Tile, Timeline, Trade, Txn, User, WikiPage, WikiRevision, WikiRevisionSummary, WikiSummary } from "./types";
+import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, Digest, Hub, HubPage, Inventory, Item, JournalEntry, Lead, Ledger, LedgerEntry, LootTable, MapSummary, MapView, MarkerPlace, Member, Notification, Outcome, Quote, Ruleset, SessionSummary, SheetProvider, Shop, Sketch, Tile, Timeline, Trade, Txn, User, WikiPage, WikiRevision, WikiRevisionSummary, WikiSummary } from "./types";
 
 const qs = (o: Record<string, string | boolean | undefined>) =>
   new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== false).map(([k, v]) => [k, String(v)]));
@@ -209,6 +209,14 @@ export const useWikiPages = (cid: string, f: WikiFilter = {}, enabled = true) =>
     queryKey: ["wiki", cid, "list", f],
     queryFn: () => api.get<WikiSummary[]>(`/campaigns/${cid}/wiki?${qs({ ...f })}`),
     enabled,
+  });
+
+/** Map markers that link to a wiki page (only those the viewer could see on the map). */
+export const useMarkersLinkingTo = (cid: string, pageId: string | undefined) =>
+  useQuery({
+    queryKey: ["map", "links-to-page", cid, pageId],
+    queryFn: () => api.get<MarkerPlace[]>(`/campaigns/${cid}/markers?page=${pageId}`),
+    enabled: !!pageId,
   });
 
 export const useWikiPage = (cid: string, id: string | undefined) =>

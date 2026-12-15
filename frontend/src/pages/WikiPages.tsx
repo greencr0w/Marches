@@ -8,6 +8,7 @@ import { forceLayout } from "../lib/layout";
 import {
   useAction,
   useMapView,
+  useMarkersLinkingTo,
   useMaps,
   useWikiCategories,
   useWikiGraph,
@@ -207,6 +208,7 @@ export function WikiView() {
   const { pageId } = useParams() as { pageId: string };
   const page = useWikiPage(c.id, pageId);
   const all = useWikiPages(c.id);
+  const markersHere = useMarkersLinkingTo(c.id, pageId);
   const nav = useNavigate();
   const isDm = c.my_role !== "player";
   const remove = useAction(() => api.del(`/wiki/${pageId}`), [["wiki", c.id]]);
@@ -216,6 +218,7 @@ export function WikiView() {
   const p = page.data;
   const titles = new Map((all.data ?? []).map((x) => [x.id, x.title]));
   const hexRefs = p.refs.filter((r) => r.type === "hex");
+  const places = markersHere.data ?? [];
 
   return (
     <div className="mx-auto grid max-w-5xl gap-4 p-4 lg:grid-cols-[1fr_16rem]">
@@ -306,8 +309,20 @@ export function WikiView() {
             ))}
           </dl>
         )}
-        {hexRefs.length > 0 && (
+        {(hexRefs.length > 0 || places.length > 0) && (
           <SideList title="On the map">
+            {places.map((m) => (
+              <li key={m.id}>
+                <Link
+                  className="underline"
+                  to={`/c/${c.id}/map?map=${m.map_id}&${m.map_kind === "image" ? `pin=${m.id}` : `at=${m.q},${m.r}`}`}
+                  title={`Show on ${m.map_name}`}
+                >
+                  {m.label}
+                </Link>{" "}
+                <span className="text-xs text-ink-500">({m.map_name})</span>
+              </li>
+            ))}
             {hexRefs.map((h) => (
               <li key={h.id}>
                 <Link className="underline" to={`/c/${c.id}/journal?hex=${h.id}`} title="Chronicle entries for this hex">

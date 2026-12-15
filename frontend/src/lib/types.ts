@@ -106,6 +106,20 @@ export interface Marker {
   link_map_name: string | null;
   link_entry_id: string | null;
   link_entry_title: string | null;
+  link_page_id: string | null;
+  link_page_title: string | null;
+}
+
+/** A marker that links to a wiki page, for the page's "On the map" list. */
+export interface MarkerPlace {
+  id: string;
+  label: string;
+  kind: Marker["kind"];
+  map_id: string;
+  map_name: string;
+  map_kind: MapSummary["kind"];
+  q: number;
+  r: number;
 }
 
 export interface MapView {
