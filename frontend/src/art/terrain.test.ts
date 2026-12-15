@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { contrast } from "../theme/contrast";
 import { THEMES } from "../theme/palettes";
 import { GAME_ICONS, ICON_AUTHORS } from "./gameIcons.generated";
-import { CATEGORY_ART, MAP_WASH, MARKER_ART, TERRAIN_SHADE, TILE_ART, terrainArt } from "./terrain";
+import { MARKER_ART, MARKER_SYMBOLS } from "./markers";
+import { CATEGORY_ART, MAP_WASH, TERRAIN_SHADE, TILE_ART, terrainArt } from "./terrain";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 
@@ -57,7 +58,7 @@ describe("terrain art", () => {
 
   it("only uses bundled icons, each with a credited author", () => {
     const used = [...Object.values(TILE_ART), ...Object.values(CATEGORY_ART)].map((a) => a.icon);
-    for (const icon of [...used, ...Object.values(MARKER_ART)]) expect(GAME_ICONS[icon], icon).toBeDefined();
+    for (const icon of [...used, ...Object.values(MARKER_ART), ...Object.values(MARKER_SYMBOLS).map((s) => s.icon)]) expect(GAME_ICONS[icon], icon).toBeDefined();
     for (const icon of Object.keys(GAME_ICONS)) expect(ICON_AUTHORS[icon as keyof typeof GAME_ICONS]).toBeTruthy();
   });
 

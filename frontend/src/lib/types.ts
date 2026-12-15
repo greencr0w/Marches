@@ -98,6 +98,8 @@ export interface Marker {
   x: number | null;
   y: number | null;
   kind: "settlement" | "dungeon" | "landmark" | "poi" | "party";
+  /** What exactly it is (city, hamlet, cave...): an id in MARKER_SYMBOLS, or null for the kind's icon. */
+  symbol: string | null;
   label: string;
   description: string;
   visibility: Visibility;
@@ -115,6 +117,7 @@ export interface MarkerPlace {
   id: string;
   label: string;
   kind: Marker["kind"];
+  symbol: string | null;
   map_id: string;
   map_name: string;
   map_kind: MapSummary["kind"];
