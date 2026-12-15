@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import utcnow
 from app.modules.characters.models import Character, CharacterStatus
-from app.modules.ledger.models import GOLD, XP, Currency, EntryKind, LedgerEntry
+from app.modules.ledger.models import GOLD, LEVELS, XP, Currency, EntryKind, LedgerEntry
 
 
 def ensure_system_currencies(db: Session, campaign_id: uuid.UUID) -> None:
@@ -18,6 +18,9 @@ def ensure_system_currencies(db: Session, campaign_id: uuid.UUID) -> None:
                         position=0))
     if GOLD not in have:
         db.add(Currency(campaign_id=campaign_id, key=GOLD, name="Gold", system=True, position=1))
+    if LEVELS not in have:
+        db.add(Currency(campaign_id=campaign_id, key=LEVELS, name="Milestone levels", system=True,
+                        transferable=False, position=2))
 
 
 def currencies(db: Session, campaign_id: uuid.UUID) -> list[Currency]:

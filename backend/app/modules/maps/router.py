@@ -10,6 +10,7 @@ from app.core.db import utcnow
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
 from app.core.events import publish
 from app.modules.campaigns.models import Role
+from app.modules.journals.models import EntryKind, EntryStatus, JournalEntry
 from app.modules.maps.hexgrid import in_bounds
 from app.modules.maps.models import HexCell, HexMap, MapMarker, TileDefinition, Visibility
 from app.modules.maps.schemas import (
@@ -29,6 +30,7 @@ from app.modules.maps.schemas import (
     TilePatch,
 )
 from app.modules.media.models import MediaFile
+from app.modules.media.router import image_size
 
 router = APIRouter(tags=["maps"])
 
@@ -43,7 +45,13 @@ def _load_map(db: Session, map_id: uuid.UUID, user) -> tuple[HexMap, Membership]
     return m, mem
 
 
+def _require_hex(hm: HexMap) -> None:
+    if hm.kind != "hex":
+        raise HTTPException(422, "This is a picture map: it has pins, not hexes")
+
+
 def _check_bounds(hm: HexMap, q: int, r: int) -> None:
+    _require_hex(hm)
     if not in_bounds(q, r, hm.orientation, hm.cols, hm.rows):
         raise HTTPException(422, "That hex is outside the map; enlarge the map first")
 
@@ -58,19 +66,56 @@ def _cell_out(c: HexCell, dm: bool) -> CellOut:
 # ---- maps -----------------------------------------------------------------
 
 
+def _summaries(db: Session, maps: list[HexMap], dm: bool) -> list[MapSummary]:
+    """Players only learn which hex a close-up belongs to once that hex is revealed to them."""
+    out = [MapSummary.model_validate(hm) for hm in maps]
+    if dm:
+        return out
+    linked = [s for s in out if s.parent_map_id]
+    if linked:
+        wanted = {(s.parent_map_id, s.parent_q, s.parent_r) for s in linked}
+        seen = set(db.execute(
+            select(HexCell.map_id, HexCell.q, HexCell.r).join(HexMap, HexMap.id == HexCell.map_id).where(
+                HexMap.visible_to_players.is_(True), HexCell.visibility == Visibility.revealed.value,
+                tuple_(HexCell.map_id, HexCell.q, HexCell.r).in_(list(wanted)))).all())
+        for s in linked:
+            if (s.parent_map_id, s.parent_q, s.parent_r) not in seen:
+                s.parent_map_id = s.parent_q = s.parent_r = None
+    return out
+
+
+def _validate_map_links(db: Session, hm: HexMap) -> None:
+    if hm.kind == "image":
+        img = db.get(MediaFile, hm.image_id) if hm.image_id else None
+        if img is None or img.campaign_id != hm.campaign_id or img.kind != "map":
+            raise HTTPException(422, "A picture map needs an uploaded map picture")
+        hm.image_width, hm.image_height = image_size(img)
+    elif hm.image_id is not None:
+        raise HTTPException(422, "Only picture maps have a picture")
+    parent = (hm.parent_map_id, hm.parent_q, hm.parent_r)
+    if any(v is not None for v in parent):
+        if any(v is None for v in parent):
+            raise HTTPException(422, "Linking to a hex needs the map and both coordinates")
+        pm = db.get(HexMap, hm.parent_map_id)
+        if pm is None or pm.campaign_id != hm.campaign_id or pm.id == hm.id:
+            raise HTTPException(422, "Unknown parent map")
+        _check_bounds(pm, hm.parent_q, hm.parent_r)
+
+
 @router.get("/campaigns/{campaign_id}/maps", response_model=list[MapSummary])
-def list_maps(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> list[HexMap]:
+def list_maps(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> list[MapSummary]:
     m = get_membership(db, campaign_id, user)
     q = select(HexMap).where(HexMap.campaign_id == campaign_id)
     if not m.is_dm:
         q = q.where(HexMap.visible_to_players.is_(True))
-    return list(db.scalars(q.order_by(HexMap.created_at)))
+    return _summaries(db, list(db.scalars(q.order_by(HexMap.created_at))), m.is_dm)
 
 
 @router.post("/campaigns/{campaign_id}/maps", response_model=MapSummary, status_code=201)
 def create_map(campaign_id: uuid.UUID, body: MapIn, user: CurrentUser, db: DB) -> HexMap:
     require(get_membership(db, campaign_id, user), Role.dm)
     hm = HexMap(campaign_id=campaign_id, **body.model_dump())
+    _validate_map_links(db, hm)
     db.add(hm)
     db.flush()
     audit(db, "map.create", actor_id=user.id, campaign_id=campaign_id, target_type="map", target_id=hm.id)
@@ -85,8 +130,9 @@ def update_map(map_id: uuid.UUID, body: MapPatch, user: CurrentUser, db: DB) -> 
     changes = body.model_dump(exclude_unset=True)
     for k, v in changes.items():
         setattr(hm, k, v)
+    _validate_map_links(db, hm)
     audit(db, "map.update", actor_id=user.id, campaign_id=hm.campaign_id, target_type="map", target_id=hm.id,
-          **changes)
+          **{k: str(v) if isinstance(v, uuid.UUID) else v for k, v in changes.items()})
     db.commit()
     publish(hm.campaign_id, "map.updated", map_id=hm.id)
     return hm
@@ -105,15 +151,15 @@ def get_map(map_id: uuid.UUID, user: CurrentUser, db: DB, as_player: bool = Fals
         mq = mq.where(MapMarker.visibility == Visibility.revealed.value)
     cells = list(db.scalars(cq))
     markers = list(db.scalars(mq))
-    if not dm:
+    if not dm and hm.kind == "hex":
         # A revealed marker on a hex players can't see would give the hex away.
         seen = {(c.q, c.r) for c in cells}
         markers = [mk for mk in markers if (mk.q, mk.r) in seen]
     return MapView(
-        map=MapSummary.model_validate(hm),
+        map=_summaries(db, [hm], dm)[0],
         is_dm_view=dm,
         cells=[_cell_out(c, dm) for c in cells],
-        markers=[MarkerOut.model_validate(mk) for mk in markers],
+        markers=_markers_out(db, markers, m, dm),
     )
 
 
@@ -221,6 +267,7 @@ def reveal_cells(map_id: uuid.UUID, body: RevealIn, user: CurrentUser, db: DB) -
     """Reveal (or re-fog) placed hexes in bulk, e.g. after a session. DM-only hexes are skipped."""
     hm, m = _load_map(db, map_id, user)
     require(m, Role.dm)
+    _require_hex(hm)
     wanted = {(c.q, c.r) for c in body.cells}
     cond = or_(*[(HexCell.q == q) & (HexCell.r == r) for q, r in wanted])
     cells = list(db.scalars(select(HexCell).where(HexCell.map_id == map_id, cond)))
@@ -246,46 +293,100 @@ def reveal_cells(map_id: uuid.UUID, body: RevealIn, user: CurrentUser, db: DB) -
 # ---- markers --------------------------------------------------------------
 
 
+def _markers_out(db: Session, markers: list[MapMarker], mem: Membership, dm: bool) -> list[MarkerOut]:
+    """Each marker with its links, keeping only links the viewer could follow: a hidden map or a
+    chronicle entry they can't read is left out, so its name never reaches them."""
+    from app.modules.journals.router import _visible_filter
+
+    map_ids = {mk.link_map_id for mk in markers if mk.link_map_id}
+    entry_ids = {mk.link_entry_id for mk in markers if mk.link_entry_id}
+    maps, entries = {}, {}
+    if map_ids:
+        q = select(HexMap.id, HexMap.name).where(HexMap.id.in_(map_ids))
+        if not dm:
+            q = q.where(HexMap.visible_to_players.is_(True))
+        maps = dict(db.execute(q).all())
+    if entry_ids:
+        q = select(JournalEntry.id, JournalEntry.title).where(JournalEntry.id.in_(entry_ids))
+        if dm or not mem.is_dm:
+            q = q.where(_visible_filter(mem))
+        else:  # a DM previewing the player view: what any other player could read
+            q = q.where(JournalEntry.kind.in_([EntryKind.recollection.value, EntryKind.official.value]),
+                        JournalEntry.status == EntryStatus.approved.value)
+        entries = dict(db.execute(q).all())
+    out = []
+    for mk in markers:
+        o = MarkerOut(id=mk.id, q=mk.q, r=mk.r, x=mk.x, y=mk.y, kind=mk.kind, label=mk.label,
+                      description=mk.description, visibility=mk.visibility)
+        if mk.link_map_id in maps:
+            o.link_map_id, o.link_map_name = mk.link_map_id, maps[mk.link_map_id]
+        if mk.link_entry_id in entries:
+            o.link_entry_id, o.link_entry_title = mk.link_entry_id, entries[mk.link_entry_id]
+        out.append(o)
+    return out
+
+
+def _place_marker(db: Session, hm: HexMap, mk: MapMarker) -> None:
+    """Check where a marker sits and what it links to."""
+    if hm.kind == "image":
+        if mk.x is None or mk.y is None:
+            raise HTTPException(422, "A pin on a picture map needs x and y")
+        mk.q = mk.r = 0
+    else:
+        if mk.x is not None or mk.y is not None:
+            raise HTTPException(422, "Markers on hex maps are placed by hex, not x and y")
+        _check_bounds(hm, mk.q, mk.r)
+    if mk.link_map_id is not None:
+        target = db.get(HexMap, mk.link_map_id)
+        if target is None or target.campaign_id != hm.campaign_id or target.id == hm.id:
+            raise HTTPException(422, "Unknown map to link to")
+    if mk.link_entry_id is not None:
+        e = db.get(JournalEntry, mk.link_entry_id)
+        if e is None or e.campaign_id != hm.campaign_id:
+            raise HTTPException(422, "Unknown chronicle entry to link to")
+
+
 @router.post("/maps/{map_id}/markers", response_model=MarkerOut, status_code=201)
-def create_marker(map_id: uuid.UUID, body: MarkerIn, user: CurrentUser, db: DB) -> MapMarker:
+def create_marker(map_id: uuid.UUID, body: MarkerIn, user: CurrentUser, db: DB) -> MarkerOut:
     hm, m = _load_map(db, map_id, user)
     require(m, Role.dm)
-    _check_bounds(hm, body.q, body.r)
     mk = MapMarker(map_id=map_id, **body.model_dump())
+    _place_marker(db, hm, mk)
     db.add(mk)
     db.flush()
     audit(db, "map.marker.create", actor_id=user.id, campaign_id=hm.campaign_id, target_type="marker",
           target_id=mk.id)
     db.commit()
     publish(hm.campaign_id, "map.updated", map_id=map_id)
-    return mk
+    return _markers_out(db, [mk], m, True)[0]
 
 
-def _load_marker(db: Session, marker_id: uuid.UUID, user) -> tuple[MapMarker, HexMap]:
+def _load_marker(db: Session, marker_id: uuid.UUID, user) -> tuple[MapMarker, HexMap, Membership]:
     mk = db.get(MapMarker, marker_id)
     if mk is None:
         raise HTTPException(404, "Marker not found")
     hm, m = _load_map(db, mk.map_id, user)
     require(m, Role.dm)
-    return mk, hm
+    return mk, hm, m
 
 
 @router.patch("/markers/{marker_id}", response_model=MarkerOut)
-def update_marker(marker_id: uuid.UUID, body: MarkerPatch, user: CurrentUser, db: DB) -> MapMarker:
-    mk, hm = _load_marker(db, marker_id, user)
+def update_marker(marker_id: uuid.UUID, body: MarkerPatch, user: CurrentUser, db: DB) -> MarkerOut:
+    mk, hm, m = _load_marker(db, marker_id, user)
     changes = body.model_dump(exclude_unset=True)
     for k, v in changes.items():
         setattr(mk, k, v)
+    _place_marker(db, hm, mk)
     audit(db, "map.marker.update", actor_id=user.id, campaign_id=hm.campaign_id, target_type="marker",
           target_id=mk.id, fields=sorted(changes))
     db.commit()
     publish(hm.campaign_id, "map.updated", map_id=hm.id)
-    return mk
+    return _markers_out(db, [mk], m, True)[0]
 
 
 @router.delete("/markers/{marker_id}", status_code=204)
 def delete_marker(marker_id: uuid.UUID, user: CurrentUser, db: DB) -> None:
-    mk, hm = _load_marker(db, marker_id, user)
+    mk, hm, _ = _load_marker(db, marker_id, user)
     db.delete(mk)
     audit(db, "map.marker.delete", actor_id=user.id, campaign_id=hm.campaign_id, target_type="marker",
           target_id=mk.id)

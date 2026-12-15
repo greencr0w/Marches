@@ -53,6 +53,21 @@ test("DM and player main flows", async ({ browser }) => {
     clear: [],
   });
 
+  // ---- DM: a picture map (a town plan) with a pin --------------------------------------------
+  // 1x1 PNG: the pin flow doesn't care what the picture shows.
+  const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  await dm.getByTitle("New map").click();
+  await dm.getByLabel("New map name").fill("Thornwick");
+  await dm.getByText("Picture with pins").click();
+  await dm.getByLabel("Map picture").setInputFiles({ name: "town.png", mimeType: "image/png", buffer: tinyPng });
+  await dm.getByRole("button", { name: "Create map" }).click();
+  await dm.getByRole("button", { name: "+ Add pin" }).click();
+  const pic = (await dm.locator("svg[role=application]").boundingBox())!;
+  await dm.mouse.click(pic.x + pic.width / 2, pic.y + pic.height / 2);
+  await dm.getByLabel("Marker name").fill("Old well");
+  await dm.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(dm.locator("aside").getByText("Old well").first()).toBeVisible();
+
   // ---- DM: an adventure with two seats --------------------------------------------------------
   const start = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10) + "T19:30";
   const adv = await api<{ id: string }>(dmCtx, "POST", `/campaigns/${camp.id}/adventures`, {
@@ -86,6 +101,19 @@ test("DM and player main flows", async ({ browser }) => {
   await player.goto(`/c/${camp.id}/map`);
   await expect(player.locator("svg[role=application]")).toBeVisible();
   await expect(player).toHaveTitle(/World map/);
+  // Player cartography: mark a suspected site on an explored hex and send it to the DMs.
+  await player.getByRole("button", { name: "Mark a suspected site" }).click();
+  await player.locator("svg[role=application]").press("Enter");
+  await player.getByLabel("Sketch name").fill("Wolf den");
+  await player.getByRole("button", { name: "Send to DMs" }).click();
+  await expect(player.getByText("(site, waiting for a DM)")).toBeVisible();
+  // Saving a picture gives a real PNG of what the player can see.
+  await player.getByText("Save picture", { exact: true }).click();
+  const download = player.waitForEvent("download");
+  await player.getByRole("button", { name: "PNG image" }).click();
+  const png = await (await download).createReadStream();
+  const head: Buffer = await new Promise((resolve) => png.once("data", (b) => resolve(b as Buffer)));
+  expect(head.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
 
   // ---- Phone: the campaign menu folds away -------------------------------------------------
   const phone = await browser.newContext({ ...devices["iPhone 13"], storageState: await pCtx.storageState() });

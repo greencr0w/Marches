@@ -4,6 +4,7 @@ from datetime import timedelta
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import func, or_, select, type_coerce
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -52,14 +53,13 @@ from app.modules.adventures.service import (
 )
 from app.modules.campaigns.models import CampaignMember, Role
 from app.modules.characters.models import Character, CharacterStatus
-from app.modules.characters.progress import xp_totals
+from app.modules.characters.progress import levels
 from app.modules.discord.outbox import enqueue
 from app.modules.hubs.gating import evaluate, players_can_see, validate_prereqs, visible_ids
 from app.modules.hubs.models import Hub
 from app.modules.maps.models import HexCell, HexMap
 from app.modules.notifications.service import flush_events, notify
 from app.modules.users.models import User
-from app.rulesets import get_ruleset
 
 router = APIRouter(tags=["adventures"])
 
@@ -129,7 +129,6 @@ class _Lookups:
         self.chars = {c.id: c for c in db.scalars(select(Character).where(Character.id.in_(ids)))} if ids else {}
         uids = {s.user_id for s in signups}
         self.users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(uids)))} if uids else {}
-        self.xp = xp_totals(db, list(self.chars.values()))
 
 
 def _signup_out(
@@ -139,8 +138,8 @@ def _signup_out(
     if not signups:
         return []
     lk = lookups or _Lookups(db, signups)
-    chars, users, xp = lk.chars, lk.users, lk.xp
-    ruleset = get_ruleset(m.campaign.ruleset_key)
+    chars, users = lk.chars, lk.users
+    lv = levels(db, m.campaign, list(chars.values()))
     fair = fairness(db, adv.campaign_id, {s.user_id for s in signups}) if with_fairness else {}
     needs_order = any(s.status == SignupStatus.waitlisted.value for s in signups)
     order = {s.id: i + 1 for i, s in enumerate(waitlist(db, adv))} if needs_order else {}
@@ -150,7 +149,7 @@ def _signup_out(
         ch = chars[s.character_id]
         out.append(SignupOut(
             id=s.id, user_id=s.user_id, user_name=users[s.user_id].display_name, character_id=ch.id,
-            character_name=ch.name, character_level=ruleset.level_for_xp(xp[ch.id]), portrait_id=ch.portrait_id,
+            character_name=ch.name, character_level=lv[ch.id], portrait_id=ch.portrait_id,
             status=s.status, note=s.note, queued_at=s.queued_at, waitlist_position=order.get(s.id),
             fairness=Fairness(**fair[s.user_id]) if with_fairness else None,
             can_withdraw=(s.user_id == m.user.id or manage) and s.status in ACTIVE_SIGNUP,
@@ -506,7 +505,7 @@ def sign_up(adv_id: uuid.UUID, body: SignupIn, user: CurrentUser, db: DB) -> Adv
         raise HTTPException(422, "Choose one of your own characters")
     if ch.status != CharacterStatus.active.value:
         raise HTTPException(409, "Only active characters can sign up")
-    level = get_ruleset(m.campaign.ruleset_key).level_for_xp(xp_totals(db, [ch])[ch.id])
+    level = levels(db, m.campaign, [ch])[ch.id]
     if not adv.level_min <= level <= adv.level_max:
         raise HTTPException(409, f"This adventure is for levels {adv.level_min}-{adv.level_max}")
     check_conflict(db, adv, ch.id)
@@ -604,10 +603,8 @@ def get_availability(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> Avail
 @router.put("/campaigns/{campaign_id}/availability", response_model=AvailabilityOut)
 def set_availability(campaign_id: uuid.UUID, body: AvailabilityIn, user: CurrentUser, db: DB) -> AvailabilityOut:
     m = get_membership(db, campaign_id, user)
-    row = db.scalar(select(Availability).filter_by(campaign_id=campaign_id, user_id=user.id))
-    if row is None:
-        row = Availability(campaign_id=campaign_id, user_id=user.id)
-        db.add(row)
-    row.slots = body.slots
+    # Upsert: the grid saves as you click, so two saves can arrive together for a new row.
+    stmt = pg_insert(Availability).values(id=uuid.uuid4(), campaign_id=campaign_id, user_id=user.id, slots=body.slots)
+    db.execute(stmt.on_conflict_do_update(index_elements=["campaign_id", "user_id"], set_={"slots": body.slots, "updated_at": utcnow()}))
     db.commit()
     return _availability(db, m)
