@@ -2,10 +2,11 @@ import { useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { InventoryPanel } from "../components/Inventory";
 import { LedgerPanel } from "../components/Ledger";
+import { SectionPrivacy, SheetBlock, SheetHistory, SheetImportBox, SheetRefresh, SheetReportPanel, SheetReviewPanel } from "../components/Sheet";
 import { CharStatusBadge, ErrorText, Portrait } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction, useAttributeDefs, useCharacter, useMe, useMembers, useRulesets } from "../lib/queries";
-import type { AttrValue, AttributeDef, Campaign, Character } from "../lib/types";
+import type { AttrValue, AttributeDef, Campaign, Character, SheetImport } from "../lib/types";
 
 export default function CharacterPage() {
   const c = useOutletContext<Campaign>();
@@ -40,8 +41,16 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
           </div>
           <p className="text-ink-700">{[x.ancestry, x.char_class, x.background].filter(Boolean).join(" · ")}</p>
           <p className="text-sm">
-            <span className="font-semibold">Level {x.level}</span> · {x.xp.toLocaleString()} XP
-            <XpBar campaign={campaign} xp={x.xp} level={x.level} />
+            <span className="font-semibold">Level {x.level}</span>
+            {campaign.progression === "milestone" ? (
+              <span className="text-ink-500"> · milestone levelling</span>
+            ) : (
+              <>
+                {" "}
+                · {x.xp.toLocaleString()} XP
+                <XpBar campaign={campaign} xp={x.xp} level={x.level} />
+              </>
+            )}
           </p>
           <p className="text-sm text-ink-500">Played by {x.owner_name ?? "nobody yet"}</p>
           {x.sheet_url && (
@@ -58,7 +67,22 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
         </p>
       )}
 
-      {x.can_review && <ReviewPanel ch={x} />}
+      {x.sheet_report && (x.status === "pending" || x.status === "rejected") && <SheetReportPanel report={x.sheet_report} />}
+
+      {x.can_review && <ReviewPanel campaign={campaign} ch={x} />}
+
+      {x.sheet_review && <SheetReviewPanel ch={x} isDm={isDm} />}
+
+      {x.sheet && <SheetBlock sheet={x.sheet} syncedAt={x.sheet_synced_at} marchesLevel={x.can_edit ? x.level : undefined} />}
+
+      {x.can_edit && !["retired", "deceased"].includes(x.status) && (
+        <section className="card space-y-2">
+          <SheetRefresh ch={x} />
+          {x.sheet_provider && <SheetHistory ch={x} />}
+        </section>
+      )}
+
+      {x.can_edit && <SectionPrivacy ch={x} />}
 
       {defs.data && defs.data.length > 0 && (
         <section className="card">
@@ -116,9 +140,13 @@ function formatAttr(v: AttrValue | undefined) {
   return String(v);
 }
 
-function ReviewPanel({ ch }: { ch: Character }) {
+function ReviewPanel({ campaign, ch }: { campaign: Campaign; ch: Character }) {
   const [xp, setXp] = useState(ch.starting_xp);
   const [gold, setGold] = useState(ch.starting_gold);
+  const ladder = useRulesets().data?.find((r) => r.key === campaign.ruleset_key)?.xp_ladder;
+  const rep = ch.sheet_report;
+  // XP that puts the character at the sheet's level (milestone sheets often show 0 XP).
+  const sheetXp = rep && ladder ? Math.max(ladder[Math.min(Math.max(rep.level, 1), ladder.length) - 1], rep.xp) : null;
   const [note, setNote] = useState("");
   const review = useAction(
     (decision: "approve" | "reject") =>
@@ -136,6 +164,17 @@ function ReviewPanel({ ch }: { ch: Character }) {
           Starting gold <input className="input w-28" type="number" min={0} value={gold} onChange={(e) => setGold(+e.target.value)} />
         </label>
       </div>
+      {rep && sheetXp !== null && (
+        <button
+          className="text-sm text-moss-700 underline"
+          onClick={() => {
+            setXp(sheetXp);
+            setGold(rep.gold);
+          }}
+        >
+          Use the sheet's values: level {rep.level} ({sheetXp.toLocaleString()} XP) and {rep.gold.toLocaleString()} gp
+        </button>
+      )}
       <p className="text-xs text-ink-500">These lock on approval. Later changes go through rewards.</p>
       <input className="input" placeholder="Note to the player (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
       <div className="flex gap-2">
@@ -210,6 +249,20 @@ function CharacterForm({ campaign, existing, onDone }: { campaign: Campaign; exi
   const [portrait, setPortrait] = useState<string | null>(existing?.portrait_id ?? null);
   const [placeholder, setPlaceholder] = useState(false);
   const [owner, setOwner] = useState(existing?.owner_id ?? me.id);
+  const [importId, setImportId] = useState<string | null>(null);
+  const onImported = (i: SheetImport) => {
+    setF((cur) => ({
+      ...cur,
+      name: i.prefill.name || cur.name,
+      ancestry: i.prefill.ancestry || cur.ancestry,
+      char_class: i.prefill.char_class || cur.char_class,
+      background: i.prefill.background || cur.background,
+      sheet_url: i.prefill.sheet_url || cur.sheet_url,
+      biography: cur.biography || i.prefill.biography,
+    }));
+    if (i.portrait_id) setPortrait((cur) => cur ?? i.portrait_id);
+    setImportId(i.id);
+  };
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
   const upload = useAction((file: File) => api.upload<{ id: string }>(`/campaigns/${campaign.id}/media/portraits`, file), []);
@@ -223,6 +276,7 @@ function CharacterForm({ campaign, existing, onDone }: { campaign: Campaign; exi
     return api.post<Character>(`/campaigns/${campaign.id}/characters`, {
       ...body,
       is_placeholder: placeholder,
+      import_id: importId ?? undefined,
       owner_id: isDm && owner !== me.id ? owner : undefined,
     });
   }, [["characters"]]);
@@ -238,6 +292,7 @@ function CharacterForm({ campaign, existing, onDone }: { campaign: Campaign; exi
       {!existing && !isDm && !campaign.char_auto_approve && (
         <p className="text-sm text-ink-500">A DM will review your character before it can join adventures.</p>
       )}
+      {!existing && <SheetImportBox campaign={campaign} onImported={onImported} />}
       <div className="card space-y-3">
         <div className="flex items-center gap-3">
           <Portrait id={portrait} name={f.name || "?"} size={72} />

@@ -49,6 +49,12 @@ def adventure_payload(db: Session, adv: Adventure, camp: Campaign) -> dict:
     forum = c.get("adventure_forum_id")
     if not forum or (adv.status == AdventureStatus.draft.value and not adv.discord_message_id):
         return SKIP
+    if not adv.discord_message_id:
+        # Never post a hub-gated adventure the players haven't unlocked yet: the forum is public.
+        from app.modules.hubs.gating import evaluate, players_can_see
+
+        if not players_can_see(adv, evaluate(db, [adv])[adv.id]):
+            return SKIP
     n_conf = confirmed_count(db, adv)
     n_wait = len(waitlist(db, adv))
     st = state(adv, n_conf)
@@ -144,8 +150,10 @@ def character_payload(db: Session, ch: Character, camp: Campaign) -> dict:
     lines = [f"**{ch.name}**" + (f" — {who}" if who else ""), f"Player: {mention(owner)}"]
     if ch.sheet_url:
         lines.append(f"Sheet: {ch.sheet_url}")
-    if ch.biography:
+    if ch.biography and "biography" not in (ch.hidden_sections or []):
         lines += ["", _clip(ch.biography, 1000)]
+    if (ch.system_data or {}).get("sheet_review"):
+        lines += ["", "**Sheet changes are waiting for a DM** (level, class or new magic items)."]
     if ch.review_note and ch.status == CharacterStatus.rejected.value:
         lines += ["", f"**DM note:** {_clip(ch.review_note, 400)}"]
     lines += ["", f"Status: **{CHAR_LABEL.get(ch.status, ch.status)}** · [Open in Marches]({link})"]

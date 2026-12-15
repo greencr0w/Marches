@@ -1,5 +1,8 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { MapArtDefs, terrainFill } from "../art/MapArt";
+import { MARKER_ART, terrainArt } from "../art/terrain";
 import { mediaUrl } from "../lib/api";
+import { download, fileStem, fitSize, standaloneSvg, svgToPng } from "../lib/exportSvg";
 import {
   type Axial,
   axialToOffset,
@@ -10,20 +13,26 @@ import {
   neighbours,
   offsetToAxial,
   pixelToAxial,
+  routeRuns,
   toPixel,
   visibleRange,
 } from "../lib/hex";
-import type { Cell, MapSummary, Marker, Tile } from "../lib/types";
+import type { Cell, MapSummary, Marker, Sketch, Tile } from "../lib/types";
 
 const SIZE = 40; // hex radius in SVG units
-// Map chrome follows the active theme; tile art, tile colours and anything drawn on a
-// tile stay theme-independent so maps look the same to everyone.
+// Woodcut style (src/art): every colour comes from the active theme. Tile colours are
+// blended into the theme's map colour, so terrain stays recognisable but each colourway
+// gets its own feel. Uploaded tile images are drawn as-is.
 const FOG = "var(--th-fog)";
 const GRID = "color-mix(in oklab, var(--th-t700) 22%, transparent)";
 const FOG_EDGE = "color-mix(in oklab, var(--th-t700) 30%, transparent)";
 const SELECT = "var(--th-d600)";
-const LABEL_HALO = "rgba(251,247,238,0.85)";
-const MARKER_ICON: Record<Marker["kind"], string> = { settlement: "⌂", dungeon: "☗", landmark: "◆", poi: "●" };
+const INK = "var(--th-t900)";
+const EDGE = "color-mix(in oklab, var(--th-t900) 55%, transparent)";
+const RIM = "rgba(0,0,0,0.22)";
+const HALO = "color-mix(in oklab, var(--th-s50) 85%, transparent)";
+/** Where terrain icons sit in a hex: [dx, dy, size as a fraction of the hex radius]. */
+const ICON_SPOTS = { 1: [[0, 0, 0.9]], 2: [[-10, -7, 0.66], [10, 7, 0.66]] } as const;
 // Below these on-screen hex sizes (px) we skip detail nobody could read anyway.
 const MIN_PX_LABELS = 26;
 const MIN_PX_GLYPHS = 12;
@@ -46,6 +55,21 @@ interface Props {
   };
   /** Spoken to screen readers when the keyboard cursor moves. */
   describe?: (a: Axial) => string;
+  /** Player cartography: routes and suspected sites, drawn in their own hand-drawn style. */
+  sketches?: Sketch[];
+  /** Hexes ("q,r") that have a close-up map the viewer can open. */
+  closeUps?: Set<string>;
+  /** The route or site being drawn right now. */
+  draft?: { kind: Sketch["kind"]; points: Axial[] } | null;
+  /** Actions the page can trigger: saving a picture, jumping to a hex. */
+  controls?: Ref<HexMapControls>;
+}
+
+export interface HexMapControls {
+  /** Download the whole map as the viewer sees it (never more than the API sent). */
+  exportImage: (format: "png" | "svg") => Promise<void>;
+  /** Move the keyboard cursor to a hex and scroll it into view. */
+  goTo: (a: Axial) => void;
 }
 
 interface View {
@@ -56,9 +80,11 @@ interface View {
 }
 
 export default function HexMap(props: Props) {
-  const { map, cells, markers, tiles, dmView, selected, showCoords, onHexClick, painting, describe } = props;
+  const { map, cells, markers, tiles, dmView, selected, showCoords, onHexClick, painting, describe, controls, sketches, draft, closeUps } = props;
   const o = map.orientation;
   const hexPoints = useMemo(() => corners(SIZE, o).map((p) => p.join(",")).join(" "), [o]);
+  // Inset outline whose outer edge meets the hex edge: a cheap bevel with no clip-path.
+  const rimPoints = useMemo(() => corners(SIZE - 2.5, o).map((p) => p.join(",")).join(" "), [o]);
   const cellByKey = useMemo(() => new Map(cells.map((c) => [key(c.q, c.r), c])), [cells]);
 
   // Fit the content on first load / when the map changes.
@@ -78,6 +104,9 @@ export default function HexMap(props: Props) {
 
   const [view, setView] = useState<View>(bounds);
   useEffect(() => setView(bounds), [bounds]);
+  // While saving a picture the whole map is drawn at full detail, then the view goes back.
+  const [exportBox, setExportBox] = useState<View | null>(null);
+  const shown = exportBox ?? view;
 
   const svgRef = useRef<SVGSVGElement>(null);
   const [pxPerUnit, setPxPerUnit] = useState(1);
@@ -91,9 +120,9 @@ export default function HexMap(props: Props) {
   const range = useMemo(() => {
     const step = SIZE * 4;
     const snap = (n: number) => Math.floor(n / step) * step;
-    const v = { x: snap(view.x) - step, y: snap(view.y) - step, w: view.w + step * 3, h: view.h + step * 3 };
+    const v = { x: snap(shown.x) - step, y: snap(shown.y) - step, w: shown.w + step * 3, h: shown.h + step * 3 };
     return { ...visibleRange(v, SIZE, o, map.cols, map.rows), box: v };
-  }, [view.x, view.y, view.w, view.h, o, map.cols, map.rows]);
+  }, [shown.x, shown.y, shown.w, shown.h, o, map.cols, map.rows]);
 
   // ---- pointer input: pan, pinch-zoom, click, paint strokes --------------------------------
 
@@ -272,7 +301,9 @@ export default function HexMap(props: Props) {
     return [...fog.values()];
   }, [dmView, cells, cellByKey]);
 
-  const detail = { labels: hexPx >= MIN_PX_LABELS, glyphs: hexPx >= MIN_PX_GLYPHS, grid: hexPx >= MIN_PX_EMPTY_GRID };
+  const detail = exportBox
+    ? { labels: true, glyphs: true, grid: true }
+    : { labels: hexPx >= MIN_PX_LABELS, glyphs: hexPx >= MIN_PX_GLYPHS, grid: hexPx >= MIN_PX_EMPTY_GRID };
   const inBox = (a: Axial) => {
     const [x, y] = toPixel(a, SIZE, o);
     const b = range.box;
@@ -308,12 +339,61 @@ export default function HexMap(props: Props) {
   );
   const visibleFog = useMemo(() => fogRing.filter(inBox), [fogRing, range.box]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ---- picture export ----------------------------------------------------------------------
+
+  const exportDrawn = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (exportBox && exportDrawn.current) {
+      const done = exportDrawn.current;
+      exportDrawn.current = null;
+      done();
+    }
+  }, [exportBox]);
+
+  useImperativeHandle(controls, () => ({
+    async exportImage(format) {
+      // Everything placed (DM) or everything known plus its fog edge (players); a blank
+      // DM map exports its editable area.
+      const hexes = dmView ? (cells.length ? cells : corners4(map.cols, map.rows, o)) : [...cells, ...fogRing];
+      if (!hexes.length) throw new Error("Nothing on this map to save yet");
+      const pts = hexes.map((a) => toPixel(a, SIZE, o));
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      const pad = SIZE * 1.5;
+      const box = {
+        x: Math.min(...xs) - pad,
+        y: Math.min(...ys) - pad,
+        w: Math.max(...xs) - Math.min(...xs) + pad * 2,
+        h: Math.max(...ys) - Math.min(...ys) + pad * 2,
+      };
+      await new Promise<void>((resolve) => {
+        exportDrawn.current = resolve;
+        setExportBox(box);
+      });
+      try {
+        const size = fitSize(box.w, box.h, 2);
+        const markup = await standaloneSvg(svgRef.current!, box, size, map.name);
+        const stem = `${fileStem(map.name)}${dmView ? "-dm" : ""}`;
+        if (format === "svg") download(new Blob([markup], { type: "image/svg+xml" }), `${stem}.svg`);
+        else download(await svgToPng(markup, size), `${stem}.png`);
+      } finally {
+        setExportBox(null);
+      }
+    },
+    goTo(a) {
+      setCursor(a);
+      centreOn(a);
+      setAnnounce(describe?.(a) ?? "");
+      svgRef.current?.focus();
+    },
+  }));
+
   return (
     <>
       <svg
         ref={svgRef}
         className={`h-full w-full touch-none bg-map-bg select-none ${painting ? "cursor-crosshair" : "cursor-grab"}`}
-        viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
+        viewBox={`${shown.x} ${shown.y} ${shown.w} ${shown.h}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -332,19 +412,21 @@ export default function HexMap(props: Props) {
             <polygon points={hexPoints} />
           </clipPath>
           <pattern id="fogged" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect width="8" height="8" fill="rgba(240,234,220,0.35)" />
-            <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(60,50,40,0.35)" strokeWidth="3" />
+            <rect width="8" height="8" style={{ fill: "color-mix(in oklab, var(--th-s50) 35%, transparent)" }} />
+            <line x1="0" y1="0" x2="0" y2="8" style={{ stroke: "color-mix(in oklab, var(--th-t900) 35%, transparent)" }} strokeWidth="3" />
           </pattern>
+          <MapArtDefs />
         </defs>
 
         {dmView && !detail.grid && gridArea && (
           <rect {...{ x: gridArea.x, y: gridArea.y, width: gridArea.w, height: gridArea.h }} fill="none" style={{ stroke: GRID }} strokeWidth={4} />
         )}
-        <EmptyHexes hexes={dmView ? emptyGrid : visibleFog} points={hexPoints} fog={!dmView} o={o} coords={showCoords && dmView && detail.labels} label={coordLabel} />
+        <EmptyHexes hexes={dmView ? (exportBox ? [] : emptyGrid) : visibleFog} points={hexPoints} fog={!dmView} o={o} coords={showCoords && dmView && detail.labels} label={coordLabel} />
         <CellLayer
           cells={visibleCells}
           tiles={tiles}
           points={hexPoints}
+          rim={rimPoints}
           dmView={dmView}
           o={o}
           labels={detail.labels}
@@ -352,7 +434,24 @@ export default function HexMap(props: Props) {
           coords={showCoords && detail.labels}
           label={coordLabel}
         />
-        {[...selected].map((k) => {
+        {closeUps &&
+          [...closeUps].map((k) => {
+            const [q, r] = k.split(",").map(Number);
+            if (!inBox({ q, r })) return null;
+            const [x, y] = toPixel({ q, r }, SIZE, o);
+            return (
+              <g key={`cu-${k}`} transform={`translate(${x + SIZE * 0.42},${y + SIZE * 0.42})`} pointerEvents="none">
+                <title>Has a close-up map</title>
+                <circle r={9} style={{ fill: "var(--th-s50)", stroke: INK }} strokeWidth={1.2} />
+                <use href="#gi-treasure-map" x={-7} y={-7} width={14} height={14} style={{ fill: INK }} />
+              </g>
+            );
+          })}
+        {sketches && sketches.length > 0 && <SketchLayer sketches={sketches} o={o} labels={detail.labels} />}
+        {draft && draft.points.length > 0 && !exportBox && (
+          <SketchLayer sketches={[{ id: "draft", kind: draft.kind, label: "", points: draft.points.map((a) => [a.q, a.r]), status: "draft" }]} o={o} labels={false} drawing />
+        )}
+        {!exportBox && [...selected].map((k) => {
           const [q, r] = k.split(",").map(Number);
           const [x, y] = toPixel({ q, r }, SIZE, o);
           return <polygon key={k} transform={`translate(${x},${y})`} points={hexPoints} fill="none" style={{ stroke: SELECT }} strokeWidth={4} pointerEvents="none" />;
@@ -361,14 +460,23 @@ export default function HexMap(props: Props) {
           const [x, y] = toPixel(m, SIZE, o);
           return (
             <g key={m.id} transform={`translate(${x},${y - SIZE * 0.15})`} pointerEvents="none">
-              <circle r={9} fill="#fbf7ee" stroke={m.visibility === "revealed" ? "#2b2219" : "#9b3b2f"} strokeWidth={1.5} />
-              <text textAnchor="middle" dominantBaseline="central" fontSize={11}>
-                {MARKER_ICON[m.kind]}
-              </text>
+              <circle
+                r={m.kind === "party" ? 14 : 12}
+                style={{ fill: "var(--th-s50)", stroke: m.visibility !== "revealed" ? SELECT : m.kind === "party" ? "var(--th-a700)" : INK }}
+                strokeWidth={m.kind === "party" ? 3 : 1.5}
+              />
+              <use
+                href={`#gi-${MARKER_ART[m.kind]}`}
+                x={-9}
+                y={-9}
+                width={18}
+                height={18}
+                style={{ fill: m.visibility === "revealed" ? INK : SELECT }}
+              />
             </g>
           );
         })}
-        {focused && cursor && (
+        {focused && cursor && !exportBox && (
           <polygon
             transform={`translate(${toPixel(cursor, SIZE, o).join(",")})`}
             points={hexPoints}
@@ -379,6 +487,8 @@ export default function HexMap(props: Props) {
             pointerEvents="none"
           />
         )}
+        {/* Paper grain over everything; oversized so letterboxing never shows an edge. */}
+        <rect x={shown.x - shown.w} y={shown.y - shown.h} width={shown.w * 3} height={shown.h * 3} fill="url(#grain)" pointerEvents="none" />
       </svg>
       <div id="hexmap-live" aria-live="polite" className="sr-only">
         {announce}
@@ -409,6 +519,7 @@ const EmptyHexes = memo(function EmptyHexes(p: {
         return (
           <g key={key(a.q, a.r)} transform={`translate(${x},${y})`}>
             <polygon points={p.points} style={{ fill: p.fog ? FOG : "transparent", stroke: p.fog ? FOG_EDGE : GRID }} strokeWidth={1} />
+            {p.fog && <polygon points={p.points} fill="url(#fog-hatch)" />}
             {p.coords && (
               <text y={SIZE * 0.62} textAnchor="middle" fontSize={9} style={{ fill: "var(--th-t500)" }}>
                 {p.label(a)}
@@ -425,6 +536,7 @@ const CellLayer = memo(function CellLayer(p: {
   cells: Cell[];
   tiles: Map<string, Tile>;
   points: string;
+  rim: string;
   dmView: boolean;
   o: MapSummary["orientation"];
   labels: boolean;
@@ -438,10 +550,12 @@ const CellLayer = memo(function CellLayer(p: {
         const [x, y] = toPixel(c, SIZE, p.o);
         const t = c.tile_id ? p.tiles.get(c.tile_id) : undefined;
         const dmOnly = p.dmView && c.visibility === "dm_only";
+        const art = t && !t.image_id ? terrainArt(t) : null;
         return (
           <g key={`${c.q},${c.r}`} transform={`translate(${x},${y})`}>
             <g transform={`rotate(${c.rotation * 60})`}>
-              <polygon points={p.points} fill={t?.color ?? "#ddd"} />
+              <polygon points={p.points} style={{ fill: terrainFill(t?.color ?? "#cccccc") }} />
+              {art?.hatch && p.glyphs && <polygon points={p.points} fill={`url(#hatch-${art.hatch})`} />}
               {t?.image_id && p.glyphs && (
                 <image
                   href={mediaUrl(t.image_id)}
@@ -453,28 +567,41 @@ const CellLayer = memo(function CellLayer(p: {
                   preserveAspectRatio="xMidYMid slice"
                 />
               )}
-              {t?.glyph && !t.image_id && p.glyphs && (
-                <text textAnchor="middle" dominantBaseline="central" fontSize={SIZE * 0.6} fill="rgba(43,34,25,0.55)">
-                  {t.glyph}
-                </text>
-              )}
             </g>
+            {art?.icon &&
+              p.glyphs &&
+              ICON_SPOTS[art.count].map(([dx, dy, scale], i) => (
+                <use
+                  key={i}
+                  href={`#gi-${art.icon}`}
+                  x={dx - (SIZE * scale) / 2}
+                  y={dy - (SIZE * scale) / 2}
+                  width={SIZE * scale}
+                  height={SIZE * scale}
+                  style={{ fill: INK }}
+                  opacity={0.88}
+                />
+              ))}
+            {t?.glyph && !t.image_id && !art?.icon && p.glyphs && (
+              <text textAnchor="middle" dominantBaseline="central" fontSize={SIZE * 0.6} style={{ fill: INK }} opacity={0.7}>
+                {t.glyph}
+              </text>
+            )}
+            {!t?.image_id && p.glyphs && <polygon points={p.rim} fill="none" stroke={RIM} strokeWidth={5} />}
             {p.dmView && c.visibility === "unknown" && <polygon points={p.points} fill="url(#fogged)" />}
             <polygon
               points={p.points}
               fill="none"
-              stroke={dmOnly ? "#9b3b2f" : "rgba(43,34,25,0.35)"}
-              strokeWidth={dmOnly ? 3 : 1}
+              style={{ stroke: dmOnly ? SELECT : EDGE }}
+              strokeWidth={dmOnly ? 3 : 1.2}
               strokeDasharray={dmOnly ? "6 4" : undefined}
             />
             {c.label && p.labels && (
               <text
                 y={SIZE * 0.55}
                 textAnchor="middle"
-                fontSize={10}
-                fontWeight={600}
-                fill="#2b2219"
-                stroke={LABEL_HALO}
+                fontSize={11}
+                style={{ fill: INK, stroke: HALO }}
                 strokeWidth={3}
                 strokeLinejoin="round"
                 paintOrder="stroke"
@@ -488,12 +615,89 @@ const CellLayer = memo(function CellLayer(p: {
                 y={-SIZE * 0.55}
                 textAnchor="middle"
                 fontSize={9}
-                fill="rgba(43,34,25,0.75)"
-                stroke="rgba(251,247,238,0.6)"
+                style={{ fill: "var(--th-t700)", stroke: HALO }}
                 strokeWidth={2.5}
                 paintOrder="stroke"
               >
                 {p.label(c)}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </g>
+  );
+});
+
+// Player cartography is drawn in the accent ink with a dashed, hand-drawn line, so it never
+// reads as DM-confirmed terrain. Pending sketches are fainter; sent-back ones use the danger ink.
+const PLAYER_INK = "var(--th-a700)";
+const SKETCH_HALO = "color-mix(in oklab, var(--th-s50) 80%, transparent)";
+
+type SketchLike = Pick<Sketch, "id" | "kind" | "label" | "points" | "status">;
+
+const SketchLayer = memo(function SketchLayer(p: { sketches: SketchLike[]; o: MapSummary["orientation"]; labels: boolean; drawing?: boolean }) {
+  return (
+    <g pointerEvents="none">
+      {p.sketches.map((s) => {
+        const ink = p.drawing || s.status === "rejected" ? "var(--th-d600)" : PLAYER_INK;
+        const faint = s.status === "submitted" || (s.status === "draft" && !p.drawing);
+        const opacity = faint ? 0.6 : 1;
+        const px = s.points.map(([q, r]) => toPixel({ q, r }, SIZE, p.o));
+        if (s.kind === "site") {
+          const [x, y] = px[0];
+          return (
+            <g key={s.id} transform={`translate(${x},${y})`} opacity={opacity}>
+              <title>{s.label}</title>
+              <circle r={SIZE * 0.66} fill="none" style={{ stroke: SKETCH_HALO }} strokeWidth={6} />
+              <circle r={SIZE * 0.66} fill="none" style={{ stroke: ink }} strokeWidth={2.5} strokeDasharray="7 5" strokeLinecap="round" />
+              <g transform={`translate(${SIZE * 0.47},${-SIZE * 0.47})`}>
+                <circle r={9} style={{ fill: "var(--th-s50)", stroke: ink }} strokeWidth={1.5} />
+                <text textAnchor="middle" dominantBaseline="central" fontSize={13} fontWeight={700} style={{ fill: ink }}>
+                  ?
+                </text>
+              </g>
+              {p.labels && s.label && (
+                <text y={SIZE * 0.86} textAnchor="middle" fontSize={10} fontStyle="italic" style={{ fill: ink, stroke: SKETCH_HALO }} strokeWidth={3} paintOrder="stroke" className="font-display">
+                  {s.label}?
+                </text>
+              )}
+            </g>
+          );
+        }
+        const runs = routeRuns(s.points);
+        const longest = runs.reduce((a, b) => (b.length > a.length ? b : a), runs[0]);
+        const mid = longest[Math.floor((longest.length - 1) / 2)];
+        const next = longest[Math.floor((longest.length - 1) / 2) + 1];
+        const [mx, my] = toPixel({ q: mid[0], r: mid[1] }, SIZE, p.o);
+        const [nx, ny] = next ? toPixel({ q: next[0], r: next[1] }, SIZE, p.o) : [mx, my];
+        return (
+          <g key={s.id} opacity={opacity}>
+            <title>{s.label}</title>
+            {runs.map((run, i) => {
+              const pts = run.map(([q, r]) => toPixel({ q, r }, SIZE, p.o).join(",")).join(" ");
+              return (
+                <g key={i}>
+                  <polyline points={pts} fill="none" style={{ stroke: SKETCH_HALO }} strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />
+                  <polyline points={pts} fill="none" style={{ stroke: ink }} strokeWidth={3.5} strokeDasharray={faint ? "3 7" : "12 7"} strokeLinecap="round" strokeLinejoin="round" />
+                </g>
+              );
+            })}
+            {p.drawing &&
+              px.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={i === px.length - 1 ? 6 : 4} style={{ fill: ink, stroke: "var(--th-s50)" }} strokeWidth={1.5} />)}
+            {p.labels && s.label && (
+              <text
+                x={(mx + nx) / 2}
+                y={(my + ny) / 2 - 8}
+                textAnchor="middle"
+                fontSize={11}
+                fontStyle="italic"
+                style={{ fill: ink, stroke: SKETCH_HALO }}
+                strokeWidth={3}
+                paintOrder="stroke"
+                className="font-display"
+              >
+                {s.label}
               </text>
             )}
           </g>

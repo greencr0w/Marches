@@ -4,6 +4,7 @@ from datetime import timedelta
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import func, or_, select, type_coerce
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -30,6 +31,7 @@ from app.modules.adventures.schemas import (
     DecideIn,
     Fairness,
     LogIn,
+    PrereqOut,
     PublishIn,
     SignupIn,
     SignupOut,
@@ -51,12 +53,13 @@ from app.modules.adventures.service import (
 )
 from app.modules.campaigns.models import CampaignMember, Role
 from app.modules.characters.models import Character, CharacterStatus
-from app.modules.characters.progress import xp_totals
+from app.modules.characters.progress import levels
 from app.modules.discord.outbox import enqueue
+from app.modules.hubs.gating import evaluate, players_can_see, validate_prereqs, visible_ids
+from app.modules.hubs.models import Hub
 from app.modules.maps.models import HexCell, HexMap
 from app.modules.notifications.service import flush_events, notify
 from app.modules.users.models import User
-from app.rulesets import get_ruleset
 
 router = APIRouter(tags=["adventures"])
 
@@ -67,8 +70,9 @@ def _can_manage(adv: Adventure, m: Membership) -> bool:
     return m.is_admin or (m.is_dm and adv.dm_id == m.user.id)
 
 
-def _visible(adv: Adventure, m: Membership) -> bool:
-    return adv.status != AdventureStatus.draft.value or m.is_dm
+def _visible(db: Session, adv: Adventure, m: Membership) -> bool:
+    """Drafts are DM-only; hub-gated adventures stay hidden from players until unlocked."""
+    return adv.id in visible_ids(db, [adv], m.user.id, m.is_dm)
 
 
 def _load(db: Session, adv_id: uuid.UUID, user: User) -> tuple[Adventure, Membership]:
@@ -77,7 +81,7 @@ def _load(db: Session, adv_id: uuid.UUID, user: User) -> tuple[Adventure, Member
         raise HTTPException(404, "Adventure not found")
     publish_due(db, adv.campaign_id)
     m = get_membership(db, adv.campaign_id, user)
-    if not _visible(adv, m):
+    if not _visible(db, adv, m):
         raise HTTPException(404, "Adventure not found")
     return adv, m
 
@@ -101,6 +105,13 @@ def _check_dm(db: Session, campaign_id: uuid.UUID, user_id: uuid.UUID) -> None:
         raise HTTPException(422, "The adventure's DM must be a DM in this campaign")
 
 
+def _check_hub(db: Session, campaign_id: uuid.UUID, hub_id: uuid.UUID | None) -> None:
+    if hub_id is not None and db.scalar(
+        select(Hub.id).where(Hub.id == hub_id, Hub.campaign_id == campaign_id)
+    ) is None:
+        raise HTTPException(422, "Unknown hub")
+
+
 def _check_hex(db: Session, campaign_id: uuid.UUID, hex_id: uuid.UUID | None) -> None:
     if hex_id is None:
         return
@@ -118,7 +129,6 @@ class _Lookups:
         self.chars = {c.id: c for c in db.scalars(select(Character).where(Character.id.in_(ids)))} if ids else {}
         uids = {s.user_id for s in signups}
         self.users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(uids)))} if uids else {}
-        self.xp = xp_totals(db, list(self.chars.values()))
 
 
 def _signup_out(
@@ -128,8 +138,8 @@ def _signup_out(
     if not signups:
         return []
     lk = lookups or _Lookups(db, signups)
-    chars, users, xp = lk.chars, lk.users, lk.xp
-    ruleset = get_ruleset(m.campaign.ruleset_key)
+    chars, users = lk.chars, lk.users
+    lv = levels(db, m.campaign, list(chars.values()))
     fair = fairness(db, adv.campaign_id, {s.user_id for s in signups}) if with_fairness else {}
     needs_order = any(s.status == SignupStatus.waitlisted.value for s in signups)
     order = {s.id: i + 1 for i, s in enumerate(waitlist(db, adv))} if needs_order else {}
@@ -139,7 +149,7 @@ def _signup_out(
         ch = chars[s.character_id]
         out.append(SignupOut(
             id=s.id, user_id=s.user_id, user_name=users[s.user_id].display_name, character_id=ch.id,
-            character_name=ch.name, character_level=ruleset.level_for_xp(xp[ch.id]), portrait_id=ch.portrait_id,
+            character_name=ch.name, character_level=lv[ch.id], portrait_id=ch.portrait_id,
             status=s.status, note=s.note, queued_at=s.queued_at, waitlist_position=order.get(s.id),
             fairness=Fairness(**fair[s.user_id]) if with_fairness else None,
             can_withdraw=(s.user_id == m.user.id or manage) and s.status in ACTIVE_SIGNUP,
@@ -158,6 +168,9 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
         Signup.status.in_((*ACTIVE_SIGNUP, SignupStatus.attended.value, SignupStatus.no_show.value)),
     ))}
     mine_lookups = _Lookups(db, list(mine.values()))
+    gates = evaluate(db, advs)
+    hub_ids = {a.hub_id for a in advs if a.hub_id}
+    hub_names = {h.id: h.name for h in db.scalars(select(Hub).where(Hub.id.in_(hub_ids)))} if hub_ids else {}
     out = []
     for a in advs:
         c = n[a.id]
@@ -180,6 +193,11 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
             waitlisted=c.get("waitlisted", 0), pending=c.get("pending", 0),
             my_signup=_signup_out(db, a, m, [my], with_fairness=False, lookups=mine_lookups)[0] if my else None,
             signups=signups, can_manage=_can_manage(a, m),
+            hub_id=a.hub_id, hub_name=hub_names.get(a.hub_id) if a.hub_id else None,
+            prerequisites=[PrereqOut(kind=g.kind, id=g.id, label=g.label, met=g.met) for g in gates[a.id]]
+            if m.is_dm else [],
+            gate_override=a.gate_override if m.is_dm else False,
+            visible_to_players=players_can_see(a, gates[a.id]),
         ))
     return out
 
@@ -198,7 +216,7 @@ def _commit(db: Session, adv: Adventure) -> None:
 def list_adventures(
     campaign_id: uuid.UUID, user: CurrentUser, db: DB, when: str = "upcoming", dm_id: uuid.UUID | None = None,
     tag: str | None = None, level: int | None = None, state_filter: str | None = None, q: str | None = None,
-    limit: int = 100,
+    limit: int = 100, hub_id: uuid.UUID | None = None,
 ) -> list[AdventureOut]:
     m = get_membership(db, campaign_id, user)
     publish_due(db, campaign_id)
@@ -220,6 +238,8 @@ def list_adventures(
         stmt = stmt.order_by(Adventure.starts_at.desc().nulls_last())
     if dm_id:
         stmt = stmt.where(Adventure.dm_id == dm_id)
+    if hub_id:
+        stmt = stmt.where(Adventure.hub_id == hub_id)
     if level:
         stmt = stmt.where(Adventure.level_min <= level, Adventure.level_max >= level)
     if q:
@@ -228,7 +248,14 @@ def list_adventures(
         stmt = stmt.where(type_coerce(Adventure.tags, JSONB).contains([tag]))
     if state_filter:
         stmt = _where_state(stmt, state_filter, now)
-    advs = list(db.scalars(stmt.limit(min(max(limit, 1), 300))))
+    limit = min(max(limit, 1), 300)
+    if m.is_dm:
+        advs = list(db.scalars(stmt.limit(limit)))
+    else:
+        # Gating is evaluated in Python, so filter before applying the limit.
+        rows = list(db.scalars(stmt.limit(2000)))
+        seen = visible_ids(db, rows, user.id, False)
+        advs = [a for a in rows if a.id in seen][:limit]
     return _out(db, m, advs)
 
 
@@ -277,10 +304,13 @@ def create_adventure(campaign_id: uuid.UUID, body: AdventureIn, user: CurrentUse
         _check_dm(db, campaign_id, body.dm_id)
         dm_id = body.dm_id
     _check_hex(db, campaign_id, body.start_hex_id)
+    _check_hub(db, campaign_id, body.hub_id)
+    prereqs = validate_prereqs(db, campaign_id, [p.model_dump() for p in body.prerequisites])
     tz = m.campaign.timezone
-    data = body.model_dump(exclude={"starts_at_local", "publish", "publish_at_local", "dm_id", "signup_mode"})
+    data = body.model_dump(exclude={"starts_at_local", "publish", "publish_at_local", "dm_id", "signup_mode",
+                                    "prerequisites"})
     adv = Adventure(
-        campaign_id=campaign_id, dm_id=dm_id, **data,
+        campaign_id=campaign_id, dm_id=dm_id, **data, prerequisites=prereqs,
         starts_at=parse_local(body.starts_at_local, tz) if body.starts_at_local else None,
         signup_mode=body.signup_mode or ("approval" if m.campaign.signup_requires_approval else "auto"),
         status=AdventureStatus.draft.value,
@@ -308,6 +338,12 @@ def update_adventure(adv_id: uuid.UUID, body: AdventurePatch, user: CurrentUser,
             _check_dm(db, adv.campaign_id, changes["dm_id"])
     if "start_hex_id" in changes:
         _check_hex(db, adv.campaign_id, changes["start_hex_id"])
+    if "hub_id" in changes:
+        _check_hub(db, adv.campaign_id, changes["hub_id"])
+    if "prerequisites" in changes:
+        changes["prerequisites"] = validate_prereqs(db, adv.campaign_id, changes["prerequisites"] or [])
+    if changes.get("gate_override") is None:
+        changes.pop("gate_override", None)
     old_start = adv.starts_at
     if "starts_at_local" in changes:
         local = changes.pop("starts_at_local")
@@ -335,6 +371,8 @@ def update_adventure(adv_id: uuid.UUID, body: AdventurePatch, user: CurrentUser,
         for s in db.scalars(select(Signup).where(Signup.adventure_id == adv.id, Signup.status.in_(ACTIVE_SIGNUP))):
             notify(db, s.user_id, adv.campaign_id, "adventure.rescheduled",
                    f"“{adv.title}” has a new time.", adventure_link(adv), adventure_id=adv.id)
+    if adv.status == AdventureStatus.open.value:
+        announce_open(db, adv)  # no-op unless this change just unlocked it for players
     audit(db, "adventure.update", actor_id=user.id, campaign_id=adv.campaign_id, target_type="adventure",
           target_id=adv.id, fields=sorted(body.model_dump(exclude_unset=True)))
     _commit(db, adv)
@@ -403,7 +441,8 @@ def clone_adventure(adv_id: uuid.UUID, user: CurrentUser, db: DB) -> AdventureOu
         duration_minutes=src.duration_minutes, min_players=src.min_players, max_players=src.max_players,
         level_min=src.level_min, level_max=src.level_max, start_hex_id=src.start_hex_id,
         destination=src.destination, vtt_url=src.vtt_url, tags=list(src.tags or []), signup_mode=src.signup_mode,
-        status=AdventureStatus.draft.value, cloned_from_id=src.id,
+        status=AdventureStatus.draft.value, cloned_from_id=src.id, hub_id=src.hub_id,
+        prerequisites=list(src.prerequisites or []), gate_override=src.gate_override,
     )
     db.add(copy)
     db.flush()
@@ -430,10 +469,13 @@ def log_past_session(campaign_id: uuid.UUID, body: LogIn, user: CurrentUser, db:
         require(m, Role.admin)
         _check_dm(db, campaign_id, body.dm_id)
     start = parse_local(body.starts_at_local, m.campaign.timezone)
+    _check_hub(db, campaign_id, body.hub_id)
+    prereqs = validate_prereqs(db, campaign_id, [p.model_dump() for p in body.prerequisites])
     data = body.model_dump(exclude={"starts_at_local", "publish", "publish_at_local", "dm_id", "signup_mode",
-                                    "character_ids"})
+                                    "character_ids", "prerequisites"})
     adv = Adventure(campaign_id=campaign_id, dm_id=body.dm_id or user.id, **data, starts_at=start,
-                    status=AdventureStatus.completed.value, completed_at=start, published_at=start)
+                    prerequisites=prereqs, status=AdventureStatus.completed.value, completed_at=start,
+                    published_at=start, announced_at=start)
     db.add(adv)
     db.flush()
     for c in chars:
@@ -463,7 +505,7 @@ def sign_up(adv_id: uuid.UUID, body: SignupIn, user: CurrentUser, db: DB) -> Adv
         raise HTTPException(422, "Choose one of your own characters")
     if ch.status != CharacterStatus.active.value:
         raise HTTPException(409, "Only active characters can sign up")
-    level = get_ruleset(m.campaign.ruleset_key).level_for_xp(xp_totals(db, [ch])[ch.id])
+    level = levels(db, m.campaign, [ch])[ch.id]
     if not adv.level_min <= level <= adv.level_max:
         raise HTTPException(409, f"This adventure is for levels {adv.level_min}-{adv.level_max}")
     check_conflict(db, adv, ch.id)
@@ -561,10 +603,8 @@ def get_availability(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> Avail
 @router.put("/campaigns/{campaign_id}/availability", response_model=AvailabilityOut)
 def set_availability(campaign_id: uuid.UUID, body: AvailabilityIn, user: CurrentUser, db: DB) -> AvailabilityOut:
     m = get_membership(db, campaign_id, user)
-    row = db.scalar(select(Availability).filter_by(campaign_id=campaign_id, user_id=user.id))
-    if row is None:
-        row = Availability(campaign_id=campaign_id, user_id=user.id)
-        db.add(row)
-    row.slots = body.slots
+    # Upsert: the grid saves as you click, so two saves can arrive together for a new row.
+    stmt = pg_insert(Availability).values(id=uuid.uuid4(), campaign_id=campaign_id, user_id=user.id, slots=body.slots)
+    db.execute(stmt.on_conflict_do_update(index_elements=["campaign_id", "user_id"], set_={"slots": body.slots, "updated_at": utcnow()}))
     db.commit()
     return _availability(db, m)

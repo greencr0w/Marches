@@ -1,30 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api } from "./api";
-import type {
-  Adventure,
-  AvailabilityView,
-  AttributeDef,
-  AuditEntry,
-  BalanceRow,
-  Campaign,
-  Character,
-  Currency,
-  Inventory,
-  Item,
-  JournalEntry,
-  Ledger,
-  LedgerEntry,
-  LootTable,
-  MapSummary,
-  MapView,
-  Member,
-  Notification,
-  Ruleset,
-  Tile,
-  Txn,
-  User,
-} from "./types";
+import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, Hub, Inventory, Item, JournalEntry, Lead, Ledger, LedgerEntry, LootTable, MapSummary, MapView, Member, Notification, Ruleset, SheetProvider, Sketch, Tile, Txn, User } from "./types";
 
 const qs = (o: Record<string, string | boolean | undefined>) =>
   new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== false).map(([k, v]) => [k, String(v)]));
@@ -64,6 +41,14 @@ export const useMapView = (mapId: string | undefined, asPlayer: boolean) =>
   useQuery({
     queryKey: ["map", mapId, asPlayer],
     queryFn: () => api.get<MapView>(`/maps/${mapId}${asPlayer ? "?as_player=true" : ""}`),
+    enabled: !!mapId,
+  });
+
+/** Player cartography on a map. Lives under the map's query key so live map updates refresh it. */
+export const useSketches = (mapId: string | undefined, asPlayer: boolean) =>
+  useQuery({
+    queryKey: ["map", mapId, "sketches", asPlayer],
+    queryFn: () => api.get<Sketch[]>(`/maps/${mapId}/sketches${asPlayer ? "?as_player=true" : ""}`),
     enabled: !!mapId,
   });
 
@@ -134,12 +119,16 @@ export const useAttributeDefs = (cid: string) =>
 export const useRulesets = () =>
   useQuery({ queryKey: ["rulesets"], queryFn: () => api.get<Ruleset[]>("/rulesets"), staleTime: Infinity });
 
+export const useSheetProviders = () =>
+  useQuery({ queryKey: ["sheet-providers"], queryFn: () => api.get<SheetProvider[]>("/sheet-providers"), staleTime: 60_000 });
+
 export interface AdventureFilter {
   when?: "upcoming" | "past" | "all";
   level?: string;
   tag?: string;
   dm_id?: string;
   q?: string;
+  hub_id?: string;
 }
 
 export const useAdventures = (cid: string, f: AdventureFilter = {}) =>
@@ -169,6 +158,12 @@ export const useBalances = (cid: string, enabled = true) =>
 
 export const useAdventureRewards = (advId: string, enabled = true) =>
   useQuery({ queryKey: ["characters", "rewards", advId], queryFn: () => api.get<LedgerEntry[]>(`/adventures/${advId}/rewards`), enabled });
+
+export const useHubs = (cid: string) =>
+  useQuery({ queryKey: ["hubs", cid], queryFn: () => api.get<Hub[]>(`/campaigns/${cid}/hubs`) });
+
+export const useLeads = (cid: string, f: { hub_id?: string; kind?: string } = {}) =>
+  useQuery({ queryKey: ["hubs", "leads", cid, f], queryFn: () => api.get<Lead[]>(`/campaigns/${cid}/leads?${qs(f)}`) });
 
 export const useItems = (cid: string, archived = false) =>
   useQuery({ queryKey: ["items", cid, archived], queryFn: () => api.get<Item[]>(`/campaigns/${cid}/items?${qs({ archived })}`) });

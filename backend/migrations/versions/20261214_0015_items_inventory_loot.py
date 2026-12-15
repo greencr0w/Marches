@@ -1,14 +1,14 @@
 """items inventory loot
 
-Revision ID: 0012
-Revises: 0008
+Revision ID: 0015
+Revises: 0014
 Create Date: 2026-12-14 23:28:04.757396
 """
 import sqlalchemy as sa
 from alembic import op
 
-revision = '0012'
-down_revision = '0008'
+revision = '0015'
+down_revision = '0014'
 branch_labels = None
 depends_on = None
 

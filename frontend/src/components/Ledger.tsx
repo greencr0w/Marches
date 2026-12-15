@@ -7,6 +7,10 @@ import { Empty, ErrorText } from "./ui";
 
 const label = (key: string, curs: Currency[] = []) => (key === "xp" ? "XP" : (curs.find((c) => c.key === key)?.name ?? key));
 
+/** Milestone levels only matter (and only show) in milestone campaigns. */
+const shownCurrencies = (curs: Currency[], campaign: Campaign) =>
+  curs.filter((c) => c.key !== "lvl" || campaign.progression === "milestone");
+
 export const fmt = (n: number, signed = false) => (signed && n > 0 ? "+" : "") + n.toLocaleString();
 
 const KIND: Record<LedgerEntry["kind"], string> = {
@@ -23,7 +27,7 @@ const KIND: Record<LedgerEntry["kind"], string> = {
 
 /** Balances, history, transfers and DM adjustments for one character. Owner and DMs only. */
 export function LedgerPanel({ campaign, ch, isDm, isOwner }: { campaign: Campaign; ch: Character; isDm: boolean; isOwner: boolean }) {
-  const curs = useCurrencies(campaign.id).data ?? [];
+  const curs = shownCurrencies(useCurrencies(campaign.id).data ?? [], campaign);
   const ledger = useLedger(ch.id);
   const [showAll, setShowAll] = useState(false);
   if (!ledger.data) return null;
@@ -208,7 +212,7 @@ function AdjustForm({ ch, curs }: { ch: Character; curs: Currency[] }) {
 
 /** Hand out XP and currency to everyone who attended a completed adventure. */
 export function RewardsPanel({ a, campaign }: { a: Adventure; campaign: Campaign }) {
-  const curs = useCurrencies(campaign.id).data ?? [];
+  const curs = shownCurrencies(useCurrencies(campaign.id).data ?? [], campaign);
   const given = useAdventureRewards(a.id).data ?? [];
   const attended = (a.signups ?? []).filter((s) => s.status === "attended");
   const [everyone, setEveryone] = useState<Record<string, number>>({});
