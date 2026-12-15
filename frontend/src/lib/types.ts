@@ -544,3 +544,65 @@ export interface LootRoll {
   items: { item_id: string; quantity: number }[];
   currencies: Record<string, number>;
 }
+
+export type WikiPageType = "npc" | "place" | "faction" | "item" | "lore" | "folder";
+export type WikiVisibility = "draft" | "dm" | "players";
+
+export interface WikiSummary {
+  id: string;
+  title: string;
+  page_type: WikiPageType;
+  category: string;
+  summary: string;
+  visibility: WikiVisibility;
+  parent_id: string | null;
+  updated_at: string;
+}
+
+export interface WikiRef {
+  type: "page" | "character" | "hex";
+  id: string;
+  name: string;
+}
+
+export interface WikiPage extends WikiSummary {
+  campaign_id: string;
+  attributes: Record<string, string>;
+  body: string;
+  edit_body: string | null;
+  dm_notes: string | null;
+  edit_dm_notes: string | null;
+  hex_ids: string[];
+  refs: WikiRef[];
+  backlinks: WikiSummary[];
+  children: WikiSummary[];
+  revision: number;
+  author_name: string | null;
+  updated_by_name: string | null;
+  created_at: string;
+  unresolved: string[];
+  can_edit: boolean;
+}
+
+export interface WikiRevisionSummary {
+  number: number;
+  author_name: string | null;
+  created_at: string;
+  note: string;
+  title: string;
+}
+
+export interface WikiRevision extends WikiRevisionSummary {
+  snapshot: {
+    title: string;
+    page_type: WikiPageType;
+    category: string;
+    attributes: Record<string, string>;
+    summary: string;
+    body: string;
+    dm_notes: string;
+    visibility: WikiVisibility;
+    parent_id: string | null;
+    hex_ids: string[];
+  };
+}

@@ -19,6 +19,11 @@ const JournalPage = lazy(() => import("./pages/JournalPage"));
 const MapPage = lazy(() => import("./pages/MapPage"));
 const MarketPage = lazy(() => import("./pages/MarketPage"));
 const MembersPage = lazy(() => import("./pages/MembersPage"));
+const wiki = () => import("./pages/WikiPages");
+const WikiEdit = lazy(() => wiki().then((m) => ({ default: m.WikiEdit })));
+const WikiHistory = lazy(() => wiki().then((m) => ({ default: m.WikiHistory })));
+const WikiIndex = lazy(() => wiki().then((m) => ({ default: m.WikiIndex })));
+const WikiView = lazy(() => wiki().then((m) => ({ default: m.WikiView })));
 
 /** Pages only DMs can use: players are sent back instead of filling in a form they can't submit. */
 function RequireDm({ children }: { children: ReactNode }) {
@@ -59,6 +64,32 @@ export default function App() {
         <Route path="characters/:charId" element={<CharacterPage />} />
         <Route path="journal" element={<JournalPage />} />
         <Route path="market" element={<MarketPage />} />
+        <Route path="wiki" element={<WikiIndex />} />
+        <Route
+          path="wiki/new"
+          element={
+            <RequireDm>
+              <WikiEdit />
+            </RequireDm>
+          }
+        />
+        <Route path="wiki/:pageId" element={<WikiView />} />
+        <Route
+          path="wiki/:pageId/edit"
+          element={
+            <RequireDm>
+              <WikiEdit />
+            </RequireDm>
+          }
+        />
+        <Route
+          path="wiki/:pageId/history"
+          element={
+            <RequireDm>
+              <WikiHistory />
+            </RequireDm>
+          }
+        />
         <Route path="members" element={<MembersPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
