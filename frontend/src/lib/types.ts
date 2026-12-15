@@ -391,9 +391,32 @@ export interface Hub {
   dms: { user_id: string; name: string }[];
   open_adventures: number;
   known_leads: number;
+  wiki_page_id: string | null;
+  wiki_page_title: string | null;
   dm_notes: string;
   discover_with_hex: boolean;
   can_manage: boolean;
+}
+
+export interface HubPage {
+  id: string;
+  title: string;
+  page_type: string;
+  summary: string;
+  relation: "hub" | "links_from_hub" | "about_hub" | "about_hex";
+}
+
+export type OutcomeKind = "hex_revealed" | "hub_discovered" | "lead_known" | "quest_status" | "npc_met";
+
+/** Something a session changed in the world, recorded by its DM. */
+export interface Outcome {
+  id: string;
+  kind: OutcomeKind;
+  target_id: string;
+  label: string;
+  detail: string;
+  map_id: string | null;
+  created_at: string;
 }
 
 export interface Lead {
@@ -736,6 +759,7 @@ export interface SessionSummary extends CatchupSession {
   rewards: RewardLine[];
   hexes_revealed: CatchupHex[];
   start_hex: CatchupHex | null;
+  world: Outcome[];
 }
 
 export interface Timeline {

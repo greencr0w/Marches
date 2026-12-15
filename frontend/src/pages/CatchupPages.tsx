@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Link, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { Empty, ErrorText } from "../components/ui";
 import { api } from "../lib/api";
+import { WorldChanges } from "../components/SessionWorld";
 import { useAction, useCharacters, useDigest, useMapView, useMaps, useSessionSummary, useTimeline } from "../lib/queries";
 import { fmtDateTime } from "../lib/time";
 import type { Campaign, CatchupChronicle, CatchupHex, CatchupSession, Digest, RewardLine } from "../lib/types";
@@ -411,6 +412,11 @@ export function SessionSummaryPage() {
           </div>
         )}
       </Section>
+      {x.world.length > 0 && (
+        <Section title="What changed in the world" count={x.world.length}>
+          <WorldChanges items={x.world} cid={c.id} />
+        </Section>
+      )}
       {x.hexes_revealed.length > 0 && (
         <Section title="Revealed during the session" count={x.hexes_revealed.length}>
           <HexList hexes={x.hexes_revealed} total={x.hexes_revealed.length} cid={c.id} />

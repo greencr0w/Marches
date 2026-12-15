@@ -2,7 +2,9 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from app.modules.hubs.outcomes import OutcomeOut
 
 
 class ChronicleItem(BaseModel):
@@ -45,6 +47,8 @@ class SessionSummary(SessionItem):
     rewards: list[RewardLine]  # players: only their own characters; DMs: everyone
     hexes_revealed: list["HexItem"]
     start_hex: "HexItem | None"
+    # What the DM recorded this session changed (hexes, hubs, quests, rumours, NPCs met).
+    world: list[OutcomeOut] = Field(default_factory=list)
 
 
 class HexItem(BaseModel):
