@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, MetaData, create_engine
+from sqlalchemy import JSON, DateTime, MetaData, create_engine, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -44,7 +44,11 @@ _SessionLocal: sessionmaker[Session] | None = None
 def get_engine():
     global _engine, _SessionLocal
     if _engine is None:
-        _engine = create_engine(get_settings().database_url, pool_pre_ping=True)
+        s = get_settings()
+        _engine = create_engine(
+            s.database_url, pool_pre_ping=True, pool_size=s.db_pool_size, max_overflow=s.db_max_overflow,
+            pool_timeout=s.db_pool_timeout,
+        )
         _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
     return _engine
 
@@ -64,3 +68,12 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+def lock_key(db: Session, *parts: object) -> None:
+    """Serialise check-then-write sections (limits, quotas) on a key until the transaction ends.
+
+    For rules no single row can be locked for, such as "at most N characters per player".
+    """
+    key = ":".join(str(p) for p in parts)
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))

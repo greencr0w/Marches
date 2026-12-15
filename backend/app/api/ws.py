@@ -42,28 +42,36 @@ def _still_member(campaign_id: uuid.UUID, user_id: uuid.UUID) -> bool:
         db.close()
 
 
+def _authorise(ws: WebSocket, campaign_id: uuid.UUID) -> tuple[int, uuid.UUID | None]:
+    """(close code, user id): code 0 means the caller may watch this campaign."""
+    db = next(get_db())
+    try:
+        user = user_from_request(ws, db)  # type: ignore[arg-type]
+        if user is None:
+            return 4401, None
+        try:
+            get_membership(db, campaign_id, user)
+        except HTTPException:
+            return 4404, None
+        return 0, user.id
+    finally:
+        db.close()
+
+
 @router.websocket("/ws/campaigns/{campaign_id}")
 async def campaign_events(ws: WebSocket, campaign_id: uuid.UUID) -> None:
     if not _origin_ok(ws):
         await ws.close(code=4403)
         return
-    db = next(get_db())
-    try:
-        if bot_token_ok(ws):  # type: ignore[arg-type]
-            await ws.close(code=4401)  # the bot polls the outbox; it never needs live updates
-            return
-        user = user_from_request(ws, db)  # type: ignore[arg-type]
-        if user is None:
-            await ws.close(code=4401)
-            return
-        try:
-            get_membership(db, campaign_id, user)
-        except HTTPException:
-            await ws.close(code=4404)
-            return
-        user_id = user.id
-    finally:
-        db.close()
+    if bot_token_ok(ws):  # type: ignore[arg-type]
+        await ws.close(code=4401)  # the bot polls the outbox; it never needs live updates
+        return
+    # The database lookups are blocking: run them off the event loop so one slow query
+    # can't stall every other open socket.
+    code, user_id = await asyncio.to_thread(_authorise, ws, campaign_id)
+    if code:
+        await ws.close(code=code)
+        return
 
     url = get_settings().redis_url
     if not url:
