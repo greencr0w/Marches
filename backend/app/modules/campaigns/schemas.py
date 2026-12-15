@@ -23,6 +23,7 @@ class CampaignPatch(BaseModel):
     char_limit_per_player: int | None = Field(default=None, ge=0, le=50)
     default_starting_xp: int | None = Field(default=None, ge=0, le=10_000_000)
     default_starting_gold: int | None = Field(default=None, ge=0, le=10_000_000)
+    progression: Literal["xp", "milestone"] | None = None
     signup_requires_approval: bool | None = None
     waitlist_policy: Literal["fifo", "fewest_recent"] | None = None
 
@@ -50,6 +51,7 @@ class CampaignOut(BaseModel):
     char_limit_per_player: int
     default_starting_xp: int
     default_starting_gold: int
+    progression: str
     signup_requires_approval: bool
     waitlist_policy: str
 

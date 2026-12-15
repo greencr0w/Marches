@@ -7,16 +7,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.audit import audit
-from app.core.db import utcnow
+from app.core.db import lock_key, utcnow
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
 from app.core.events import publish
 from app.modules.adventures.models import Adventure, AdventureStatus, Signup, SignupStatus
 from app.modules.campaigns.models import Role
 from app.modules.characters.models import Character, CharacterStatus
+from app.modules.characters.progress import level_from_balance
 from app.modules.discord.outbox import post as discord_post
 from app.modules.discord.service import mention as discord_mention
 from app.modules.discord.service import url as discord_url
-from app.modules.ledger.models import XP, Currency, EntryKind, LedgerEntry
+from app.modules.ledger.models import LEVELS, XP, Currency, EntryKind, LedgerEntry
 from app.modules.ledger.schemas import (
     AdjustIn,
     BalanceRow,
@@ -32,7 +33,6 @@ from app.modules.ledger.schemas import (
 from app.modules.ledger.service import apply_reset, balances, currencies
 from app.modules.notifications.service import flush_events, notify
 from app.modules.users.models import User
-from app.rulesets import get_ruleset
 
 router = APIRouter(tags=["ledger"])
 
@@ -104,6 +104,7 @@ def list_currencies(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> list[C
 @router.post("/campaigns/{campaign_id}/currencies", response_model=CurrencyOut, status_code=201)
 def create_currency(campaign_id: uuid.UUID, body: CurrencyIn, user: CurrentUser, db: DB) -> Currency:
     require(get_membership(db, campaign_id, user), Role.admin)
+    lock_key(db, "currency-key", campaign_id, body.key)
     if body.key in _cur_map(db, campaign_id):
         raise HTTPException(409, "A currency with that key already exists")
     cur = Currency(campaign_id=campaign_id, **body.model_dump())
@@ -122,8 +123,8 @@ def update_currency(cur_id: uuid.UUID, body: CurrencyPatch, user: CurrentUser, d
         raise HTTPException(404, "Currency not found")
     require(get_membership(db, cur.campaign_id, user), Role.admin)
     changes = body.model_dump(exclude_unset=True)
-    if cur.key == XP and ({"transferable", "reset_period"} & changes.keys()):
-        raise HTTPException(409, "XP can't be transferred or reset")
+    if cur.key in (XP, LEVELS) and ({"transferable", "reset_period"} & changes.keys()):
+        raise HTTPException(409, "XP and levels can't be transferred or reset")
     for k, v in changes.items():
         setattr(cur, k, v)
     audit(db, "currency.update", actor_id=user.id, campaign_id=cur.campaign_id, target_type="currency",
@@ -139,7 +140,7 @@ def delete_currency(cur_id: uuid.UUID, user: CurrentUser, db: DB) -> None:
         raise HTTPException(404, "Currency not found")
     require(get_membership(db, cur.campaign_id, user), Role.admin)
     if cur.system:
-        raise HTTPException(409, "XP and gold can't be removed")
+        raise HTTPException(409, "XP, gold and milestone levels can't be removed")
     if db.scalar(select(LedgerEntry.id).where(LedgerEntry.currency_id == cur.id).limit(1)):
         raise HTTPException(409, "This currency has history and can't be removed")
     db.delete(cur)
@@ -184,10 +185,9 @@ def campaign_balances(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> list
         Character.campaign_id == campaign_id, Character.status == CharacterStatus.active.value
     ).order_by(Character.name)))
     bal = balances(db, chars)
-    rs = get_ruleset(m.campaign.ruleset_key)
     owners = {u.id: u.display_name for u in db.scalars(select(User).where(User.id.in_({c.owner_id for c in chars if c.owner_id})))}
     return [BalanceRow(character_id=c.id, character_name=c.name, owner_name=owners.get(c.owner_id),
-                       level=rs.level_for_xp(bal[c.id].get(XP, 0)), balances=bal[c.id]) for c in chars]
+                       level=level_from_balance(m.campaign, c, bal[c.id]), balances=bal[c.id]) for c in chars]
 
 
 # ---- writing ----------------------------------------------------------------

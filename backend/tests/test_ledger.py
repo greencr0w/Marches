@@ -21,7 +21,7 @@ def ledger(u, char_id):
 
 def test_system_currencies_created(party):
     keys = [c["key"] for c in party["p1"].get(f"/api/campaigns/{party['cid']}/currencies").json()]
-    assert keys == ["xp", "gp"]
+    assert keys == ["xp", "gp", "lvl"]
 
 
 def test_distribute_rewards_levels_up(party):
@@ -29,8 +29,8 @@ def test_distribute_rewards_levels_up(party):
     r = party["dm"].post(f"/api/adventures/{a['id']}/rewards", json={
         "everyone": {"xp": 300, "gp": 25}, "per_character": {party["p1c"]: {"gp": 10}}})
     assert r.status_code == 201, r.text
-    assert ledger(party["p1"], party["p1c"])["balances"] == {"xp": 300, "gp": 35}
-    assert ledger(party["p2"], party["p2c"])["balances"] == {"xp": 300, "gp": 25}
+    assert ledger(party["p1"], party["p1c"])["balances"] == {"xp": 300, "gp": 35, "lvl": 0}
+    assert ledger(party["p2"], party["p2c"])["balances"] == {"xp": 300, "gp": 25, "lvl": 0}
     char = party["p1"].get(f"/api/characters/{party['p1c']}").json()
     assert char["xp"] == 300 and char["level"] == 2
     assert "rewards" in [n["kind"] for n in party["p1"].get("/api/notifications").json()]
@@ -47,7 +47,7 @@ def test_balances_are_private(party):
     assert party["p2"].get(f"/api/characters/{party['p1c']}/ledger").status_code == 404
     other = party["p2"].get(f"/api/characters/{party['p1c']}").json()
     assert other.get("balances") is None
-    assert party["p1"].get(f"/api/characters/{party['p1c']}").json()["balances"] == {"xp": 0, "gp": 0}
+    assert party["p1"].get(f"/api/characters/{party['p1c']}").json()["balances"] == {"xp": 0, "gp": 0, "lvl": 0}
     assert party["p1"].get(f"/api/campaigns/{party['cid']}/balances").status_code == 403
     rows = party["dm"].get(f"/api/campaigns/{party['cid']}/balances").json()
     assert {r["character_name"] for r in rows} == {"p1-hero", "p2-hero", "p3-hero", "p4-hero"}

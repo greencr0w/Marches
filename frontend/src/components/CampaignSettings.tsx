@@ -17,6 +17,7 @@ export function CampaignSettings({ c }: { c: Campaign }) {
     default_starting_gold: c.default_starting_gold,
     signup_requires_approval: c.signup_requires_approval,
     waitlist_policy: c.waitlist_policy,
+    progression: c.progression,
   });
   const save = useAction(() => api.patch(`/campaigns/${c.id}`, s), [["campaign", c.id], ["campaigns"]]);
   const num = (k: keyof typeof s) => (e: React.ChangeEvent<HTMLInputElement>) => setS({ ...s, [k]: +e.target.value });
@@ -43,6 +44,21 @@ export function CampaignSettings({ c }: { c: Campaign }) {
         <textarea className="input" value={s.description} onChange={(e) => setS({ ...s, description: e.target.value })} />
       </label>
       <h3 className="pt-2 font-semibold">Characters</h3>
+      <label className="block space-y-1 text-sm">
+        <span className="text-xs font-semibold text-ink-500 uppercase">Levelling</span>
+        <select
+          className="input sm:w-96"
+          value={s.progression}
+          onChange={(e) => setS({ ...s, progression: e.target.value as Campaign["progression"] })}
+        >
+          <option value="xp">By XP: level comes from experience points</option>
+          <option value="milestone">By milestone: DMs hand out levels as rewards</option>
+        </select>
+        <span className="block text-xs text-ink-500">
+          Both XP and milestone levels are always recorded, so you can switch at any time. In milestone mode a character
+          starts at the level their starting XP gives.
+        </span>
+      </label>
       <div className="grid gap-3 text-sm sm:grid-cols-3">
         <label className="space-y-1">
           <span className="text-xs font-semibold text-ink-500 uppercase">Characters per player</span>

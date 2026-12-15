@@ -40,6 +40,8 @@ class Campaign(IdMixin, TimestampMixin, Base):
     char_limit_per_player: Mapped[int] = mapped_column(Integer, default=2, server_default="2")
     default_starting_xp: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     default_starting_gold: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # xp = level comes from XP; milestone = level comes from levels the DM hands out (ledger "lvl").
+    progression: Mapped[str] = mapped_column(String(10), default="xp", server_default="xp")
 
     # Adventure rules
     signup_requires_approval: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

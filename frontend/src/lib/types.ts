@@ -25,6 +25,7 @@ export interface Campaign {
   default_starting_gold: number;
   signup_requires_approval: boolean;
   waitlist_policy: "fifo" | "fewest_recent";
+  progression: "xp" | "milestone";
 }
 
 export interface Member {
@@ -165,6 +166,106 @@ export interface Character {
   can_edit: boolean;
   can_review: boolean;
   balances: Record<string, number> | null;
+  sheet_provider: string;
+  sheet_synced_at: string | null;
+  sheet: SheetSnapshot | null;
+  hidden_sections: SheetSection[];
+  sheet_report: SheetReport | null;
+  sheet_review: SheetReview | null;
+}
+
+export interface SheetChange {
+  field: string;
+  label: string;
+  old: string | number | string[] | null;
+  new: string | number | string[] | null;
+  review: boolean;
+}
+
+export interface SheetReview {
+  import_id: string;
+  changes: SheetChange[];
+  requested_at: string;
+  by: string;
+  player_supplied: boolean;
+}
+
+export interface SheetRefreshResult {
+  result: "unchanged" | "applied" | "review" | "rejected";
+  applied: SheetChange[];
+  pending: SheetChange[];
+  import_id: string | null;
+}
+
+export interface SheetHistoryEntry {
+  id: string;
+  created_at: string;
+  method: "link" | "paste";
+  status: "preview" | "applied" | "review" | "rejected" | "superseded" | "failed";
+  by: string | null;
+  changes: SheetChange[];
+  error: string;
+}
+
+export type SheetSection = "abilities" | "combat" | "coin" | "magic_items" | "spells" | "feats" | "biography";
+
+/** An imported sheet. Other players get it without the sections its owner hid, so most parts can be missing. */
+export interface SheetSnapshot {
+  provider: string;
+  external_id: string;
+  url: string;
+  fetched_at: string;
+  name: string;
+  ancestry: string;
+  background: string;
+  classes: { name: string; subclass: string; level: number }[];
+  level: number;
+  xp: number;
+  abilities?: Partial<Record<"str" | "dex" | "con" | "int" | "wis" | "cha", number>>;
+  hp_max?: number | null;
+  ac?: number | null;
+  ac_estimated?: boolean;
+  speed?: number | null;
+  currencies?: Record<string, number>;
+  magic_items?: { name: string; rarity: string; attuned: boolean; equipped: boolean; homebrew: boolean }[];
+  item_count?: number;
+  spells?: { name: string; level: number }[];
+  feats?: string[];
+  homebrew?: { kind: string; name: string }[];
+  warnings?: string[];
+}
+
+export interface SheetReport {
+  method: "link" | "paste";
+  player_supplied: boolean;
+  level: number;
+  campaign_start_level: number;
+  level_above_start: boolean;
+  xp: number;
+  gold: number;
+  campaign_start_gold: number;
+  gold_above_start: boolean;
+  homebrew: { kind: string; name: string }[];
+  magic_items: number;
+  duplicates: { id: string; name: string; status: string }[];
+  warnings: string[];
+}
+
+export interface SheetImport {
+  id: string;
+  provider: string;
+  method: "link" | "paste";
+  external_id: string;
+  snapshot: SheetSnapshot;
+  report: SheetReport;
+  prefill: { name: string; ancestry: string; char_class: string; background: string; sheet_url: string; biography: string };
+  portrait_id: string | null;
+}
+
+export interface SheetProvider {
+  key: string;
+  name: string;
+  link_import: boolean;
 }
 
 export interface AttributeDef {

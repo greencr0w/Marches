@@ -256,3 +256,17 @@ def test_dms_are_handed_out_once(linked):
     assert len(first) == 1
     # No acknowledgement arrives (the bot crashed, or a second bot polls): still not sent again.
     assert not [n for n in bot.outbox()["notifications"] if n["kind"] == "signup.pending"]
+
+
+def test_hidden_biography_stays_out_of_discord(world):
+    admin, cid = world["admin"], world["cid"]
+    admin.put(f"/api/campaigns/{cid}/discord", json={"guild_id": GUILD, "character_forum_id": CHARS})
+    bot = Bot()
+    bot.ack(items=[{"id": i["id"], "ok": True} for i in bot.outbox()["items"]])
+    c = world["p1"].post(f"/api/campaigns/{cid}/characters", json={"name": "Aria", "biography": "Runaway princess"}).json()
+    item = bot.outbox()["items"][0]
+    assert "Runaway princess" in item["content"]
+    bot.ack(items=[{"id": item["id"], "ok": True, "thread_id": "999999999999999999"}])
+    world["p1"].patch(f"/api/characters/{c['id']}", json={"hidden_sections": ["biography"]})
+    item = bot.outbox()["items"][0]
+    assert "Runaway princess" not in item["content"]

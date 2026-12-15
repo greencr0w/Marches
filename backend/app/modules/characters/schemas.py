@@ -5,6 +5,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 StatusT = Literal["pending", "rejected", "active", "retired", "deceased", "missing"]
+SectionT = Literal["abilities", "combat", "coin", "magic_items", "spells", "feats", "biography"]
 
 
 def _check_url(v: str) -> str:
@@ -23,6 +24,8 @@ class CharacterIn(BaseModel):
     sheet_url: str = Field(default="", max_length=500)
     portrait_id: uuid.UUID | None = None
     attributes: dict[str, Any] = Field(default_factory=dict)
+    # A sheet read with POST /campaigns/{id}/sheet-imports, to attach to the new character.
+    import_id: uuid.UUID | None = None
     # DMs only:
     is_placeholder: bool = False
     owner_id: uuid.UUID | None = None
@@ -39,6 +42,8 @@ class CharacterPatch(BaseModel):
     sheet_url: str | None = Field(default=None, max_length=500)
     portrait_id: uuid.UUID | None = None
     attributes: dict[str, Any] | None = None
+    # Sections other players can't see. DMs always see everything.
+    hidden_sections: list[SectionT] | None = Field(default=None, max_length=10)
     # DMs only:
     owner_id: uuid.UUID | None = None
     starting_xp: int | None = Field(default=None, ge=0, le=10_000_000)
@@ -82,6 +87,13 @@ class CharacterOut(BaseModel):
     level: int
     balances: dict[str, int] | None  # owner and DMs only
     attributes: dict[str, Any]
+    sheet_provider: str
+    sheet_synced_at: datetime | None
+    # Imported sheet data, without the sections the owner hid unless the viewer is the owner or a DM.
+    sheet: dict[str, Any] | None
+    hidden_sections: list[str]  # owner and DMs only; empty for everyone else
+    sheet_report: dict[str, Any] | None  # owner and DMs only
+    sheet_review: dict[str, Any] | None  # sheet changes waiting for a DM; owner and DMs only
     review_note: str
     approved_at: datetime | None
     created_at: datetime
