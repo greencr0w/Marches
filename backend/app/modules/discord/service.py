@@ -49,6 +49,12 @@ def adventure_payload(db: Session, adv: Adventure, camp: Campaign) -> dict:
     forum = c.get("adventure_forum_id")
     if not forum or (adv.status == AdventureStatus.draft.value and not adv.discord_message_id):
         return SKIP
+    if not adv.discord_message_id:
+        # Never post a hub-gated adventure the players haven't unlocked yet: the forum is public.
+        from app.modules.hubs.gating import evaluate, players_can_see
+
+        if not players_can_see(adv, evaluate(db, [adv])[adv.id]):
+            return SKIP
     n_conf = confirmed_count(db, adv)
     n_wait = len(waitlist(db, adv))
     st = state(adv, n_conf)

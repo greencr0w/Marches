@@ -14,6 +14,18 @@ def _https(v: str) -> str:
     return v
 
 
+class PrereqIn(BaseModel):
+    kind: Literal["hex", "hub", "rumour", "quest", "quest_done"]
+    id: uuid.UUID
+
+
+class PrereqOut(BaseModel):
+    kind: str
+    id: uuid.UUID
+    label: str
+    met: bool
+
+
 class AdventureIn(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     summary: str = Field(default="", max_length=20_000)
@@ -32,6 +44,10 @@ class AdventureIn(BaseModel):
     # Publishing: "draft" keeps it hidden, "now" opens signups, "schedule" opens at publish_at_local.
     publish: Literal["draft", "now", "schedule"] = "draft"
     publish_at_local: LocalDT | None = None
+    # Gating: hidden from players until the hub is discovered and prerequisites are met.
+    hub_id: uuid.UUID | None = None
+    prerequisites: list[PrereqIn] = Field(default_factory=list, max_length=20)
+    gate_override: bool = False  # show to players even while gated
 
     _vtt = field_validator("vtt_url")(_https)
 
@@ -66,6 +82,9 @@ class AdventurePatch(BaseModel):
     tags: list[str] | None = Field(default=None, max_length=20)
     signup_mode: Literal["auto", "approval"] | None = None
     dm_id: uuid.UUID | None = None
+    hub_id: uuid.UUID | None = None
+    prerequisites: list[PrereqIn] | None = Field(default=None, max_length=20)
+    gate_override: bool | None = None
 
     @field_validator("vtt_url")
     @classmethod
@@ -161,6 +180,12 @@ class AdventureOut(BaseModel):
     my_signup: SignupOut | None
     signups: list[SignupOut] | None = None  # detail view only
     can_manage: bool
+    hub_id: uuid.UUID | None = None
+    hub_name: str | None = None
+    # DMs only (empty for players): every gate, whether it is met, and whether players can see it.
+    prerequisites: list[PrereqOut] = Field(default_factory=list)
+    gate_override: bool = False
+    visible_to_players: bool = True
 
 
 class AvailabilityIn(BaseModel):

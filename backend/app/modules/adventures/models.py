@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, IdMixin, JSONType, TimestampMixin
@@ -56,6 +56,14 @@ class Adventure(IdMixin, TimestampMixin, Base):
     discord_message_id: Mapped[str | None] = mapped_column(String(32))
     discord_event_id: Mapped[str | None] = mapped_column(String(32))
     reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Gating: players see an adventure only once its hub is discovered and every prerequisite is met
+    # ({"kind": "hex" | "hub" | "rumour" | "quest" | "quest_done", "id": "<uuid>"}), unless the DM
+    # overrides. See app.modules.hubs.gating.
+    hub_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("hubs.id", ondelete="SET NULL"), index=True)
+    prerequisites: Mapped[list[dict]] = mapped_column(JSONType, default=list, server_default="[]")
+    gate_override: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # When players were first told it is open (alerts, Discord). Gated adventures wait until unlocked.
+    announced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Signup(IdMixin, TimestampMixin, Base):

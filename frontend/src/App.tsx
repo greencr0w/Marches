@@ -14,6 +14,7 @@ const AvailabilityPage = lazy(() => import("./pages/AvailabilityPage"));
 const CharacterPage = lazy(() => import("./pages/CharacterPage"));
 const CharactersPage = lazy(() => import("./pages/CharactersPage"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
+const HubsPage = lazy(() => import("./pages/HubsPage"));
 const JournalPage = lazy(() => import("./pages/JournalPage"));
 const MapPage = lazy(() => import("./pages/MapPage"));
 const MembersPage = lazy(() => import("./pages/MembersPage"));
@@ -48,6 +49,8 @@ export default function App() {
           }
         />
         <Route path="adventures/:advId" element={<AdventurePage />} />
+        <Route path="hubs" element={<HubsPage />} />
+        <Route path="hubs/:hubId" element={<HubsPage />} />
         <Route path="availability" element={<AvailabilityPage />} />
         <Route path="map" element={<MapPage />} />
         <Route path="characters" element={<CharactersPage />} />
