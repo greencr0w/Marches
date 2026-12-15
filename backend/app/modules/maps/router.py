@@ -24,6 +24,7 @@ from app.modules.maps.schemas import (
     MarkerIn,
     MarkerOut,
     MarkerPatch,
+    MarkerPlace,
     RevealIn,
     TileIn,
     TileOut,
@@ -297,7 +298,18 @@ def _markers_out(db: Session, markers: list[MapMarker], mem: Membership, dm: boo
     """Each marker with its links, keeping only links the viewer could follow: a hidden map or a
     chronicle entry they can't read is left out, so its name never reaches them."""
     from app.modules.journals.router import _visible_filter
+    from app.modules.wiki.models import PageVisibility, WikiPage
+    from app.modules.wiki.router import visible_filter as page_filter
 
+    page_ids = {mk.link_page_id for mk in markers if mk.link_page_id}
+    pages = {}
+    if page_ids:
+        q = select(WikiPage.id, WikiPage.title).where(WikiPage.id.in_(page_ids))
+        if dm or not mem.is_dm:
+            q = q.where(page_filter(mem))
+        else:  # a DM previewing the player view
+            q = q.where(WikiPage.visibility == PageVisibility.players.value)
+        pages = dict(db.execute(q).all())
     map_ids = {mk.link_map_id for mk in markers if mk.link_map_id}
     entry_ids = {mk.link_entry_id for mk in markers if mk.link_entry_id}
     maps, entries = {}, {}
@@ -322,6 +334,8 @@ def _markers_out(db: Session, markers: list[MapMarker], mem: Membership, dm: boo
             o.link_map_id, o.link_map_name = mk.link_map_id, maps[mk.link_map_id]
         if mk.link_entry_id in entries:
             o.link_entry_id, o.link_entry_title = mk.link_entry_id, entries[mk.link_entry_id]
+        if mk.link_page_id in pages:
+            o.link_page_id, o.link_page_title = mk.link_page_id, pages[mk.link_page_id]
         out.append(o)
     return out
 
@@ -344,6 +358,44 @@ def _place_marker(db: Session, hm: HexMap, mk: MapMarker) -> None:
         e = db.get(JournalEntry, mk.link_entry_id)
         if e is None or e.campaign_id != hm.campaign_id:
             raise HTTPException(422, "Unknown chronicle entry to link to")
+    if mk.link_page_id is not None:
+        from app.modules.wiki.models import WikiPage
+
+        p = db.get(WikiPage, mk.link_page_id)
+        if p is None or p.campaign_id != hm.campaign_id:
+            raise HTTPException(422, "Unknown wiki page to link to")
+
+
+@router.get("/campaigns/{campaign_id}/markers", response_model=list[MarkerPlace])
+def markers_linking_to(campaign_id: uuid.UUID, page: uuid.UUID, user: CurrentUser, db: DB) -> list[MarkerPlace]:
+    """Markers and pins that link to a wiki page, for that page's "On the map" list. Players get
+    only markers they could see on the map itself: revealed, on a map shown to them, and on a hex
+    revealed to them."""
+    from app.modules.wiki.models import WikiPage
+    from app.modules.wiki.router import visible_filter as page_filter
+
+    m = get_membership(db, campaign_id, user)
+    if db.scalar(select(WikiPage.id).where(WikiPage.id == page, WikiPage.campaign_id == campaign_id,
+                                           page_filter(m))) is None:
+        raise HTTPException(404, "Page not found")
+    q = (
+        select(MapMarker, HexMap)
+        .join(HexMap, HexMap.id == MapMarker.map_id)
+        .where(HexMap.campaign_id == campaign_id, MapMarker.link_page_id == page)
+        .order_by(HexMap.created_at, MapMarker.label)
+    )
+    if not m.is_dm:
+        revealed_hex = select(HexCell.id).where(
+            HexCell.map_id == MapMarker.map_id, HexCell.q == MapMarker.q, HexCell.r == MapMarker.r,
+            HexCell.visibility == Visibility.revealed.value,
+        ).exists()
+        q = q.where(HexMap.visible_to_players.is_(True), MapMarker.visibility == Visibility.revealed.value,
+                    or_(HexMap.kind == "image", revealed_hex))
+    return [
+        MarkerPlace(id=mk.id, label=mk.label, kind=mk.kind, map_id=hm.id, map_name=hm.name, map_kind=hm.kind,
+                    q=mk.q, r=mk.r)
+        for mk, hm in db.execute(q).all()
+    ]
 
 
 @router.post("/maps/{map_id}/markers", response_model=MarkerOut, status_code=201)

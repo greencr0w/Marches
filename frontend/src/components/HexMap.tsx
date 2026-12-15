@@ -68,8 +68,8 @@ interface Props {
 export interface HexMapControls {
   /** Download the whole map as the viewer sees it (never more than the API sent). */
   exportImage: (format: "png" | "svg") => Promise<void>;
-  /** Move the keyboard cursor to a hex and scroll it into view. */
-  goTo: (a: Axial) => void;
+  /** Move the keyboard cursor to a hex and scroll it into view; zoom also brings it up close. */
+  goTo: (a: Axial, opts?: { zoom?: boolean }) => void;
 }
 
 interface View {
@@ -380,9 +380,16 @@ export default function HexMap(props: Props) {
         setExportBox(null);
       }
     },
-    goTo(a) {
+    goTo(a, opts) {
       setCursor(a);
-      centreOn(a);
+      if (opts?.zoom) {
+        const [x, y] = toPixel(a, SIZE, o);
+        setView((v) => {
+          const w = Math.min(v.w, SIZE * 20);
+          const h = (v.h * w) / v.w;
+          return { x: x - w / 2, y: y - h / 2, w, h };
+        });
+      } else centreOn(a);
       setAnnounce(describe?.(a) ?? "");
       svgRef.current?.focus();
     },
@@ -487,6 +494,7 @@ export default function HexMap(props: Props) {
             pointerEvents="none"
           />
         )}
+        <Compass box={shown} size={exportBox ? Math.min(exportBox.w, exportBox.h) * 0.08 : 56 / pxPerUnit} />
         {/* Paper grain over everything; oversized so letterboxing never shows an edge. */}
         <rect x={shown.x - shown.w} y={shown.y - shown.h} width={shown.w * 3} height={shown.h * 3} fill="url(#grain)" pointerEvents="none" />
       </svg>
@@ -706,3 +714,20 @@ const SketchLayer = memo(function SketchLayer(p: { sketches: SketchLike[]; o: Ma
     </g>
   );
 });
+
+/** A compass rose in the bottom-right corner, north up. Kept the same size on screen; saved
+ *  pictures get one sized to the map. */
+function Compass({ box, size }: { box: View; size: number }) {
+  if (!Number.isFinite(size) || size <= 0) return null;
+  const x = box.x + box.w - size * 0.75;
+  const y = box.y + box.h - size * 0.85;
+  return (
+    <g transform={`translate(${x},${y})`} pointerEvents="none" aria-hidden opacity={0.85}>
+      <circle r={size * 0.52} style={{ fill: HALO, stroke: INK }} strokeWidth={size * 0.02} />
+      <use href="#gi-compass" x={-size * 0.42} y={-size * 0.42} width={size * 0.84} height={size * 0.84} style={{ fill: INK }} />
+      <text y={-size * 0.6} textAnchor="middle" fontSize={size * 0.26} className="font-display" style={{ fill: INK, stroke: HALO }} strokeWidth={size * 0.05} paintOrder="stroke">
+        N
+      </text>
+    </g>
+  );
+}

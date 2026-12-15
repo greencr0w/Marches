@@ -8,7 +8,7 @@ import PictureMap from "../components/PictureMap";
 import { ErrorText } from "../components/ui";
 import { api } from "../lib/api";
 import { type Axial, axialToOffset, floodFill, key, line, offsetToAxial, parseHexLabel } from "../lib/hex";
-import { useAction, useJournal, useMapView, useMaps, useSketches, useTiles } from "../lib/queries";
+import { useAction, useJournal, useMapView, useMaps, useSketches, useTiles, useWikiPages } from "../lib/queries";
 import type { Campaign, Cell, MapSummary, MapView, Marker, Sketch, Tile, Visibility } from "../lib/types";
 
 type Mode = "paint" | "fill" | "select";
@@ -33,20 +33,24 @@ export default function MapPage() {
   const [drawing, setDrawing] = useState<Draft | null>(null);
   const [drawHint, setDrawHint] = useState("");
   // Picture maps: the selected pin, and where a new or moved pin is being placed.
-  const [pin, setPin] = useState<string | null>(null);
+  const [pin, setPin] = useState<string | null>(params.get("pin"));
   const [placing, setPlacing] = useState<{ id?: string } | null>(null);
   const [newPinAt, setNewPinAt] = useState<{ x: number; y: number } | null>(null);
   // A hex to centre on once a map opened from a link has loaded.
-  const pendingGoTo = useRef<Axial | null>(null);
+  // Links from elsewhere (a wiki page's "On the map") open a map at a hex: ?map=<id>&at=q,r
+  const pendingGoTo = useRef<Axial | null>(
+    (([q, r]) => (Number.isInteger(q) && Number.isInteger(r) ? { q, r } : null))((params.get("at") ?? "").split(",").map((n) => (n === "" ? NaN : Number(n)))),
+  );
+  const [selected, setSelected] = useState<Set<string>>(() => (pendingGoTo.current ? new Set([key(pendingGoTo.current.q, pendingGoTo.current.r)]) : new Set()));
   const tiles = useTiles(c.id);
   const tileMap = useMemo(() => new Map((tiles.data ?? []).map((t) => [t.id, t])), [tiles.data]);
   const qc = useQueryClient();
 
-  const [mode, setMode] = useState<Mode>(isDm ? "paint" : "select");
+  // Arriving from a link to a hex: show what's there rather than the paint tools.
+  const [mode, setMode] = useState<Mode>(isDm && !params.get("at") ? "paint" : "select");
   const [tileId, setTileId] = useState<string | null>(null);
   const [rotation, setRotation] = useState(0);
   const [paintVis, setPaintVis] = useState<Visibility>("unknown");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showCoords, setShowCoords] = useState(false);
   const mapControls = useRef<HexMapControls>(null);
 
@@ -242,13 +246,20 @@ export default function MapPage() {
     pendingGoTo.current = at ?? null;
   };
   const loadedMap = view.data?.map.id;
+  const tilesReady = !!tiles.data;
   useEffect(() => {
-    if (pendingGoTo.current && loadedMap === mapId) {
-      const at = pendingGoTo.current;
-      pendingGoTo.current = null;
-      requestAnimationFrame(() => mapControls.current?.goTo(at));
-    }
-  }, [loadedMap, mapId]);
+    if (!pendingGoTo.current || loadedMap !== mapId || !tilesReady) return;
+    const at = pendingGoTo.current;
+    // Two frames: the map mounts and fits itself first, then we zoom in on the hex.
+    const id = requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (!mapControls.current) return;
+        pendingGoTo.current = null;
+        mapControls.current.goTo(at, { zoom: true });
+      }),
+    );
+    return () => cancelAnimationFrame(id);
+  }, [loadedMap, mapId, tilesReady]);
   const movePin = useAction(
     ({ id, x, y }: { id: string; x: number; y: number }) => api.patch(`/markers/${id}`, { x, y }),
     [["map", mapId]],
@@ -1009,6 +1020,11 @@ function MarkerRow(props: {
             Read: {m.link_entry_title}
           </Link>
         )}
+        {m.link_page_id && (
+          <Link className="text-moss-700 underline" to={`/c/${cid}/wiki/${m.link_page_id}`}>
+            Wiki: {m.link_page_title}
+          </Link>
+        )}
         {dm && (
           <button className="underline" onClick={() => setEditing(true)}>
             Edit
@@ -1041,8 +1057,13 @@ function MarkerForm(props: {
   const [description, setDescription] = useState(marker?.description ?? "");
   const [linkMap, setLinkMap] = useState(marker?.link_map_id ?? "");
   const [linkEntry, setLinkEntry] = useState(marker?.link_entry_id ?? "");
+  const [linkPage, setLinkPage] = useState(marker?.link_page_id ?? "");
   const entries = useJournal(cid);
-  const body = { label, kind, visibility: vis, description, link_map_id: linkMap || null, link_entry_id: linkEntry || null };
+  const pages = useWikiPages(cid);
+  const body = {
+    label, kind, visibility: vis, description,
+    link_map_id: linkMap || null, link_entry_id: linkEntry || null, link_page_id: linkPage || null,
+  };
   const save = useAction(
     () => (marker ? api.patch<Marker>(`/markers/${marker.id}`, body) : api.post<Marker>(`/maps/${map.id}/markers`, { ...body, ...at })),
     [["map", map.id]],
@@ -1086,6 +1107,17 @@ function MarkerForm(props: {
             Chronicle: {e.title}
           </option>
         ))}
+      </select>
+      <select className="input" aria-label="Links to wiki page" value={linkPage} onChange={(e) => setLinkPage(e.target.value)}>
+        <option value="">No linked wiki page</option>
+        {pages.data
+          ?.filter((p) => p.page_type !== "folder")
+          .map((p) => (
+            <option key={p.id} value={p.id}>
+              Wiki: {p.title}
+              {p.visibility !== "players" ? ` (${p.visibility === "dm" ? "DM only" : "draft"})` : ""}
+            </option>
+          ))}
       </select>
       <p className="text-xs text-ink-500">Players only see a link if they can open what it points to.</p>
       <div className="flex gap-2">
@@ -1379,6 +1411,8 @@ function HexInspector(props: {
         <NewMapForm cid={cid} maps={maps} parent={{ map: view.map, at }} onCreated={(id) => (setNewCloseUp(false), onOpenMap(id))} />
       )}
 
+      {cell && <HexWiki cid={cid} cell={cell} dm={dm} />}
+
       {cell && (
         <div className="space-y-1">
           <div className="text-xs font-semibold text-ink-500 uppercase">Chronicle</div>
@@ -1396,5 +1430,30 @@ function HexInspector(props: {
         </div>
       )}
     </section>
+  );
+}
+
+/** Wiki pages that mention this hex, and a way to catch up on what happened around it. */
+function HexWiki({ cid, cell, dm }: { cid: string; cell: Cell; dm: boolean }) {
+  const pages = useWikiPages(cid, { links_to: `hex:${cell.id}` });
+  const known = dm || cell.visibility === "revealed";
+  if (!known) return null;
+  return (
+    <div className="space-y-1">
+      {!!pages.data?.length && (
+        <>
+          <div className="text-xs font-semibold text-ink-500 uppercase">In the wiki</div>
+          {pages.data.map((p) => (
+            <Link key={p.id} to={`/c/${cid}/wiki/${p.id}`} className="block hover:text-moss-700">
+              {p.title}
+              {p.visibility !== "players" && <span className="text-xs text-ink-500"> ({p.visibility === "dm" ? "DM only" : "draft"})</span>}
+            </Link>
+          ))}
+        </>
+      )}
+      <Link className="block text-xs text-moss-700 underline" to={`/c/${cid}/catchup?hex=${cell.id}`}>
+        What happened around here
+      </Link>
+    </div>
   );
 }
