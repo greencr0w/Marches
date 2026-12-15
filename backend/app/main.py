@@ -34,6 +34,7 @@ from app.modules.maps.sketches import router as sketches_router
 from app.modules.media.router import router as media_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.proposals.router import router as proposals_router
+from app.modules.stats.router import router as stats_router
 from app.modules.users.router import router as auth_router
 from app.modules.wiki.router import router as wiki_router
 from app.rulesets import available_rulesets
@@ -99,9 +100,10 @@ def rulesets() -> list[dict]:
 
 
 for r in (
-    auth_router, campaigns_router, characters_router, rolls_router, sheets_router, adventures_router, maps_router, sketches_router,
-    journal_router, media_router, notifications_router, ledger_router, economy_router, shops_router, trades_router,
-    discord_router, bot_router, hubs_router, proposals_router, apikeys_router, outcomes_router, wiki_router, catchup_router, export_router,
+    auth_router, campaigns_router, characters_router, rolls_router, sheets_router, adventures_router, maps_router,
+    sketches_router, journal_router, media_router, notifications_router, ledger_router, economy_router, shops_router,
+    trades_router, discord_router, bot_router, hubs_router, proposals_router, apikeys_router, outcomes_router,
+    wiki_router, catchup_router, export_router, stats_router,
 ):
     api.include_router(r)
 
