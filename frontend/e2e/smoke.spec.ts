@@ -53,6 +53,21 @@ test("DM and player main flows", async ({ browser }) => {
     clear: [],
   });
 
+  // ---- DM: a picture map (a town plan) with a pin --------------------------------------------
+  // 1x1 PNG: the pin flow doesn't care what the picture shows.
+  const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  await dm.getByTitle("New map").click();
+  await dm.getByLabel("New map name").fill("Thornwick");
+  await dm.getByText("Picture with pins").click();
+  await dm.getByLabel("Map picture").setInputFiles({ name: "town.png", mimeType: "image/png", buffer: tinyPng });
+  await dm.getByRole("button", { name: "Create map" }).click();
+  await dm.getByRole("button", { name: "+ Add pin" }).click();
+  const pic = (await dm.locator("svg[role=application]").boundingBox())!;
+  await dm.mouse.click(pic.x + pic.width / 2, pic.y + pic.height / 2);
+  await dm.getByLabel("Marker name").fill("Old well");
+  await dm.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(dm.locator("aside").getByText("Old well").first()).toBeVisible();
+
   // ---- DM: an adventure with two seats --------------------------------------------------------
   const start = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10) + "T19:30";
   const adv = await api<{ id: string }>(dmCtx, "POST", `/campaigns/${camp.id}/adventures`, {
@@ -86,6 +101,19 @@ test("DM and player main flows", async ({ browser }) => {
   await player.goto(`/c/${camp.id}/map`);
   await expect(player.locator("svg[role=application]")).toBeVisible();
   await expect(player).toHaveTitle(/World map/);
+  // Player cartography: mark a suspected site on an explored hex and send it to the DMs.
+  await player.getByRole("button", { name: "Mark a suspected site" }).click();
+  await player.locator("svg[role=application]").press("Enter");
+  await player.getByLabel("Sketch name").fill("Wolf den");
+  await player.getByRole("button", { name: "Send to DMs" }).click();
+  await expect(player.getByText("(site, waiting for a DM)")).toBeVisible();
+  // Saving a picture gives a real PNG of what the player can see.
+  await player.getByText("Save picture", { exact: true }).click();
+  const download = player.waitForEvent("download");
+  await player.getByRole("button", { name: "PNG image" }).click();
+  const png = await (await download).createReadStream();
+  const head: Buffer = await new Promise((resolve) => png.once("data", (b) => resolve(b as Buffer)));
+  expect(head.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
 
   // ---- Phone: the campaign menu folds away -------------------------------------------------
   const phone = await browser.newContext({ ...devices["iPhone 13"], storageState: await pCtx.storageState() });
@@ -98,4 +126,44 @@ test("DM and player main flows", async ({ browser }) => {
   await menu.click();
   await navLink.click();
   await expect(mobile).toHaveURL(new RegExp(`/c/${camp.id}/adventures`));
+});
+
+test("DM hands out an item and the player uses it", async ({ browser }) => {
+  // Same DM name as above: the site admin, who may create campaigns.
+  const dmCtx = await browser.newContext();
+  const dm = await dmCtx.newPage();
+  await signIn(dm, `dm-${run}`);
+  const camp = await api<{ id: string; join_code: string }>(dmCtx, "POST", "/campaigns", { name: `Market ${run}` });
+  await api(dmCtx, "PATCH", `/campaigns/${camp.id}`, { char_auto_approve: true });
+
+  const pCtx = await browser.newContext();
+  const player = await pCtx.newPage();
+  await signIn(player, `shopper-${run}`);
+  await api(pCtx, "POST", "/campaigns/join", { code: camp.join_code });
+  const ch = await api<{ id: string }>(pCtx, "POST", `/campaigns/${camp.id}/characters`, { name: "Moss" });
+
+  // DM: add an item to the catalogue, then give two to the character.
+  await dm.goto(`/c/${camp.id}/market`);
+  await dm.getByRole("button", { name: "New item" }).click();
+  await dm.getByPlaceholder("Name").fill("Potion of Healing");
+  await dm.getByText("Used up when used").click();
+  await dm.getByRole("button", { name: "Add to catalogue" }).click();
+  await expect(dm.getByRole("button", { name: "Potion of Healing" })).toBeVisible();
+
+  await dm.goto(`/c/${camp.id}/characters/${ch.id}`);
+  await dm.getByText("DM: give items or coins").click();
+  await dm.getByLabel("Add an item").selectOption({ label: "Potion of Healing" });
+  await dm.getByRole("button", { name: "Add", exact: true }).click();
+  await dm.getByLabel("How many Potion of Healing").fill("2");
+  await dm.getByPlaceholder("Reason, shown in the history").fill("Found in the barrow");
+  await dm.getByRole("button", { name: "Give to Moss" }).click();
+  await expect(dm.getByText("× 2")).toBeVisible();
+
+  // Player: sees it, drinks one.
+  await player.goto(`/c/${camp.id}/characters/${ch.id}`);
+  await player.getByRole("button", { name: "Potion of Healing" }).click();
+  await player.getByRole("button", { name: "Use", exact: true }).click();
+  await expect(player.getByText("× 2")).toBeHidden();
+  const inv = await api<{ holdings: { quantity: number }[] }>(pCtx, "GET", `/characters/${ch.id}/inventory`);
+  expect(inv.holdings[0].quantity).toBe(1);
 });

@@ -1,15 +1,15 @@
 """wiki pages, links and revisions
 
-Revision ID: 0011
-Revises: 0008
+Revision ID: 0016
+Revises: 0015
 Create Date: 2026-12-14 23:26:14.679306
 """
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = '0011'
-down_revision = '0008'
+revision = '0016'
+down_revision = '0015'
 branch_labels = None
 depends_on = None
 

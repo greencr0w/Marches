@@ -7,16 +7,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.audit import audit
-from app.core.db import utcnow
+from app.core.db import lock_key, utcnow
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
 from app.core.events import publish
 from app.modules.adventures.models import Adventure, AdventureStatus, Signup, SignupStatus
 from app.modules.campaigns.models import Role
 from app.modules.characters.models import Character, CharacterStatus
+from app.modules.characters.progress import level_from_balance
 from app.modules.discord.outbox import post as discord_post
 from app.modules.discord.service import mention as discord_mention
 from app.modules.discord.service import url as discord_url
-from app.modules.ledger.models import XP, Currency, EntryKind, LedgerEntry
+from app.modules.economy.models import EconomyTxn
+from app.modules.ledger.models import LEVELS, XP, Currency, EntryKind, LedgerEntry
 from app.modules.ledger.schemas import (
     AdjustIn,
     BalanceRow,
@@ -32,7 +34,6 @@ from app.modules.ledger.schemas import (
 from app.modules.ledger.service import apply_reset, balances, currencies
 from app.modules.notifications.service import flush_events, notify
 from app.modules.users.models import User
-from app.rulesets import get_ruleset
 
 router = APIRouter(tags=["ledger"])
 
@@ -49,13 +50,15 @@ def _entries_out(db: Session, entries: list[LedgerEntry]) -> list[EntryOut]:
     users = {u.id: u.display_name for u in db.scalars(select(User).where(User.id.in_({e.author_id for e in entries if e.author_id})))}
     advs = {a.id: a.title for a in db.scalars(select(Adventure).where(Adventure.id.in_({e.adventure_id for e in entries if e.adventure_id})))}
     corrected = set(db.scalars(select(LedgerEntry.corrects_id).where(LedgerEntry.corrects_id.in_([e.id for e in entries]))))
+    groups = {e.transfer_group for e in entries if e.transfer_group}
+    economy = set(db.scalars(select(EconomyTxn.id).where(EconomyTxn.id.in_(groups)))) if groups else set()
     return [
         EntryOut(
             id=e.id, created_at=e.created_at, character_id=e.character_id, character_name=chars.get(e.character_id, "?"),
             currency=curs.get(e.currency_id, "?"), amount=e.amount, kind=e.kind, reason=e.reason,
             author_name=users.get(e.author_id) if e.author_id else None, adventure_id=e.adventure_id,
             adventure_title=advs.get(e.adventure_id) if e.adventure_id else None, corrects_id=e.corrects_id,
-            corrected=e.id in corrected,
+            corrected=e.id in corrected, economy=e.transfer_group in economy,
         )
         for e in entries
     ]
@@ -104,6 +107,7 @@ def list_currencies(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> list[C
 @router.post("/campaigns/{campaign_id}/currencies", response_model=CurrencyOut, status_code=201)
 def create_currency(campaign_id: uuid.UUID, body: CurrencyIn, user: CurrentUser, db: DB) -> Currency:
     require(get_membership(db, campaign_id, user), Role.admin)
+    lock_key(db, "currency-key", campaign_id, body.key)
     if body.key in _cur_map(db, campaign_id):
         raise HTTPException(409, "A currency with that key already exists")
     cur = Currency(campaign_id=campaign_id, **body.model_dump())
@@ -122,8 +126,8 @@ def update_currency(cur_id: uuid.UUID, body: CurrencyPatch, user: CurrentUser, d
         raise HTTPException(404, "Currency not found")
     require(get_membership(db, cur.campaign_id, user), Role.admin)
     changes = body.model_dump(exclude_unset=True)
-    if cur.key == XP and ({"transferable", "reset_period"} & changes.keys()):
-        raise HTTPException(409, "XP can't be transferred or reset")
+    if cur.key in (XP, LEVELS) and ({"transferable", "reset_period"} & changes.keys()):
+        raise HTTPException(409, "XP and levels can't be transferred or reset")
     for k, v in changes.items():
         setattr(cur, k, v)
     audit(db, "currency.update", actor_id=user.id, campaign_id=cur.campaign_id, target_type="currency",
@@ -139,7 +143,7 @@ def delete_currency(cur_id: uuid.UUID, user: CurrentUser, db: DB) -> None:
         raise HTTPException(404, "Currency not found")
     require(get_membership(db, cur.campaign_id, user), Role.admin)
     if cur.system:
-        raise HTTPException(409, "XP and gold can't be removed")
+        raise HTTPException(409, "XP, gold and milestone levels can't be removed")
     if db.scalar(select(LedgerEntry.id).where(LedgerEntry.currency_id == cur.id).limit(1)):
         raise HTTPException(409, "This currency has history and can't be removed")
     db.delete(cur)
@@ -184,10 +188,9 @@ def campaign_balances(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> list
         Character.campaign_id == campaign_id, Character.status == CharacterStatus.active.value
     ).order_by(Character.name)))
     bal = balances(db, chars)
-    rs = get_ruleset(m.campaign.ruleset_key)
     owners = {u.id: u.display_name for u in db.scalars(select(User).where(User.id.in_({c.owner_id for c in chars if c.owner_id})))}
     return [BalanceRow(character_id=c.id, character_name=c.name, owner_name=owners.get(c.owner_id),
-                       level=rs.level_for_xp(bal[c.id].get(XP, 0)), balances=bal[c.id]) for c in chars]
+                       level=level_from_balance(m.campaign, c, bal[c.id]), balances=bal[c.id]) for c in chars]
 
 
 # ---- writing ----------------------------------------------------------------
@@ -310,6 +313,9 @@ def correct(entry_id: uuid.UUID, body: CorrectIn, user: CurrentUser, db: DB) -> 
         raise HTTPException(409, "Transfers can't be corrected; make a new transfer back")
     if orig.kind == EntryKind.correction.value:
         raise HTTPException(409, "Correct the original entry instead")
+    if orig.transfer_group and db.get(EconomyTxn, orig.transfer_group):
+        raise HTTPException(409, "This came from an item hand-out, purchase or trade. Reverse it from the "
+                                 "character's inventory so the items and coins stay together.")
     if db.scalar(select(LedgerEntry.id).where(LedgerEntry.corrects_id == orig.id).limit(1)):
         raise HTTPException(409, "This entry has already been corrected")
     out = [LedgerEntry(campaign_id=orig.campaign_id, character_id=orig.character_id, currency_id=orig.currency_id,

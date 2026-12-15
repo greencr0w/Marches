@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { THEMES } from "./palettes";
 import { type ModePref, useTheme } from "./useTheme";
 
@@ -95,7 +96,12 @@ export default function ThemePicker({ className = "" }: { className?: string }) 
               })}
             </div>
           </fieldset>
-          <p className="text-xs text-ink-500">Saved in this browser.</p>
+          <p className="flex justify-between text-xs text-ink-500">
+            <span>Saved in this browser.</span>
+            <Link to="/credits" className="underline hover:text-moss-700" onClick={() => setOpen(false)}>
+              Art credits
+            </Link>
+          </p>
         </div>
       )}
     </div>

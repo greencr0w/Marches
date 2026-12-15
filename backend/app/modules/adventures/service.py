@@ -72,18 +72,29 @@ def publish_due(db: Session, campaign_id: uuid.UUID | None = None) -> list[Adven
         adv.status = AdventureStatus.open.value
         adv.published_at = now
         announce_open(db, adv)
-    if due:
+    # Gated adventures are announced when players can first see them (hub found, rumour heard...).
+    from app.modules.hubs.gating import announce_unlocked
+
+    unlocked = announce_unlocked(db, campaign_id)
+    if due or unlocked or db.dirty:
         db.commit()
         flush_events(db)
     return due
 
 
 def announce_open(db: Session, adv: Adventure) -> None:
-    """An adventure just opened: tell members who opted in and have a character who qualifies."""
-    from app.modules.characters.models import Character, CharacterStatus
-    from app.modules.characters.progress import xp_totals
-    from app.rulesets import get_ruleset
+    """An adventure just opened: tell members who opted in and have a character who qualifies.
 
+    Does nothing while the adventure is still gated (hub undiscovered, prerequisites unmet):
+    hubs.gating.announce_unlocked calls this again once players can see it.
+    """
+    from app.modules.characters.models import Character, CharacterStatus
+    from app.modules.characters.progress import levels
+    from app.modules.hubs.gating import evaluate, players_can_see
+
+    if adv.announced_at is not None or not players_can_see(adv, evaluate(db, [adv])[adv.id]):
+        return
+    adv.announced_at = utcnow()
     enqueue(db, adv.campaign_id, "adventure", adv.id)
     opted = set(db.scalars(select(CampaignMember.user_id).where(
         CampaignMember.campaign_id == adv.campaign_id, CampaignMember.notify_new_adventures.is_(True),
@@ -95,11 +106,10 @@ def announce_open(db: Session, adv: Adventure) -> None:
         Character.owner_id.in_(opted),
     )))
     campaign = db.get(Campaign, adv.campaign_id)
-    rs = get_ruleset(campaign.ruleset_key if campaign else "dnd5e_2014")
-    xp = xp_totals(db, chars)
+    lv = levels(db, campaign, chars)
     eligible: dict[uuid.UUID, str] = {}
     for c in chars:
-        if adv.level_min <= rs.level_for_xp(xp[c.id]) <= adv.level_max and c.owner_id:
+        if adv.level_min <= lv[c.id] <= adv.level_max and c.owner_id:
             eligible.setdefault(c.owner_id, c.name)
     for user_id, name in eligible.items():
         notify(db, user_id, adv.campaign_id, "adventure.new",
@@ -182,8 +192,7 @@ def confirmed_count(db: Session, adv: Adventure) -> int:
 def _still_eligible(db: Session, adv: Adventure, s: Signup) -> str | None:
     """Why a waitlisted signup can no longer take a seat, or None if it still can."""
     from app.modules.characters.models import Character, CharacterStatus
-    from app.modules.characters.progress import xp_totals
-    from app.rulesets import get_ruleset
+    from app.modules.characters.progress import levels
 
     if db.scalar(select(CampaignMember.id).where(
         CampaignMember.campaign_id == adv.campaign_id, CampaignMember.user_id == s.user_id,
@@ -193,7 +202,7 @@ def _still_eligible(db: Session, adv: Adventure, s: Signup) -> str | None:
     if ch is None or ch.status != CharacterStatus.active.value or ch.owner_id != s.user_id:
         return "character is no longer active"
     campaign = db.get(Campaign, adv.campaign_id)
-    level = get_ruleset(campaign.ruleset_key).level_for_xp(xp_totals(db, [ch])[ch.id])
+    level = levels(db, campaign, [ch])[ch.id]
     if not adv.level_min <= level <= adv.level_max:
         return f"character is no longer level {adv.level_min}-{adv.level_max}"
     try:

@@ -75,10 +75,12 @@ export function AdventureCard({ a, cid }: { a: Adventure; cid: string }) {
         <h3 className="text-lg font-semibold">{a.title}</h3>
         <AdventureStateBadge state={a.state} />
         {a.my_signup && <SignupBadge status={a.my_signup.status} position={a.my_signup.waitlist_position} />}
+        {!a.visible_to_players && a.status !== "draft" && <span className="badge bg-ink-900 text-parchment-50">Hidden from players</span>}
         <span className="ml-auto text-sm text-ink-700">{sessionTime(a.starts_at, a.timezone)}</span>
       </div>
       <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-700">
         <span>DM {a.dm_name ?? "—"}</span>
+        {a.hub_name && <span>From {a.hub_name}</span>}
         <span>
           Levels {a.level_min}–{a.level_max}
         </span>

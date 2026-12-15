@@ -25,6 +25,7 @@ export interface Campaign {
   default_starting_gold: number;
   signup_requires_approval: boolean;
   waitlist_policy: "fifo" | "fewest_recent";
+  progression: "xp" | "milestone";
 }
 
 export interface Member {
@@ -49,11 +50,20 @@ export interface MapSummary {
   id: string;
   campaign_id: string;
   name: string;
+  /** "image" = an uploaded picture (regional map, city plan) with pins instead of hexes. */
+  kind: "hex" | "image";
   orientation: "pointy" | "flat";
   hex_scale_miles: number;
   cols: number;
   rows: number;
   visible_to_players: boolean;
+  image_id: string | null;
+  image_width: number | null;
+  image_height: number | null;
+  /** The hex this map is a close-up of. Players only get it once that hex is revealed. */
+  parent_map_id: string | null;
+  parent_q: number | null;
+  parent_r: number | null;
 }
 
 export interface Tile {
@@ -84,10 +94,18 @@ export interface Marker {
   id: string;
   q: number;
   r: number;
-  kind: "settlement" | "dungeon" | "landmark" | "poi";
+  /** Position on a picture map, as fractions of its width and height. */
+  x: number | null;
+  y: number | null;
+  kind: "settlement" | "dungeon" | "landmark" | "poi" | "party";
   label: string;
   description: string;
   visibility: Visibility;
+  /** Links are null when the viewer couldn't open what they point at. */
+  link_map_id: string | null;
+  link_map_name: string | null;
+  link_entry_id: string | null;
+  link_entry_title: string | null;
 }
 
 export interface MapView {
@@ -148,6 +166,106 @@ export interface Character {
   can_edit: boolean;
   can_review: boolean;
   balances: Record<string, number> | null;
+  sheet_provider: string;
+  sheet_synced_at: string | null;
+  sheet: SheetSnapshot | null;
+  hidden_sections: SheetSection[];
+  sheet_report: SheetReport | null;
+  sheet_review: SheetReview | null;
+}
+
+export interface SheetChange {
+  field: string;
+  label: string;
+  old: string | number | string[] | null;
+  new: string | number | string[] | null;
+  review: boolean;
+}
+
+export interface SheetReview {
+  import_id: string;
+  changes: SheetChange[];
+  requested_at: string;
+  by: string;
+  player_supplied: boolean;
+}
+
+export interface SheetRefreshResult {
+  result: "unchanged" | "applied" | "review" | "rejected";
+  applied: SheetChange[];
+  pending: SheetChange[];
+  import_id: string | null;
+}
+
+export interface SheetHistoryEntry {
+  id: string;
+  created_at: string;
+  method: "link" | "paste";
+  status: "preview" | "applied" | "review" | "rejected" | "superseded" | "failed";
+  by: string | null;
+  changes: SheetChange[];
+  error: string;
+}
+
+export type SheetSection = "abilities" | "combat" | "coin" | "magic_items" | "spells" | "feats" | "biography";
+
+/** An imported sheet. Other players get it without the sections its owner hid, so most parts can be missing. */
+export interface SheetSnapshot {
+  provider: string;
+  external_id: string;
+  url: string;
+  fetched_at: string;
+  name: string;
+  ancestry: string;
+  background: string;
+  classes: { name: string; subclass: string; level: number }[];
+  level: number;
+  xp: number;
+  abilities?: Partial<Record<"str" | "dex" | "con" | "int" | "wis" | "cha", number>>;
+  hp_max?: number | null;
+  ac?: number | null;
+  ac_estimated?: boolean;
+  speed?: number | null;
+  currencies?: Record<string, number>;
+  magic_items?: { name: string; rarity: string; attuned: boolean; equipped: boolean; homebrew: boolean }[];
+  item_count?: number;
+  spells?: { name: string; level: number }[];
+  feats?: string[];
+  homebrew?: { kind: string; name: string }[];
+  warnings?: string[];
+}
+
+export interface SheetReport {
+  method: "link" | "paste";
+  player_supplied: boolean;
+  level: number;
+  campaign_start_level: number;
+  level_above_start: boolean;
+  xp: number;
+  gold: number;
+  campaign_start_gold: number;
+  gold_above_start: boolean;
+  homebrew: { kind: string; name: string }[];
+  magic_items: number;
+  duplicates: { id: string; name: string; status: string }[];
+  warnings: string[];
+}
+
+export interface SheetImport {
+  id: string;
+  provider: string;
+  method: "link" | "paste";
+  external_id: string;
+  snapshot: SheetSnapshot;
+  report: SheetReport;
+  prefill: { name: string; ancestry: string; char_class: string; background: string; sheet_url: string; biography: string };
+  portrait_id: string | null;
+}
+
+export interface SheetProvider {
+  key: string;
+  name: string;
+  link_import: boolean;
 }
 
 export interface AttributeDef {
@@ -226,6 +344,55 @@ export interface Adventure {
   my_signup: Signup | null;
   signups: Signup[] | null;
   can_manage: boolean;
+  hub_id: string | null;
+  hub_name: string | null;
+  /** DMs only: every gate and whether players have met it. Empty for players. */
+  prerequisites: Prereq[];
+  gate_override: boolean;
+  visible_to_players: boolean;
+}
+
+export type PrereqKind = "hex" | "hub" | "rumour" | "quest" | "quest_done";
+
+export interface Prereq {
+  kind: PrereqKind;
+  id: string;
+  label: string;
+  met: boolean;
+}
+
+export interface Hub {
+  id: string;
+  campaign_id: string;
+  name: string;
+  summary: string;
+  image_id: string | null;
+  hex_id: string | null;
+  hex_label: string | null;
+  map_id: string | null;
+  discovered: boolean;
+  discovered_at: string | null;
+  dms: { user_id: string; name: string }[];
+  open_adventures: number;
+  known_leads: number;
+  dm_notes: string;
+  discover_with_hex: boolean;
+  can_manage: boolean;
+}
+
+export interface Lead {
+  id: string;
+  campaign_id: string;
+  hub_id: string | null;
+  hub_name: string | null;
+  kind: "quest" | "rumour";
+  title: string;
+  body: string;
+  status: "open" | "completed" | "failed";
+  known: boolean;
+  known_at: string | null;
+  dm_notes: string;
+  can_manage: boolean;
 }
 
 export interface Notification {
@@ -263,13 +430,15 @@ export interface LedgerEntry {
   character_name: string;
   currency: string;
   amount: number;
-  kind: "reward" | "manual" | "correction" | "transfer" | "reset" | "purchase";
+  kind: "reward" | "manual" | "correction" | "transfer" | "reset" | "purchase" | "sale" | "trade" | "loot";
   reason: string;
   author_name: string | null;
   adventure_id: string | null;
   adventure_title: string | null;
   corrects_id: string | null;
   corrected: boolean;
+  /** Part of an item hand-out, purchase or trade: reversed from the inventory, not corrected here. */
+  economy: boolean;
 }
 
 export interface Ledger {
@@ -283,6 +452,97 @@ export interface BalanceRow {
   owner_name: string | null;
   level: number;
   balances: Record<string, number>;
+}
+
+export type SketchStatus = "draft" | "submitted" | "accepted" | "rejected";
+
+/** Player cartography: a route or a suspected site, kept apart from DM-confirmed map data. */
+export interface Sketch {
+  id: string;
+  map_id: string;
+  kind: "route" | "site";
+  label: string;
+  note: string;
+  points: [number, number][];
+  status: SketchStatus;
+  author_id: string | null;
+  author_name: string;
+  mine: boolean;
+  review_note: string;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+// ---- economy ----------------------------------------------------------------
+
+export interface Item {
+  id: string;
+  name: string;
+  category: string;
+  rarity: string;
+  description: string;
+  value: number;
+  value_currency: string;
+  attunement: boolean;
+  consumable: boolean;
+  dm_only: boolean;
+  archived: boolean;
+}
+
+export interface InvEntry {
+  id: string;
+  created_at: string;
+  item_id: string;
+  item_name: string;
+  quantity: number;
+  kind: string;
+  reason: string;
+  author_name: string | null;
+}
+
+export type TxnKind = "grant" | "loot" | "remove" | "use" | "purchase" | "sale" | "trade" | "reversal";
+
+export interface Txn {
+  id: string;
+  created_at: string;
+  kind: TxnKind;
+  summary: string;
+  author_name: string | null;
+  character_id: string | null;
+  adventure_id: string | null;
+  reversed: boolean;
+  reverses_id: string | null;
+  items: InvEntry[];
+  money: Record<string, number>;
+}
+
+export interface Inventory {
+  holdings: { item: Item; quantity: number }[];
+  history: Txn[];
+}
+
+export interface LootLine {
+  id?: string;
+  item_id: string | null;
+  item_name?: string | null;
+  currency: string | null;
+  min_qty: number;
+  max_qty: number;
+  weight: number;
+  always: boolean;
+}
+
+export interface LootTable {
+  id: string;
+  name: string;
+  description: string;
+  rolls: number;
+  lines: LootLine[];
+}
+
+export interface LootRoll {
+  items: { item_id: string; quantity: number }[];
+  currencies: Record<string, number>;
 }
 
 export type WikiPageType = "npc" | "place" | "faction" | "item" | "lore" | "folder";

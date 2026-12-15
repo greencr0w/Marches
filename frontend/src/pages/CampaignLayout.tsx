@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useParams } from "react-router-dom";
+import { GameIconSvg } from "../art/MapArt";
 import NotificationBell from "../components/NotificationBell";
 import { RoleBadge } from "../components/ui";
 import { useCampaignLive } from "../lib/live";
@@ -38,7 +39,8 @@ export default function CampaignLayout() {
   return (
     <div className="flex h-full flex-col">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-ink-700/20 bg-parchment-50 px-4 py-2">
-        <NavLink to="/" className="font-display text-xl font-bold">
+        <NavLink to="/" className="flex items-center gap-1.5 font-display text-xl">
+          <GameIconSvg name="compass" className="h-5 w-5 text-moss-700" />
           Marches
         </NavLink>
         <span className="text-ink-500">/</span>
@@ -63,8 +65,14 @@ export default function CampaignLayout() {
           <NavLink to={`/c/${cid}/adventures`} className={link}>
             Adventures
           </NavLink>
+          <NavLink to={`/c/${cid}/hubs`} className={link}>
+            Hubs
+          </NavLink>
           <NavLink to={`/c/${cid}/characters`} className={link}>
             Characters
+          </NavLink>
+          <NavLink to={`/c/${cid}/market`} className={link}>
+            Market
           </NavLink>
           <NavLink to={`/c/${cid}/map`} className={link}>
             World map
@@ -95,6 +103,7 @@ const SECTION_TITLES: Record<string, string> = {
   map: "World map",
   characters: "Characters",
   journal: "Chronicle",
+  market: "Market",
   wiki: "Wiki",
   members: "Members",
 };

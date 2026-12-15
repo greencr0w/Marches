@@ -1,30 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { api } from "./api";
-import type {
-  Adventure,
-  AvailabilityView,
-  AttributeDef,
-  AuditEntry,
-  BalanceRow,
-  Campaign,
-  Character,
-  Currency,
-  JournalEntry,
-  Ledger,
-  LedgerEntry,
-  MapSummary,
-  MapView,
-  Member,
-  Notification,
-  Ruleset,
-  Tile,
-  User,
-  WikiPage,
-  WikiRevision,
-  WikiRevisionSummary,
-  WikiSummary,
-} from "./types";
+import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, Hub, Inventory, Item, JournalEntry, Lead, Ledger, LedgerEntry, LootTable, MapSummary, MapView, Member, Notification, Ruleset, SheetProvider, Sketch, Tile, Txn, User, WikiPage, WikiRevision, WikiRevisionSummary, WikiSummary } from "./types";
 
 const qs = (o: Record<string, string | boolean | undefined>) =>
   new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== false).map(([k, v]) => [k, String(v)]));
@@ -64,6 +41,14 @@ export const useMapView = (mapId: string | undefined, asPlayer: boolean) =>
   useQuery({
     queryKey: ["map", mapId, asPlayer],
     queryFn: () => api.get<MapView>(`/maps/${mapId}${asPlayer ? "?as_player=true" : ""}`),
+    enabled: !!mapId,
+  });
+
+/** Player cartography on a map. Lives under the map's query key so live map updates refresh it. */
+export const useSketches = (mapId: string | undefined, asPlayer: boolean) =>
+  useQuery({
+    queryKey: ["map", mapId, "sketches", asPlayer],
+    queryFn: () => api.get<Sketch[]>(`/maps/${mapId}/sketches${asPlayer ? "?as_player=true" : ""}`),
     enabled: !!mapId,
   });
 
@@ -134,12 +119,16 @@ export const useAttributeDefs = (cid: string) =>
 export const useRulesets = () =>
   useQuery({ queryKey: ["rulesets"], queryFn: () => api.get<Ruleset[]>("/rulesets"), staleTime: Infinity });
 
+export const useSheetProviders = () =>
+  useQuery({ queryKey: ["sheet-providers"], queryFn: () => api.get<SheetProvider[]>("/sheet-providers"), staleTime: 60_000 });
+
 export interface AdventureFilter {
   when?: "upcoming" | "past" | "all";
   level?: string;
   tag?: string;
   dm_id?: string;
   q?: string;
+  hub_id?: string;
 }
 
 export const useAdventures = (cid: string, f: AdventureFilter = {}) =>
@@ -169,6 +158,42 @@ export const useBalances = (cid: string, enabled = true) =>
 
 export const useAdventureRewards = (advId: string, enabled = true) =>
   useQuery({ queryKey: ["characters", "rewards", advId], queryFn: () => api.get<LedgerEntry[]>(`/adventures/${advId}/rewards`), enabled });
+
+export const useHubs = (cid: string) =>
+  useQuery({ queryKey: ["hubs", cid], queryFn: () => api.get<Hub[]>(`/campaigns/${cid}/hubs`) });
+
+export const useLeads = (cid: string, f: { hub_id?: string; kind?: string } = {}) =>
+  useQuery({ queryKey: ["hubs", "leads", cid, f], queryFn: () => api.get<Lead[]>(`/campaigns/${cid}/leads?${qs(f)}`) });
+
+export const useItems = (cid: string, archived = false) =>
+  useQuery({ queryKey: ["items", cid, archived], queryFn: () => api.get<Item[]>(`/campaigns/${cid}/items?${qs({ archived })}`) });
+
+export const useInventory = (charId: string, enabled = true) =>
+  useQuery({ queryKey: ["characters", "inventory", charId], queryFn: () => api.get<Inventory>(`/characters/${charId}/inventory`), enabled });
+
+export const useLootTables = (cid: string) =>
+  useQuery({ queryKey: ["loot-tables", cid], queryFn: () => api.get<LootTable[]>(`/campaigns/${cid}/loot-tables`) });
+
+export const useEconomyActivity = (cid: string, enabled = true) =>
+  useQuery({ queryKey: ["characters", "activity", cid], queryFn: () => api.get<Txn[]>(`/campaigns/${cid}/economy/activity`), enabled });
+
+function uuid4(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID(); // needs https or localhost
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/**
+ * An id for one economy action, sent as request_id. Resending it (a retry after a dropped connection,
+ * a second tab) gets the first answer back instead of buying twice. Call renew() after a success.
+ */
+export function useRequestId(): [string, () => void] {
+  const [id, setId] = useState(uuid4);
+  return [id, () => setId(uuid4())];
+}
 
 export interface WikiFilter {
   q?: string;

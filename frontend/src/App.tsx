@@ -1,20 +1,29 @@
-import type { ReactNode } from "react";
-import { Navigate, Route, Routes, useOutletContext } from "react-router-dom";
+import { lazy, Suspense, type ReactNode } from "react";
+import { Navigate, Route, Routes, useLocation, useOutletContext } from "react-router-dom";
 import { useMe } from "./lib/queries";
-import AdventurePage from "./pages/AdventurePage";
-import AdventuresPage from "./pages/AdventuresPage";
-import AvailabilityPage from "./pages/AvailabilityPage";
 import CampaignLayout from "./pages/CampaignLayout";
-import CharacterPage from "./pages/CharacterPage";
-import CharactersPage from "./pages/CharactersPage";
 import Campaigns from "./pages/Campaigns";
-import Dashboard from "./pages/Dashboard";
-import JournalPage from "./pages/JournalPage";
+import CreditsPage from "./pages/CreditsPage";
 import Login from "./pages/Login";
-import MapPage from "./pages/MapPage";
-import MembersPage from "./pages/MembersPage";
-import { WikiEdit, WikiHistory, WikiIndex, WikiView } from "./pages/WikiPages";
 import type { Campaign } from "./lib/types";
+
+// Campaign pages load on first visit, so signing in doesn't download the map editor.
+const AdventurePage = lazy(() => import("./pages/AdventurePage"));
+const AdventuresPage = lazy(() => import("./pages/AdventuresPage"));
+const AvailabilityPage = lazy(() => import("./pages/AvailabilityPage"));
+const CharacterPage = lazy(() => import("./pages/CharacterPage"));
+const CharactersPage = lazy(() => import("./pages/CharactersPage"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const HubsPage = lazy(() => import("./pages/HubsPage"));
+const JournalPage = lazy(() => import("./pages/JournalPage"));
+const MapPage = lazy(() => import("./pages/MapPage"));
+const MarketPage = lazy(() => import("./pages/MarketPage"));
+const MembersPage = lazy(() => import("./pages/MembersPage"));
+const wiki = () => import("./pages/WikiPages");
+const WikiEdit = lazy(() => wiki().then((m) => ({ default: m.WikiEdit })));
+const WikiHistory = lazy(() => wiki().then((m) => ({ default: m.WikiHistory })));
+const WikiIndex = lazy(() => wiki().then((m) => ({ default: m.WikiIndex })));
+const WikiView = lazy(() => wiki().then((m) => ({ default: m.WikiView })));
 
 /** Pages only DMs can use: players are sent back instead of filling in a form they can't submit. */
 function RequireDm({ children }: { children: ReactNode }) {
@@ -25,11 +34,15 @@ function RequireDm({ children }: { children: ReactNode }) {
 
 export default function App() {
   const me = useMe();
+  const { pathname } = useLocation();
   if (me.isLoading) return <div className="p-8 text-ink-500">Loading…</div>;
-  if (!me.data) return <Login />;
+  // Credits are public: the licences ask for attribution wherever the art is shown.
+  if (!me.data) return pathname === "/credits" ? <CreditsPage /> : <Login />;
   return (
-    <Routes>
+    <Suspense fallback={<div className="p-8 text-ink-500">Loading…</div>}>
+      <Routes>
       <Route path="/" element={<Campaigns />} />
+      <Route path="/credits" element={<CreditsPage />} />
       <Route path="/c/:cid" element={<CampaignLayout />}>
         <Route index element={<Dashboard />} />
         <Route path="adventures" element={<AdventuresPage />} />
@@ -42,12 +55,15 @@ export default function App() {
           }
         />
         <Route path="adventures/:advId" element={<AdventurePage />} />
+        <Route path="hubs" element={<HubsPage />} />
+        <Route path="hubs/:hubId" element={<HubsPage />} />
         <Route path="availability" element={<AvailabilityPage />} />
         <Route path="map" element={<MapPage />} />
         <Route path="characters" element={<CharactersPage />} />
         <Route path="characters/new" element={<CharacterPage />} />
         <Route path="characters/:charId" element={<CharacterPage />} />
         <Route path="journal" element={<JournalPage />} />
+        <Route path="market" element={<MarketPage />} />
         <Route path="wiki" element={<WikiIndex />} />
         <Route
           path="wiki/new"
@@ -77,6 +93,7 @@ export default function App() {
         <Route path="members" element={<MembersPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }

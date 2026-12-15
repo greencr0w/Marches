@@ -9,22 +9,28 @@ from app.core import heartbeat
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.events import _client as _redis_client
+from app.core.observability import install as install_observability
+from app.core.observability import setup_logging
 from app.core.security import csrf_ok
 from app.modules.adventures.router import router as adventures_router
 from app.modules.campaigns.router import router as campaigns_router
 from app.modules.characters.router import router as characters_router
+from app.modules.characters.sheets import router as sheets_router
 from app.modules.discord.router import bot as bot_router
 from app.modules.discord.router import router as discord_router
+from app.modules.economy.router import router as economy_router
+from app.modules.hubs.router import router as hubs_router
 from app.modules.journals.router import router as journal_router
 from app.modules.ledger.router import router as ledger_router
 from app.modules.maps.router import router as maps_router
+from app.modules.maps.sketches import router as sketches_router
 from app.modules.media.router import router as media_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.users.router import router as auth_router
 from app.modules.wiki.router import router as wiki_router
 from app.rulesets import available_rulesets
 
-logging.basicConfig(level=logging.INFO)
+setup_logging(get_settings().log_format, get_settings().log_level)
 
 _docs = get_settings().api_docs or get_settings().dev_login
 app = FastAPI(
@@ -43,6 +49,9 @@ async def csrf_middleware(request: Request, call_next):
     return response
 
 
+# Added last so it wraps everything above: request ids, access log, JSON errors.
+install_observability(app)
+
 api = APIRouter(prefix="/api")
 
 
@@ -50,9 +59,12 @@ api = APIRouter(prefix="/api")
 def health() -> JSONResponse:
     """200 while the API can serve requests (the database answers). "checks" reports the rest:
     Redis (live updates, jobs) and how long ago each background service last ran."""
-    with get_engine().connect() as conn:
-        conn.execute(text("select 1"))
-        version = conn.execute(text("select version_num from alembic_version")).scalar()
+    try:
+        with get_engine().connect() as conn:
+            version = conn.execute(text("select version_num from alembic_version")).scalar()
+    except Exception:  # report it as a health result, not a crash
+        logging.getLogger(__name__).exception("health: database check failed")
+        return JSONResponse({"status": "down", "version": app.version, "checks": {"database": "down"}}, status_code=503)
     checks: dict = {"database": "ok", "schema": version}
     redis_client = _redis_client()
     if redis_client is None:
@@ -79,8 +91,9 @@ def rulesets() -> list[dict]:
 
 
 for r in (
-    auth_router, campaigns_router, characters_router, adventures_router, maps_router, journal_router,
-    media_router, notifications_router, ledger_router, discord_router, bot_router, wiki_router,
+    auth_router, campaigns_router, characters_router, sheets_router, adventures_router, maps_router, sketches_router,
+    journal_router, media_router, notifications_router, ledger_router, economy_router, discord_router, bot_router,
+    hubs_router, wiki_router,
 ):
     api.include_router(r)
 
