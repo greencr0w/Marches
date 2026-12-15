@@ -37,6 +37,9 @@ export default function CharactersPage() {
           </button>
         ))}
         <input className="input ml-auto w-44" placeholder="Search names…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <a className="btn" href={`/api/campaigns/${c.id}/export/characters.csv`} download title="Download a spreadsheet of the characters you can see">
+          Download CSV
+        </a>
         <Link className="btn btn-primary" to={`/c/${c.id}/characters/new`}>
           New character
         </Link>

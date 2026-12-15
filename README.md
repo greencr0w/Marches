@@ -76,7 +76,9 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   author only), DM only, or shared with players, enforced by the server. Links are written as
   `[[Page title]]` or `[[@Character name]]` and stored by id, so renames never break them; links to
   pages that don't exist yet show as "wanted". Pages show what links to them, can be tied to map
-  hexes, and are searchable. Every save keeps a revision that DMs can compare and restore.
+  hexes, and are searchable. Every save keeps a revision that DMs can compare and restore. A
+  connections graph shows which pages link to which. Export the wiki and chronicle as an
+  Obsidian vault (Markdown, only what you can see), and characters as a CSV spreadsheet.
 - **Catch-up**: "since you were last here" on the dashboard and a Catch up page with sessions
   played, new chronicle entries, newly explored hexes, wiki updates, new adventures and your
   rewards. Switch to "since my character last played" or "around a place" (hexes within a

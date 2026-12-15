@@ -26,6 +26,7 @@ const wiki = () => import("./pages/WikiPages");
 const WikiEdit = lazy(() => wiki().then((m) => ({ default: m.WikiEdit })));
 const WikiHistory = lazy(() => wiki().then((m) => ({ default: m.WikiHistory })));
 const WikiIndex = lazy(() => wiki().then((m) => ({ default: m.WikiIndex })));
+const WikiGraph = lazy(() => wiki().then((m) => ({ default: m.WikiGraph })));
 const WikiView = lazy(() => wiki().then((m) => ({ default: m.WikiView })));
 
 /** Pages only DMs can use: players are sent back instead of filling in a form they can't submit. */
@@ -78,6 +79,7 @@ export default function App() {
             </RequireDm>
           }
         />
+        <Route path="wiki/graph" element={<WikiGraph />} />
         <Route path="wiki/:pageId" element={<WikiView />} />
         <Route
           path="wiki/:pageId/edit"
