@@ -153,3 +153,121 @@ class RollOut(BaseModel):
 
     items: list[ItemQty]
     currencies: dict[str, int]
+
+
+class ShopIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=5000)
+    keeper: str = Field(default="", max_length=120)
+    hub_id: uuid.UUID | None = None
+    visible: bool = True
+    is_open: bool = True
+    buys_items: bool = True
+    sell_rate: int = Field(default=50, ge=0, le=100)
+
+
+class ShopPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=5000)
+    keeper: str | None = Field(default=None, max_length=120)
+    hub_id: uuid.UUID | None = None  # send null to take it out of its hub
+    visible: bool | None = None
+    is_open: bool | None = None
+    buys_items: bool | None = None
+    sell_rate: int | None = Field(default=None, ge=0, le=100)
+
+
+class StockIn(BaseModel):
+    item_id: uuid.UUID
+    price: int | None = Field(default=None, ge=0, le=100_000_000)  # default: the item's listed value
+    currency: str | None = None  # default: the item's value currency
+    stock: int | None = Field(default=None, ge=0, le=1_000_000)  # None = unlimited
+
+
+class StockPatch(BaseModel):
+    price: int | None = Field(default=None, ge=0, le=100_000_000)
+    currency: str | None = None
+    stock: int | None = Field(default=None, ge=0, le=1_000_000)
+    unlimited: bool = False  # set stock back to unlimited
+
+
+class StockOut(BaseModel):
+    id: uuid.UUID
+    item: ItemOut
+    price: int
+    currency: str
+    stock: int | None
+    buy_back: int  # what this shop pays for one, in `currency`; 0 if it doesn't buy
+
+
+class ShopOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: str
+    keeper: str
+    hub_id: uuid.UUID | None
+    hub_name: str | None
+    visible: bool
+    is_open: bool
+    buys_items: bool
+    sell_rate: int
+    stock: list[StockOut] = Field(default_factory=list)
+
+
+class BuyIn(BaseModel):
+    character_id: uuid.UUID
+    stock_id: uuid.UUID
+    quantity: Qty = 1
+    request_id: uuid.UUID | None = None
+
+
+class SellIn(BaseModel):
+    character_id: uuid.UUID
+    item_id: uuid.UUID
+    quantity: Qty = 1
+    request_id: uuid.UUID | None = None
+
+
+class Quote(BaseModel):
+    """What a shop would pay for each item a character holds."""
+
+    item_id: uuid.UUID
+    price: int
+    currency: str
+
+
+class Bundle(BaseModel):
+    items: list[ItemQty] = Field(default_factory=list, max_length=50)
+    currencies: Coins = Field(default_factory=dict)
+
+
+class TradeIn(BaseModel):
+    to_character_id: uuid.UUID
+    give: Bundle = Field(default_factory=Bundle)
+    get: Bundle = Field(default_factory=Bundle)
+    message: str = Field(default="", max_length=1000)
+
+
+class BundleOut(BaseModel):
+    items: list[HoldingOut]
+    currencies: dict[str, int]
+
+
+class TradeOut(BaseModel):
+    id: uuid.UUID
+    created_at: datetime
+    status: str
+    message: str
+    from_character_id: uuid.UUID
+    from_character_name: str
+    from_owner_name: str | None
+    to_character_id: uuid.UUID
+    to_character_name: str
+    to_owner_name: str | None
+    give: BundleOut
+    get: BundleOut
+    decided_at: datetime | None
+    txn_id: uuid.UUID | None
+    reversed: bool
+    can_accept: bool
+    can_cancel: bool

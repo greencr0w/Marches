@@ -11,7 +11,7 @@ from app.core.deps import DB, CurrentUser, Membership, get_membership, require
 from app.core.events import publish
 from app.modules.adventures.models import Adventure
 from app.modules.campaigns.models import Role
-from app.modules.characters.models import Character, CharacterStatus
+from app.modules.characters.models import PUBLIC_STATUSES, Character, CharacterStatus
 from app.modules.discord.outbox import post as discord_post
 from app.modules.discord.service import mention as discord_mention
 from app.modules.economy.models import EconomyTxn, InventoryEntry, Item, LootEntry, LootTable, TxnKind
@@ -67,10 +67,16 @@ def load_char(db: Session, char_id: uuid.UUID, user: User) -> tuple[Character, M
     if c is None:
         raise HTTPException(404, "Character not found")
     m = get_membership(db, c.campaign_id, user)
-    # Inventories are private to the player and DMs for now; per-section sharing will decide later.
     if not (m.is_dm or c.owner_id == user.id):
         raise HTTPException(404, "Character not found")
     return c, m
+
+
+def can_see_inventory(c: Character, m: Membership) -> bool:
+    """Owner and DMs always; other players unless the owner hid the inventory section."""
+    if m.is_dm or c.owner_id == m.user.id:
+        return True
+    return c.status in PUBLIC_STATUSES and "inventory" not in (c.hidden_sections or [])
 
 
 def load_item(db: Session, item_id: uuid.UUID, campaign_id: uuid.UUID) -> Item:
@@ -210,9 +216,15 @@ def delete_item(item_id: uuid.UUID, user: CurrentUser, db: DB) -> None:
 
 @router.get("/characters/{char_id}/inventory", response_model=InventoryOut)
 def inventory(char_id: uuid.UUID, user: CurrentUser, db: DB, limit: int = 100) -> InventoryOut:
-    c, _ = load_char(db, char_id, user)
+    """What a character carries. Other players get the items only; the history stays with owner and DMs."""
+    c = db.get(Character, char_id)
+    m = get_membership(db, c.campaign_id, user) if c else None
+    if c is None or m is None or not can_see_inventory(c, m):
+        raise HTTPException(404, "Character not found")
     held = holdings(db, [c.id])[c.id]
     items = items_out(db, list(db.scalars(select(Item).where(Item.id.in_(held)).order_by(Item.category, Item.name))))
+    if not (m.is_dm or c.owner_id == user.id):
+        return InventoryOut(holdings=[HoldingOut(item=i, quantity=held[i.id]) for i in items], history=[])
     touched = select(InventoryEntry.txn_id).where(InventoryEntry.character_id == c.id).union(
         select(LedgerEntry.transfer_group).where(LedgerEntry.character_id == c.id,
                                                  LedgerEntry.transfer_group.is_not(None)))

@@ -209,7 +209,7 @@ export interface SheetHistoryEntry {
   error: string;
 }
 
-export type SheetSection = "abilities" | "combat" | "coin" | "magic_items" | "spells" | "feats" | "biography";
+export type SheetSection = "abilities" | "combat" | "coin" | "magic_items" | "spells" | "feats" | "biography" | "inventory";
 
 /** An imported sheet. Other players get it without the sections its owner hid, so most parts can be missing. */
 export interface SheetSnapshot {
@@ -630,6 +630,60 @@ export interface WikiRevision extends WikiRevisionSummary {
     parent_id: string | null;
     hex_ids: string[];
   };
+}
+
+export interface StockLine {
+  id: string;
+  item: Item;
+  price: number;
+  currency: string;
+  stock: number | null;
+  buy_back: number;
+}
+
+export interface Shop {
+  id: string;
+  name: string;
+  description: string;
+  keeper: string;
+  hub_id: string | null;
+  hub_name: string | null;
+  visible: boolean;
+  is_open: boolean;
+  buys_items: boolean;
+  sell_rate: number;
+  stock: StockLine[];
+}
+
+export interface Quote {
+  item_id: string;
+  price: number;
+  currency: string;
+}
+
+export interface TradeBundle {
+  items: { item: Item; quantity: number }[];
+  currencies: Record<string, number>;
+}
+
+export interface Trade {
+  id: string;
+  created_at: string;
+  status: "pending" | "accepted" | "declined" | "cancelled";
+  message: string;
+  from_character_id: string;
+  from_character_name: string;
+  from_owner_name: string | null;
+  to_character_id: string;
+  to_character_name: string;
+  to_owner_name: string | null;
+  give: TradeBundle;
+  get: TradeBundle;
+  decided_at: string | null;
+  txn_id: string | null;
+  reversed: boolean;
+  can_accept: boolean;
+  can_cancel: boolean;
 }
 
 export interface CatchupChronicle {

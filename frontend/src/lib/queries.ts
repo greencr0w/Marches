@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api } from "./api";
-import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, Digest, Hub, HubPage, Inventory, Item, JournalEntry, Lead, Ledger, LedgerEntry, LootTable, MapSummary, MapView, Member, Notification, Outcome, Ruleset, SessionSummary, SheetProvider, Sketch, Tile, Timeline, Txn, User, WikiPage, WikiRevision, WikiRevisionSummary, WikiSummary } from "./types";
+import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, Digest, Hub, HubPage, Inventory, Item, JournalEntry, Lead, Ledger, LedgerEntry, LootTable, MapSummary, MapView, Member, Notification, Outcome, Quote, Ruleset, SessionSummary, SheetProvider, Shop, Sketch, Tile, Timeline, Trade, Txn, User, WikiPage, WikiRevision, WikiRevisionSummary, WikiSummary } from "./types";
 
 const qs = (o: Record<string, string | boolean | undefined>) =>
   new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== false).map(([k, v]) => [k, String(v)]));
@@ -168,8 +168,9 @@ export const useLeads = (cid: string, f: { hub_id?: string; kind?: string } = {}
 export const useItems = (cid: string, archived = false) =>
   useQuery({ queryKey: ["items", cid, archived], queryFn: () => api.get<Item[]>(`/campaigns/${cid}/items?${qs({ archived })}`) });
 
+// A 404 means the owner hid it from other players: don't retry.
 export const useInventory = (charId: string, enabled = true) =>
-  useQuery({ queryKey: ["characters", "inventory", charId], queryFn: () => api.get<Inventory>(`/characters/${charId}/inventory`), enabled });
+  useQuery({ queryKey: ["characters", "inventory", charId], queryFn: () => api.get<Inventory>(`/characters/${charId}/inventory`), enabled, retry: false });
 
 export const useLootTables = (cid: string) =>
   useQuery({ queryKey: ["loot-tables", cid], queryFn: () => api.get<LootTable[]>(`/campaigns/${cid}/loot-tables`) });
@@ -230,6 +231,18 @@ export const useWikiRevision = (cid: string, id: string, n: number | undefined) 
     enabled: n !== undefined,
     staleTime: Infinity,
   });
+
+export const useShops = (cid: string) => useQuery({ queryKey: ["shops", cid], queryFn: () => api.get<Shop[]>(`/campaigns/${cid}/shops`) });
+
+// Under "characters" so a purchase or sale anywhere refreshes the offer.
+export const useQuotes = (shopId: string, charId: string) =>
+  useQuery({
+    queryKey: ["characters", "quotes", shopId, charId],
+    queryFn: () => api.get<Quote[]>(`/shops/${shopId}/quotes?character_id=${charId}`),
+    enabled: !!charId,
+  });
+
+export const useTrades = (cid: string) => useQuery({ queryKey: ["trades", cid], queryFn: () => api.get<Trade[]>(`/campaigns/${cid}/trades`) });
 
 export interface CatchupScope {
   character?: string;

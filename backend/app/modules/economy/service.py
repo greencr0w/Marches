@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import utcnow
 from app.modules.characters.models import Character
-from app.modules.economy.models import EconomyTxn, InventoryEntry, Item, TxnKind
+from app.modules.economy.models import EconomyTxn, InventoryEntry, Item, ShopStock, TxnKind
 from app.modules.ledger.models import Currency, EntryKind, LedgerEntry
 from app.modules.ledger.service import balances
 
@@ -143,7 +143,7 @@ def reverse(db: Session, txn: EconomyTxn, author_id: uuid.UUID, reason: str,
         LedgerEntry.corrects_id.in_([e.id for e in money]))))
     chars = lock_characters(db, {e.character_id for e in inv} | {e.character_id for e in money})
     rev = EconomyTxn(campaign_id=txn.campaign_id, kind=TxnKind.reversal.value, character_id=txn.character_id,
-                     author_id=author_id, adventure_id=txn.adventure_id, reverses_id=txn.id,
+                     author_id=author_id, adventure_id=txn.adventure_id, reverses_id=txn.id, shop_id=txn.shop_id,
                      summary=f"Reversed: {txn.summary} ({reason})")
     w = Writer(db, rev, curs)
     for e in inv:
@@ -152,5 +152,12 @@ def reverse(db: Session, txn: EconomyTxn, author_id: uuid.UUID, reason: str,
         if e.id not in corrected:
             w.coins(e.character_id, e.currency_id, -e.amount, f"Reversed: {reason}", corrects_id=e.id)
     w.commit_checks(chars)
+    if txn.kind == TxnKind.purchase.value and txn.shop_id:
+        # Put limited stock back on the shelf.
+        for e in inv:
+            line = db.scalar(select(ShopStock).where(ShopStock.shop_id == txn.shop_id, ShopStock.item_id == e.item_id)
+                             .with_for_update())
+            if line is not None and line.stock is not None:
+                line.stock += e.quantity
     txn.reversed_at = utcnow()
     return w

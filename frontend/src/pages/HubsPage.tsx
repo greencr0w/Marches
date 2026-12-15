@@ -88,6 +88,9 @@ function HubView({ c, h }: { c: Campaign; h: Hub }) {
               Wiki: {h.wiki_page_title}
             </Link>
           )}
+          <Link className="underline" to={`/c/${c.id}/market?hub=${h.id}`}>
+            Shops here
+          </Link>
         </div>
         {h.summary && <div className="pt-2 font-serif whitespace-pre-wrap">{h.summary}</div>}
         {h.dm_notes && (

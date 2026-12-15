@@ -42,6 +42,8 @@ export function useCampaignLive(cid: string) {
         }
         if (e.type === "characters.updated") qc.invalidateQueries({ queryKey: ["characters"] });
         if (e.type === "items.updated") qc.invalidateQueries({ queryKey: ["items", cid] });
+        if (e.type === "trades.updated") qc.invalidateQueries({ queryKey: ["trades", cid] });
+        if (e.type === "shops.updated") qc.invalidateQueries({ queryKey: ["shops", cid] });
         if (e.type === "adventures.updated") qc.invalidateQueries({ queryKey: ["adventures"] });
         if (e.type === "hubs.updated") qc.invalidateQueries({ queryKey: ["hubs"] });
         // Sent on this person's own channel only.
