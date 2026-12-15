@@ -26,6 +26,8 @@ export interface Campaign {
   signup_requires_approval: boolean;
   waitlist_policy: "fifo" | "fewest_recent";
   progression: "xp" | "milestone";
+  stat_roll_formula: string;
+  hp_rolls: boolean;
 }
 
 export interface Member {

@@ -43,7 +43,7 @@ def clean(engine):
                       "discord_outbox", "trade_lines", "trades", "inventory_entries", "loot_entries", "loot_tables",
                       "economy_txns", "shop_stock", "shops", "items", "ledger_entries", "currencies", "signups",
                       "adventures", "availability", "notifications",
-                      "character_sheet_imports", "characters", "character_attribute_defs", "audit_logs",
+                      "character_sheet_imports", "character_rolls", "characters", "character_attribute_defs", "audit_logs",
                       "campaign_members"):
             conn.execute(text(f"DELETE FROM {table}"))
         conn.execute(text("DELETE FROM tile_definitions WHERE campaign_id IS NOT NULL"))

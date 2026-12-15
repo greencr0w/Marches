@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { InventoryPanel } from "../components/Inventory";
+import { RollsPanel } from "../components/Rolls";
 import { LedgerPanel } from "../components/Ledger";
 import { SectionPrivacy, SheetBlock, SheetHistory, SheetImportBox, SheetRefresh, SheetReportPanel, SheetReviewPanel } from "../components/Sheet";
 import { CharStatusBadge, ErrorText, Portrait } from "../components/ui";
@@ -106,6 +107,7 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
         {x.approved_at && `, approved ${new Date(x.approved_at).toLocaleDateString()}`}.
       </section>
 
+      {x.status !== "retired" && x.status !== "deceased" && <RollsPanel ch={x} />}
       {x.balances && <LedgerPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />}
       {x.status !== "pending" && x.status !== "rejected" && (
         <InventoryPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />
