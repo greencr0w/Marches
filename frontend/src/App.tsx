@@ -17,6 +17,7 @@ const Dashboard = lazy(() => import("./pages/Dashboard"));
 const HubsPage = lazy(() => import("./pages/HubsPage"));
 const JournalPage = lazy(() => import("./pages/JournalPage"));
 const MapPage = lazy(() => import("./pages/MapPage"));
+const MarketPage = lazy(() => import("./pages/MarketPage"));
 const MembersPage = lazy(() => import("./pages/MembersPage"));
 
 /** Pages only DMs can use: players are sent back instead of filling in a form they can't submit. */
@@ -57,6 +58,7 @@ export default function App() {
         <Route path="characters/new" element={<CharacterPage />} />
         <Route path="characters/:charId" element={<CharacterPage />} />
         <Route path="journal" element={<JournalPage />} />
+        <Route path="market" element={<MarketPage />} />
         <Route path="members" element={<MembersPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

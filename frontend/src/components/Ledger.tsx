@@ -20,6 +20,9 @@ const KIND: Record<LedgerEntry["kind"], string> = {
   transfer: "Transfer",
   reset: "Reset",
   purchase: "Purchase",
+  sale: "Sale",
+  trade: "Trade",
+  loot: "Loot",
 };
 
 /** Balances, history, transfers and DM adjustments for one character. Owner and DMs only. */
@@ -59,7 +62,7 @@ export function LedgerPanel({ campaign, ch, isDm, isOwner }: { campaign: Campaig
             </thead>
             <tbody className="divide-y divide-ink-700/10">
               {shown.map((e) => (
-                <EntryRow key={e.id} e={e} curs={curs} campaign={campaign} canCorrect={isDm && !["transfer", "correction"].includes(e.kind) && !e.corrected} />
+                <EntryRow key={e.id} e={e} curs={curs} campaign={campaign} canCorrect={isDm && !e.economy && !["transfer", "correction"].includes(e.kind) && !e.corrected} />
               ))}
             </tbody>
           </table>

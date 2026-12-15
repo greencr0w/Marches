@@ -38,7 +38,10 @@ class EntryKind(enum.StrEnum):
     correction = "correction"  # reverses or amends an earlier entry
     transfer = "transfer"  # between characters
     reset = "reset"  # scheduled reset
-    purchase = "purchase"  # marketplace (milestone 6)
+    purchase = "purchase"  # bought from a shop
+    sale = "sale"  # sold to a shop
+    trade = "trade"  # player-to-player trade
+    loot = "loot"  # handed out with items from a loot table
 
 
 class LedgerEntry(IdMixin, Base):
@@ -56,4 +59,5 @@ class LedgerEntry(IdMixin, Base):
     author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     adventure_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("adventures.id", ondelete="SET NULL"), index=True)
     corrects_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ledger_entries.id", ondelete="SET NULL"))
-    transfer_group: Mapped[uuid.UUID | None] = mapped_column()
+    # Pairs the two halves of a transfer, or links entries to their economy transaction (economy_txns.id).
+    transfer_group: Mapped[uuid.UUID | None] = mapped_column(index=True)
