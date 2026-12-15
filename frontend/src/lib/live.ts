@@ -27,6 +27,8 @@ export function useCampaignLive(cid: string) {
         } catch {
           return;
         }
+        // Catch-up views are built from everything else, so any change may affect them.
+        if (e.type !== "notifications.updated") qc.invalidateQueries({ queryKey: ["catchup", cid] });
         if (e.type === "map.updated") {
           // Without a map id it's a tile library change, which can affect every map.
           qc.invalidateQueries({ queryKey: e.map_id ? ["map", e.map_id] : ["map"] });

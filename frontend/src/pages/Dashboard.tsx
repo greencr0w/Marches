@@ -3,6 +3,7 @@ import { MyNotificationSettings } from "../components/DiscordSettings";
 import { CharStatusBadge, Empty, Portrait } from "../components/ui";
 import { useAdventures, useCharacters, useJournal, useMe, useMembers } from "../lib/queries";
 import { AdventureCard } from "./AdventuresPage";
+import { CatchupTeaser } from "./CatchupPages";
 import type { Campaign } from "../lib/types";
 
 export default function Dashboard() {
@@ -32,6 +33,8 @@ export default function Dashboard() {
           </Link>
         </div>
       </section>
+
+      <CatchupTeaser cid={c.id} />
 
       <section className="card md:col-span-2">
         <div className="flex items-center justify-between">

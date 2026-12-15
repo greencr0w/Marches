@@ -15,6 +15,7 @@ class EntryIn(BaseModel):
     session_date: date | None = None
     submit: bool = True  # False keeps it as a private draft
     hex_ids: list[uuid.UUID] = Field(default_factory=list, max_length=100)
+    adventure_id: uuid.UUID | None = None  # the session this entry is about
 
 
 class EntryPatch(BaseModel):
@@ -22,6 +23,7 @@ class EntryPatch(BaseModel):
     body: str | None = Field(default=None, max_length=100_000)
     session_date: date | None = None
     hex_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
+    adventure_id: uuid.UUID | None = None
 
 
 class ReviewIn(BaseModel):
@@ -45,5 +47,7 @@ class EntryOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     hex_ids: list[uuid.UUID]
+    adventure_id: uuid.UUID | None
+    adventure_title: str | None
     can_edit: bool
     can_review: bool
