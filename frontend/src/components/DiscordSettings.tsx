@@ -17,6 +17,7 @@ interface Settings {
   rewards_channel_id: string;
   recap_channel_id: string;
   market_channel_id: string;
+  proposals_channel_id: string;
   rolls_channel_id: string;
   ping_role_id: string;
   events: boolean;
@@ -42,6 +43,7 @@ const FIELDS: [keyof Settings, string, string][] = [
   ["recap_channel_id", "Recaps channel", "Where official recaps are posted."],
   ["market_channel_id", "Market channel", "Where shop purchases, sales and trades are announced."],
   ["rolls_channel_id", "Rolls channel", "Where ability score and hit point rolls are posted. Empty: each character's forum post."],
+  ["proposals_channel_id", "Proposals channel", "Where new adventure proposals from players, and DMs claiming them, are posted."],
   ["ping_role_id", "Role to ping", "Mentioned when a new adventure is posted. Leave empty for no ping."],
 ];
 

@@ -42,7 +42,7 @@ def clean(engine):
                       "journal_links", "journal_entries", "map_markers", "hex_cells", "maps",
                       "discord_outbox", "trade_lines", "trades", "inventory_entries", "loot_entries", "loot_tables",
                       "economy_txns", "shop_stock", "shops", "items", "ledger_entries", "currencies", "signups",
-                      "adventures", "availability", "notifications",
+                      "proposal_interest", "adventure_proposals", "adventures", "availability", "notifications",
                       "character_sheet_imports", "character_rolls", "characters", "character_attribute_defs", "audit_logs",
                       "campaign_members"):
             conn.execute(text(f"DELETE FROM {table}"))

@@ -46,6 +46,7 @@ def _out(m: Membership) -> CampaignOut:
         progression=c.progression,
         signup_requires_approval=c.signup_requires_approval,
         waitlist_policy=c.waitlist_policy,
+        player_proposals=c.player_proposals,
         stat_roll_formula=c.stat_roll_formula,
         hp_rolls=c.hp_rolls,
     )

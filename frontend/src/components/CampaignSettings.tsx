@@ -17,6 +17,7 @@ export function CampaignSettings({ c }: { c: Campaign }) {
     default_starting_gold: c.default_starting_gold,
     signup_requires_approval: c.signup_requires_approval,
     waitlist_policy: c.waitlist_policy,
+    player_proposals: c.player_proposals,
     progression: c.progression,
     stat_roll_formula: c.stat_roll_formula,
     hp_rolls: c.hp_rolls,
@@ -111,6 +112,10 @@ export function CampaignSettings({ c }: { c: Campaign }) {
           onChange={(e) => setS({ ...s, signup_requires_approval: e.target.checked })}
         />
         New adventures need the DM to approve each signup (DMs can change this per adventure)
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={s.player_proposals} onChange={(e) => setS({ ...s, player_proposals: e.target.checked })} />
+        Players can propose adventures for a DM to claim
       </label>
       <label className="block space-y-1 text-sm">
         <span className="text-xs font-semibold text-ink-500 uppercase">When a seat opens, promote from the waitlist</span>
