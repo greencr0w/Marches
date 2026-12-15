@@ -25,6 +25,7 @@ from app.modules.hubs.schemas import (
     HubDMsIn,
     HubIn,
     HubOut,
+    HubPage,
     HubPatch,
     LeadIn,
     LeadOut,
@@ -34,6 +35,7 @@ from app.modules.maps.models import HexCell, HexMap
 from app.modules.media.models import MediaFile
 from app.modules.notifications.service import flush_events
 from app.modules.users.models import User
+from app.modules.wiki.models import WikiLink, WikiPage
 
 router = APIRouter(tags=["hubs"])
 
@@ -89,6 +91,22 @@ def _check_image(db: Session, campaign_id: uuid.UUID, image_id: uuid.UUID | None
             raise HTTPException(422, "Unknown image")
 
 
+def _check_wiki(db: Session, campaign_id: uuid.UUID, page_id: uuid.UUID | None) -> None:
+    if page_id is not None and db.scalar(
+        select(WikiPage.id).where(WikiPage.id == page_id, WikiPage.campaign_id == campaign_id)
+    ) is None:
+        raise HTTPException(422, "Unknown wiki page")
+
+
+def _readable_pages(db: Session, m: Membership, ids: set[uuid.UUID]) -> dict[uuid.UUID, WikiPage]:
+    from app.modules.wiki.router import visible_filter
+
+    if not ids:
+        return {}
+    return {p.id: p for p in db.scalars(select(WikiPage).where(
+        WikiPage.id.in_(ids), WikiPage.campaign_id == m.campaign.id, visible_filter(m)))}
+
+
 def _set_dms(db: Session, hub: Hub, user_ids: list[uuid.UUID]) -> None:
     wanted = list(dict.fromkeys(user_ids))
     if wanted:
@@ -125,6 +143,7 @@ def _hub_out(db: Session, m: Membership, hubs: list[Hub]) -> list[HubOut]:
     lead_q = select(Lead.hub_id, func.count()).where(Lead.hub_id.in_(ids), Lead.known_at.is_not(None)) \
         .group_by(Lead.hub_id)
     leads_n = dict(db.execute(lead_q).all()) if ids else {}
+    pages = _readable_pages(db, m, {h.wiki_page_id for h in hubs if h.wiki_page_id})
     out = []
     for h in hubs:
         cell = hexes.get(h.hex_id) if h.hex_id else None
@@ -139,6 +158,8 @@ def _hub_out(db: Session, m: Membership, hubs: list[Hub]) -> list[HubOut]:
             discovered=h.discovered_at is not None, discovered_at=h.discovered_at,
             dms=[HubDMOut(user_id=u, name=names.get(u, "?")) for u in dm_ids[h.id]],
             open_adventures=open_n.get(h.id, 0), known_leads=leads_n.get(h.id, 0),
+            wiki_page_id=h.wiki_page_id if h.wiki_page_id in pages else None,
+            wiki_page_title=pages[h.wiki_page_id].title if h.wiki_page_id in pages else None,
             dm_notes=h.dm_notes if m.is_dm else "", discover_with_hex=h.discover_with_hex,
             can_manage=manage,
         ))
@@ -189,14 +210,50 @@ def get_hub(hub_id: uuid.UUID, user: CurrentUser, db: DB) -> HubOut:
     return _hub_out(db, m, [hub])[0]
 
 
+@router.get("/hubs/{hub_id}/pages", response_model=list[HubPage])
+def hub_pages(hub_id: uuid.UUID, user: CurrentUser, db: DB) -> list[HubPage]:
+    """Wiki pages for this hub: its own page, the pages that page links to (NPCs, factions...),
+    and pages that link to the hub's page or its hex. Only pages and links the viewer may read."""
+    hub, m = _load_hub(db, hub_id, user)
+    link_ok = WikiLink.dm_only.is_(False) if not m.is_dm else WikiLink.id.is_not(None)
+    found: dict[uuid.UUID, str] = {}
+    if hub.wiki_page_id:
+        found[hub.wiki_page_id] = "hub"
+        for (tid,) in db.execute(select(WikiLink.target_id).where(
+            WikiLink.page_id == hub.wiki_page_id, WikiLink.target_type == "page", link_ok)):
+            found.setdefault(tid, "links_from_hub")
+        for (pid,) in db.execute(select(WikiLink.page_id).where(
+            WikiLink.target_type == "page", WikiLink.target_id == hub.wiki_page_id, link_ok)):
+            found.setdefault(pid, "about_hub")
+    hex_visible = hub.hex_id is not None and (m.is_dm or db.scalar(
+        select(HexCell.visibility).where(HexCell.id == hub.hex_id)) == "revealed")
+    hex_pages: set[uuid.UUID] = set()
+    if hex_visible:
+        hex_pages = set(db.scalars(select(WikiLink.page_id).where(
+            WikiLink.target_type == "hex", WikiLink.target_id == hub.hex_id, link_ok)))
+        for pid in hex_pages:
+            found.setdefault(pid, "about_hex")
+    pages = _readable_pages(db, m, set(found))
+    if hub.wiki_page_id not in pages:
+        # A hub page the viewer can't read also hides everything known only through it.
+        found = {k: "about_hex" for k in hex_pages if k != hub.wiki_page_id}
+    order = {"hub": 0, "links_from_hub": 1, "about_hub": 2, "about_hex": 3}
+    rows = sorted((p for p in pages.values() if p.id in found),
+                  key=lambda p: (order[found[p.id]], p.page_type, p.title.lower()))
+    return [HubPage(id=p.id, title=p.title, page_type=p.page_type, summary=p.summary, relation=found[p.id])
+            for p in rows]
+
+
 @router.post("/campaigns/{campaign_id}/hubs", response_model=HubOut, status_code=201)
 def create_hub(campaign_id: uuid.UUID, body: HubIn, user: CurrentUser, db: DB) -> HubOut:
     m = get_membership(db, campaign_id, user)
     require(m, Role.dm)
     _check_hex(db, campaign_id, body.hex_id)
     _check_image(db, campaign_id, body.image_id)
+    _check_wiki(db, campaign_id, body.wiki_page_id)
     hub = Hub(campaign_id=campaign_id, name=body.name, summary=body.summary, dm_notes=body.dm_notes,
-              hex_id=body.hex_id, image_id=body.image_id, discover_with_hex=body.discover_with_hex)
+              hex_id=body.hex_id, image_id=body.image_id, discover_with_hex=body.discover_with_hex,
+              wiki_page_id=body.wiki_page_id)
     if body.discovered:
         hub.discovered_at, hub.discovered_by_id = utcnow(), user.id
     db.add(hub)
@@ -220,6 +277,8 @@ def update_hub(hub_id: uuid.UUID, body: HubPatch, user: CurrentUser, db: DB) -> 
         _check_hex(db, hub.campaign_id, changes["hex_id"])
     if "image_id" in changes:
         _check_image(db, hub.campaign_id, changes["image_id"])
+    if "wiki_page_id" in changes:
+        _check_wiki(db, hub.campaign_id, changes["wiki_page_id"])
     for k in ("name", "summary", "dm_notes", "discover_with_hex"):
         if changes.get(k) is None:
             changes.pop(k, None)

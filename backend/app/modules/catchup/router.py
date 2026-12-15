@@ -34,6 +34,7 @@ from app.modules.catchup.schemas import (
 )
 from app.modules.characters.models import PUBLIC_STATUSES, Character
 from app.modules.hubs.gating import visible_ids
+from app.modules.hubs.outcomes import visible_outcomes
 from app.modules.journals.models import EntryKind, EntryStatus, JournalEntry, JournalLink
 from app.modules.ledger.models import Currency, LedgerEntry
 from app.modules.maps.hexgrid import distance
@@ -389,7 +390,7 @@ def session_summary(adv_id: uuid.UUID, user: CurrentUser, db: DB) -> SessionSumm
         start = _hex_item(*row) if row else None
     return SessionSummary(
         **item.model_dump(), recaps=recaps, rewards=_rewards(db, reward_chars, None, None, adventure_id=adv.id),
-        hexes_revealed=hexes, start_hex=start,
+        hexes_revealed=hexes, start_hex=start, world=visible_outcomes(db, m, adv.id),
     )
 
 

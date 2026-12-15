@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api } from "./api";
-import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, Digest, Hub, Inventory, Item, JournalEntry, Lead, Ledger, LedgerEntry, LootTable, MapSummary, MapView, Member, Notification, Ruleset, SessionSummary, SheetProvider, Sketch, Tile, Timeline, Txn, User, WikiPage, WikiRevision, WikiRevisionSummary, WikiSummary } from "./types";
+import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, Digest, Hub, HubPage, Inventory, Item, JournalEntry, Lead, Ledger, LedgerEntry, LootTable, MapSummary, MapView, Member, Notification, Outcome, Ruleset, SessionSummary, SheetProvider, Sketch, Tile, Timeline, Txn, User, WikiPage, WikiRevision, WikiRevisionSummary, WikiSummary } from "./types";
 
 const qs = (o: Record<string, string | boolean | undefined>) =>
   new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== false).map(([k, v]) => [k, String(v)]));
@@ -265,3 +265,9 @@ export const useWikiGraph = (cid: string) =>
     queryKey: ["wiki", cid, "graph"],
     queryFn: () => api.get<{ nodes: WikiSummary[]; edges: [string, string][] }>(`/campaigns/${cid}/wiki/graph`),
   });
+
+export const useHubPages = (cid: string, hubId: string) =>
+  useQuery({ queryKey: ["hubs", "pages", cid, hubId], queryFn: () => api.get<HubPage[]>(`/hubs/${hubId}/pages`) });
+
+export const useOutcomes = (advId: string) =>
+  useQuery({ queryKey: ["adventures", "outcomes", advId], queryFn: () => api.get<Outcome[]>(`/adventures/${advId}/outcomes`) });

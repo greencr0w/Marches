@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Link, useOutletContext, useParams } from "react-router-dom";
 import { Empty, ErrorText } from "../components/ui";
 import { api, mediaUrl } from "../lib/api";
-import { useAction, useAdventures, useHubs, useLeads, useMapView, useMaps, useMembers } from "../lib/queries";
-import type { Campaign, Hub, Lead } from "../lib/types";
+import { useAction, useAdventures, useHubPages, useHubs, useLeads, useMapView, useMaps, useMembers, useWikiPages } from "../lib/queries";
+import type { Campaign, Hub, HubPage, Lead } from "../lib/types";
 import { AdventureCard } from "./AdventuresPage";
 
 const lbl = "text-xs font-semibold text-ink-500 uppercase";
@@ -83,6 +83,11 @@ function HubView({ c, h }: { c: Campaign; h: Hub }) {
             </Link>
           )}
           {h.dms.length > 0 && <span>Hub DMs: {h.dms.map((d) => d.name).join(", ")}</span>}
+          {h.wiki_page_id && (
+            <Link className="underline" to={`/c/${c.id}/wiki/${h.wiki_page_id}`}>
+              Wiki: {h.wiki_page_title}
+            </Link>
+          )}
         </div>
         {h.summary && <div className="pt-2 font-serif whitespace-pre-wrap">{h.summary}</div>}
         {h.dm_notes && (
@@ -120,6 +125,7 @@ function HubView({ c, h }: { c: Campaign; h: Hub }) {
         ))}
       </section>
       <LeadsPanel c={c} hubId={h.id} canAdd={h.can_manage} />
+      <HubWiki c={c} h={h} />
     </div>
   );
 }
@@ -135,10 +141,13 @@ function HubForm({ c, existing, onDone }: { c: Campaign; existing?: Hub; onDone:
     hex_id: existing?.hex_id ?? "",
     discover_with_hex: existing?.discover_with_hex ?? true,
     discovered: false,
+    wiki_page_id: existing?.wiki_page_id ?? "",
   });
+  const pages = useWikiPages(c.id).data ?? [];
+  const places = [...pages].sort((x, y) => Number(y.page_type === "place") - Number(x.page_type === "place") || x.title.localeCompare(y.title));
   const [dms, setDms] = useState<string[]>(existing?.dms.map((d) => d.user_id) ?? []);
   const save = useAction(async () => {
-    const body = { ...f, hex_id: f.hex_id || null };
+    const body = { ...f, hex_id: f.hex_id || null, wiki_page_id: f.wiki_page_id || null };
     if (!existing) return api.post<Hub>(`/campaigns/${c.id}/hubs`, body);
     const { discovered: _, ...patch } = body;
     await api.patch<Hub>(`/hubs/${existing.id}`, patch);
@@ -168,6 +177,18 @@ function HubForm({ c, existing, onDone }: { c: Campaign; existing?: Hub; onDone:
             {cells.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={field}>
+          <span className={lbl}>Wiki page for this town</span>
+          <select className="input" value={f.wiki_page_id} onChange={(e) => setF({ ...f, wiki_page_id: e.target.value })}>
+            <option value="">—</option>
+            {places.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title}
+                {p.page_type === "place" ? "" : ` (${p.page_type})`}
               </option>
             ))}
           </select>
@@ -302,5 +323,42 @@ function LeadForm({ c, kind, hubId, onDone }: { c: Campaign; kind: "quest" | "ru
       </div>
       <ErrorText error={save.error} />
     </div>
+  );
+}
+
+const RELATION: Record<HubPage["relation"], string> = {
+  hub: "About this town",
+  links_from_hub: "Mentioned on its page",
+  about_hub: "Mentions this town",
+  about_hex: "On the same hex",
+};
+
+const TYPE_LABEL: Record<string, string> = { npc: "NPC", place: "Place", faction: "Faction", item: "Item", lore: "Lore", folder: "Folder" };
+
+/** Wiki pages tied to the hub: its own page, the NPCs and factions it mentions, pages about it. */
+function HubWiki({ c, h }: { c: Campaign; h: Hub }) {
+  const pages = useHubPages(c.id, h.id).data ?? [];
+  if (pages.length === 0 && !h.can_manage) return null;
+  return (
+    <section className="space-y-2">
+      <h2 className="text-xl font-semibold">In the wiki</h2>
+      {pages.length === 0 && (
+        <Empty>
+          No wiki pages yet. Choose this town's page under Edit, or link pages to it with [[{h.wiki_page_title ?? h.name}]].
+        </Empty>
+      )}
+      <div className="grid gap-2 sm:grid-cols-2">
+        {pages.map((p) => (
+          <Link key={p.id} to={`/c/${c.id}/wiki/${p.id}`} className="card block hover:border-moss-600">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="badge bg-parchment-300 text-ink-900">{TYPE_LABEL[p.page_type] ?? p.page_type}</span>
+              <span className="font-semibold">{p.title}</span>
+            </div>
+            {p.summary && <p className="mt-1 line-clamp-2 text-sm text-ink-700">{p.summary}</p>}
+            <p className="mt-1 text-xs text-ink-500">{RELATION[p.relation]}</p>
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }

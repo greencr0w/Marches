@@ -13,6 +13,7 @@ class HubIn(BaseModel):
     image_id: uuid.UUID | None = None
     discover_with_hex: bool = True
     discovered: bool = False
+    wiki_page_id: uuid.UUID | None = None
     dm_ids: list[uuid.UUID] | None = Field(default=None, max_length=20)  # admins only; default = creator
 
 
@@ -23,6 +24,7 @@ class HubPatch(BaseModel):
     hex_id: uuid.UUID | None = None
     image_id: uuid.UUID | None = None
     discover_with_hex: bool | None = None
+    wiki_page_id: uuid.UUID | None = None
 
 
 class HubDMsIn(BaseModel):
@@ -52,6 +54,8 @@ class HubOut(BaseModel):
     dms: list[HubDMOut]
     open_adventures: int  # open adventures this viewer can see
     known_leads: int
+    wiki_page_id: uuid.UUID | None = None  # only when the viewer can read that page
+    wiki_page_title: str | None = None
     # DM fields (blank for players)
     dm_notes: str = ""
     discover_with_hex: bool = True
@@ -89,3 +93,13 @@ class LeadOut(BaseModel):
     known_at: datetime | None
     dm_notes: str = ""
     can_manage: bool = False
+
+
+class HubPage(BaseModel):
+    """A wiki page tied to a hub: its own page, pages it links to, or pages about it or its hex."""
+
+    id: uuid.UUID
+    title: str
+    page_type: str
+    summary: str
+    relation: Literal["hub", "links_from_hub", "about_hub", "about_hex"]

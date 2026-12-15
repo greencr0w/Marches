@@ -7,7 +7,7 @@ from app.modules.catchup.models import CatchupMark  # noqa: F401
 from app.modules.characters.models import Character, CharacterAttributeDef, CharacterSheetImport  # noqa: F401
 from app.modules.discord.models import DiscordOutbox  # noqa: F401
 from app.modules.economy.models import EconomyTxn, InventoryEntry, Item, LootEntry, LootTable  # noqa: F401
-from app.modules.hubs.models import Hub, HubDM, Lead  # noqa: F401
+from app.modules.hubs.models import Hub, HubDM, Lead, SessionOutcome  # noqa: F401
 from app.modules.journals.models import JournalEntry, JournalLink  # noqa: F401
 from app.modules.ledger.models import Currency, LedgerEntry  # noqa: F401
 from app.modules.maps.models import HexCell, HexMap, MapMarker, TileDefinition  # noqa: F401

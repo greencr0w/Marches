@@ -5,7 +5,7 @@ from datetime import datetime
 from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.db import Base, IdMixin, TimestampMixin
+from app.core.db import Base, IdMixin, TimestampMixin, utcnow
 
 
 class Hub(IdMixin, TimestampMixin, Base):
@@ -27,6 +27,9 @@ class Hub(IdMixin, TimestampMixin, Base):
     # Discover the hub automatically when its hex is revealed on the map. Hiding a discovered hub by
     # hand turns this off, so the reveal doesn't immediately undo the DM's choice.
     discover_with_hex: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # The wiki page about this town (usually a "place" page). Pages linking to it or to the hub's hex,
+    # and pages it links to, are listed on the hub.
+    wiki_page_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("wiki_pages.id", ondelete="SET NULL"))
 
 
 class HubDM(IdMixin, TimestampMixin, Base):
@@ -64,3 +67,29 @@ class Lead(IdMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(12), default=QuestStatus.open.value)  # quests only
     known_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class OutcomeKind(enum.StrEnum):
+    hex_revealed = "hex_revealed"
+    hub_discovered = "hub_discovered"
+    lead_known = "lead_known"
+    quest_status = "quest_status"  # detail = the new status
+    npc_met = "npc_met"  # target = a wiki page
+
+
+class SessionOutcome(IdMixin, Base):
+    """What a session changed in the world, recorded when the DM closes it. Kept as history: removing
+    a record doesn't undo the change it describes."""
+
+    __tablename__ = "session_outcomes"
+    __table_args__ = (
+        UniqueConstraint("adventure_id", "kind", "target_id", "detail", name="uq_session_outcomes_item"),
+    )
+
+    adventure_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("adventures.id", ondelete="CASCADE"), index=True)
+    campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    target_id: Mapped[uuid.UUID] = mapped_column()
+    detail: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

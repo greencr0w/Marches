@@ -36,7 +36,10 @@ export function useCampaignLive(cid: string) {
           qc.invalidateQueries({ queryKey: ["maps", cid] });
         }
         if (e.type === "journal.updated") qc.invalidateQueries({ queryKey: ["journal", cid] });
-        if (e.type === "wiki.updated") qc.invalidateQueries({ queryKey: ["wiki", cid] });
+        if (e.type === "wiki.updated") {
+          qc.invalidateQueries({ queryKey: ["wiki", cid] });
+          qc.invalidateQueries({ queryKey: ["hubs", "pages", cid] });
+        }
         if (e.type === "characters.updated") qc.invalidateQueries({ queryKey: ["characters"] });
         if (e.type === "items.updated") qc.invalidateQueries({ queryKey: ["items", cid] });
         if (e.type === "adventures.updated") qc.invalidateQueries({ queryKey: ["adventures"] });
