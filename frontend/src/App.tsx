@@ -1,20 +1,22 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useOutletContext } from "react-router-dom";
 import { useMe } from "./lib/queries";
-import AdventurePage from "./pages/AdventurePage";
-import AdventuresPage from "./pages/AdventuresPage";
-import AvailabilityPage from "./pages/AvailabilityPage";
 import CampaignLayout from "./pages/CampaignLayout";
-import CharacterPage from "./pages/CharacterPage";
-import CharactersPage from "./pages/CharactersPage";
 import Campaigns from "./pages/Campaigns";
 import CreditsPage from "./pages/CreditsPage";
-import Dashboard from "./pages/Dashboard";
-import JournalPage from "./pages/JournalPage";
 import Login from "./pages/Login";
-import MapPage from "./pages/MapPage";
-import MembersPage from "./pages/MembersPage";
 import type { Campaign } from "./lib/types";
+
+// Campaign pages load on first visit, so signing in doesn't download the map editor.
+const AdventurePage = lazy(() => import("./pages/AdventurePage"));
+const AdventuresPage = lazy(() => import("./pages/AdventuresPage"));
+const AvailabilityPage = lazy(() => import("./pages/AvailabilityPage"));
+const CharacterPage = lazy(() => import("./pages/CharacterPage"));
+const CharactersPage = lazy(() => import("./pages/CharactersPage"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const JournalPage = lazy(() => import("./pages/JournalPage"));
+const MapPage = lazy(() => import("./pages/MapPage"));
+const MembersPage = lazy(() => import("./pages/MembersPage"));
 
 /** Pages only DMs can use: players are sent back instead of filling in a form they can't submit. */
 function RequireDm({ children }: { children: ReactNode }) {
@@ -30,7 +32,8 @@ export default function App() {
   // Credits are public: the licences ask for attribution wherever the art is shown.
   if (!me.data) return pathname === "/credits" ? <CreditsPage /> : <Login />;
   return (
-    <Routes>
+    <Suspense fallback={<div className="p-8 text-ink-500">Loading…</div>}>
+      <Routes>
       <Route path="/" element={<Campaigns />} />
       <Route path="/credits" element={<CreditsPage />} />
       <Route path="/c/:cid" element={<CampaignLayout />}>
@@ -54,6 +57,7 @@ export default function App() {
         <Route path="members" element={<MembersPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }

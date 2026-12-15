@@ -82,7 +82,10 @@ After editing `.env`, apply it with `./update.sh`.
   the scheduler is healthy while its every-minute job keeps running; the bot while it polls; the
   backup service while the last good backup is under 26 hours old.
 - `curl -s https://<domain>/api/health`: `status` is `ok`, `checks.schema` shows the migration
-  version, and `checks.background` how long ago each background job last ran.
+  version, and `checks.background` how long ago each background job last ran. It answers 503 when
+  the database is down, so an uptime monitor can watch it.
+- When someone reports an error, the message they saw ends in `(error id abc123…)`. Find it with
+  `docker compose logs marches-api | grep abc123`: every log line for that request carries the id.
 
 ## Security notes
 

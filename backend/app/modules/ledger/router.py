@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.audit import audit
-from app.core.db import utcnow
+from app.core.db import lock_key, utcnow
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
 from app.core.events import publish
 from app.modules.adventures.models import Adventure, AdventureStatus, Signup, SignupStatus
@@ -104,6 +104,7 @@ def list_currencies(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> list[C
 @router.post("/campaigns/{campaign_id}/currencies", response_model=CurrencyOut, status_code=201)
 def create_currency(campaign_id: uuid.UUID, body: CurrencyIn, user: CurrentUser, db: DB) -> Currency:
     require(get_membership(db, campaign_id, user), Role.admin)
+    lock_key(db, "currency-key", campaign_id, body.key)
     if body.key in _cur_map(db, campaign_id):
         raise HTTPException(409, "A currency with that key already exists")
     cur = Currency(campaign_id=campaign_id, **body.model_dump())

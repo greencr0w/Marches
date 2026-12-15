@@ -4,6 +4,7 @@ from datetime import timedelta
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import func, or_, select, type_coerce
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -561,10 +562,8 @@ def get_availability(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> Avail
 @router.put("/campaigns/{campaign_id}/availability", response_model=AvailabilityOut)
 def set_availability(campaign_id: uuid.UUID, body: AvailabilityIn, user: CurrentUser, db: DB) -> AvailabilityOut:
     m = get_membership(db, campaign_id, user)
-    row = db.scalar(select(Availability).filter_by(campaign_id=campaign_id, user_id=user.id))
-    if row is None:
-        row = Availability(campaign_id=campaign_id, user_id=user.id)
-        db.add(row)
-    row.slots = body.slots
+    # Upsert: the grid saves as you click, so two saves can arrive together for a new row.
+    stmt = pg_insert(Availability).values(id=uuid.uuid4(), campaign_id=campaign_id, user_id=user.id, slots=body.slots)
+    db.execute(stmt.on_conflict_do_update(index_elements=["campaign_id", "user_id"], set_={"slots": body.slots, "updated_at": utcnow()}))
     db.commit()
     return _availability(db, m)

@@ -6,7 +6,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.audit import audit
-from app.core.db import utcnow
+from app.core.db import lock_key, utcnow
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
 from app.core.events import publish
 from app.modules.campaigns.models import CampaignMember, Role
@@ -179,6 +179,7 @@ def create_character(campaign_id: uuid.UUID, body: CharacterIn, user: CurrentUse
             _check_member(db, campaign_id, body.owner_id)
             owner_id = body.owner_id
     if not body.is_placeholder and camp.char_limit_per_player:
+        lock_key(db, "char-limit", campaign_id, owner_id)  # two quick creates must not both pass the limit
         count = db.scalar(
             select(func.count()).select_from(Character).where(
                 Character.campaign_id == campaign_id, Character.owner_id == owner_id,
