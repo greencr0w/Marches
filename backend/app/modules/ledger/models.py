@@ -9,10 +9,13 @@ from app.core.db import Base, IdMixin, TimestampMixin, utcnow
 
 XP = "xp"
 GOLD = "gp"
+# Levels handed out by the DM in milestone campaigns.
+LEVELS = "lvl"
 
 
 class Currency(IdMixin, TimestampMixin, Base):
-    """XP and every currency a campaign tracks. 'xp' and 'gp' always exist and can't be removed."""
+    """XP and every currency a campaign tracks. 'xp', 'gp' and 'lvl' (milestone levels) always exist and
+    can't be removed."""
 
     __tablename__ = "currencies"
     __table_args__ = (UniqueConstraint("campaign_id", "key", name="uq_currencies_campaign_key"),)

@@ -24,6 +24,15 @@ class Settings(BaseSettings):
     # leave empty to turn the bot API off. Generate with: openssl rand -hex 32
     bot_api_token: str = ""
 
+    # D&D Beyond import. The link route reads a public sheet from D&D Beyond's undocumented character
+    # service; switch it off here if D&D Beyond blocks the server (pasting the JSON still works), or
+    # point it at a new address if the endpoint moves.
+    ddb_import_enabled: bool = True
+    ddb_character_api: str = "https://character-service.dndbeyond.com/character/v5/character"
+    # Sheet imports per person per hour, and link fetches per server per day.
+    sheet_imports_per_hour: int = 20
+    ddb_fetches_per_day: int = 300
+
     # Lets you sign in by typing a name, without Discord. Never enable in production.
     dev_login: bool = False
 

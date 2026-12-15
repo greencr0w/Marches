@@ -12,12 +12,14 @@ from app.core.events import publish
 from app.modules.campaigns.models import CampaignMember, Role
 from app.modules.characters.models import (
     COUNTS_TOWARD_LIMIT,
+    HIDEABLE,
     PUBLIC_STATUSES,
     AttributeKind,
     Character,
     CharacterAttributeDef,
     CharacterStatus,
 )
+from app.modules.characters.progress import level_from_balance
 from app.modules.characters.schemas import (
     AttributeDefIn,
     AttributeDefOut,
@@ -28,12 +30,12 @@ from app.modules.characters.schemas import (
     ReviewIn,
     StatusIn,
 )
+from app.modules.characters.sheets import apply_import
 from app.modules.discord.outbox import enqueue
 from app.modules.ledger.models import XP
 from app.modules.ledger.service import balances
 from app.modules.media.models import MediaFile
 from app.modules.users.models import User
-from app.rulesets import get_ruleset
 
 router = APIRouter(tags=["characters"])
 
@@ -52,7 +54,6 @@ def _visible(c: Character, m: Membership) -> bool:
 
 
 def to_out(db: Session, m: Membership, chars: list[Character]) -> list[CharacterOut]:
-    ruleset = get_ruleset(m.campaign.ruleset_key)
     bal = balances(db, chars)
     owner_ids = {c.owner_id for c in chars if c.owner_id}
     names = (
@@ -65,16 +66,45 @@ def to_out(db: Session, m: Membership, chars: list[Character]) -> list[Character
             CharacterOut(
                 id=c.id, campaign_id=c.campaign_id, owner_id=c.owner_id,
                 owner_name=names.get(c.owner_id) if c.owner_id else None, name=c.name, ancestry=c.ancestry,
-                char_class=c.char_class, background=c.background, biography=c.biography, sheet_url=c.sheet_url,
+                char_class=c.char_class, background=c.background,
+                biography=c.biography if _can_edit(c, m) or "biography" not in hidden(c) else "",
+                sheet_url=c.sheet_url,
                 portrait_id=c.portrait_id, status=c.status, is_placeholder=c.is_placeholder,
-                starting_xp=c.starting_xp, starting_gold=c.starting_gold, xp=total, level=ruleset.level_for_xp(total),
+                starting_xp=c.starting_xp, starting_gold=c.starting_gold, xp=total,
+                level=level_from_balance(m.campaign, c, bal.get(c.id, {XP: c.starting_xp})),
                 balances=bal.get(c.id) if _can_edit(c, m) else None,
-                attributes=c.attributes or {}, review_note=c.review_note if _can_edit(c, m) else "",
+                attributes=c.attributes or {}, sheet_provider=c.sheet_provider or "",
+                sheet_synced_at=c.sheet_synced_at,
+                sheet=visible_sheet(c, full=_can_edit(c, m)),
+                hidden_sections=hidden(c) if _can_edit(c, m) else [],
+                sheet_report=(c.system_data or {}).get("sheet_report") if _can_edit(c, m) else None,
+                sheet_review=(c.system_data or {}).get("sheet_review") if _can_edit(c, m) else None,
+                review_note=c.review_note if _can_edit(c, m) else "",
                 approved_at=c.approved_at, created_at=c.created_at, can_edit=_can_edit(c, m),
                 can_review=m.is_dm and c.status == CharacterStatus.pending.value,
             )
         )
     return out
+
+
+def hidden(c: Character) -> list[str]:
+    return [s for s in (c.hidden_sections or []) if s in HIDEABLE]
+
+
+# Sheet keys only the owner and DMs see: the import's notes for the DM, not the character.
+_PRIVATE_SHEET_KEYS = ("warnings", "homebrew")
+
+
+def visible_sheet(c: Character, full: bool) -> dict[str, Any] | None:
+    """The imported sheet as this viewer may see it. Owners and DMs get all of it; other players get
+    it without the sections the owner hid. Enforced here so the API never sends hidden parts."""
+    sheet = (c.system_data or {}).get("sheet")
+    if not sheet or full:
+        return sheet
+    drop = set(_PRIVATE_SHEET_KEYS)
+    for section in hidden(c):
+        drop.update(HIDEABLE[section])
+    return {k: v for k, v in sheet.items() if k not in drop}
 
 
 def _load(db: Session, char_id: uuid.UUID, user: User) -> tuple[Character, Membership]:
@@ -201,6 +231,8 @@ def create_character(campaign_id: uuid.UUID, body: CharacterIn, user: CurrentUse
         _activate(c, m)  # DMs don't need to approve their own work
     db.add(c)
     db.flush()
+    if body.import_id:
+        apply_import(db, m, c, body.import_id)
     audit(db, "character.create", actor_id=user.id, campaign_id=campaign_id, target_type="character",
           target_id=c.id, name=c.name, status=c.status, placeholder=c.is_placeholder)
     enqueue(db, campaign_id, "character", c.id)
@@ -227,6 +259,8 @@ def update_character(char_id: uuid.UUID, body: CharacterPatch, user: CurrentUser
         changes["attributes"] = _check_attributes(
             db, c.campaign_id, changes["attributes"] or {}, is_dm=m.is_dm, creating=False, existing=c.attributes
         )
+    if "hidden_sections" in changes:
+        changes["hidden_sections"] = sorted(set(changes["hidden_sections"] or []))
     for k, v in changes.items():
         setattr(c, k, v)
     if c.status == CharacterStatus.rejected.value and c.owner_id == user.id:

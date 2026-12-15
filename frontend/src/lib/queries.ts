@@ -1,26 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { api } from "./api";
-import type {
-  Adventure,
-  AvailabilityView,
-  AttributeDef,
-  AuditEntry,
-  BalanceRow,
-  Campaign,
-  Character,
-  Currency,
-  JournalEntry,
-  Ledger,
-  LedgerEntry,
-  MapSummary,
-  MapView,
-  Member,
-  Notification,
-  Ruleset,
-  Tile,
-  User,
-} from "./types";
+import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, JournalEntry, Ledger, LedgerEntry, MapSummary, MapView, Member, Notification, Ruleset, SheetProvider, Tile, User } from "./types";
 
 const qs = (o: Record<string, string | boolean | undefined>) =>
   new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== false).map(([k, v]) => [k, String(v)]));
@@ -129,6 +110,9 @@ export const useAttributeDefs = (cid: string) =>
 
 export const useRulesets = () =>
   useQuery({ queryKey: ["rulesets"], queryFn: () => api.get<Ruleset[]>("/rulesets"), staleTime: Infinity });
+
+export const useSheetProviders = () =>
+  useQuery({ queryKey: ["sheet-providers"], queryFn: () => api.get<SheetProvider[]>("/sheet-providers"), staleTime: 60_000 });
 
 export interface AdventureFilter {
   when?: "upcoming" | "past" | "all";
