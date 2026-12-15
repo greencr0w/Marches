@@ -1,0 +1,69 @@
+# Keeps docs/compose-quickstart.md true: runs its checked block (install, create the site admin
+# "Fred", sign in as Fred) against a real Docker Compose stack.
+#   Pull requests:          images built from the PR, so a change that breaks the doc fails here.
+#   After Images on main:   the images just published to ghcr (sha-<commit>, the same build as :edge).
+#   Weekly + by hand:       :edge, to catch drift in the third-party images (Postgres, Redis, Caddy).
+name: Compose quick start
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "discord_bot/**"
+      - "deploy/**"
+      - "docs/compose-quickstart.md"
+      - ".github/scripts/check-compose-quickstart.sh"
+      - ".github/workflows/quickstart.yml"
+  workflow_run:
+    workflows: [Images]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: quickstart-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  quickstart:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || '' }}
+
+      - name: Build images from this pull request
+        if: github.event_name == 'pull_request'
+        run: |
+          docker build -q -t ghcr.io/greencr0w/marches-backend:ci backend
+          docker build -q -t ghcr.io/greencr0w/marches-frontend:ci frontend
+          docker build -q -t ghcr.io/greencr0w/marches-discord-bot:ci discord_bot
+
+      - name: Sign in to ghcr (the packages may be private)
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run the quick start and sign in as the admin
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          case "$EVENT" in
+            pull_request) export QUICKSTART_VERSION=ci SKIP_PULL=1 ;;
+            workflow_run) export QUICKSTART_VERSION="sha-${RUN_SHA:0:7}" ;;
+            *)            export QUICKSTART_VERSION=edge ;;
+          esac
+          .github/scripts/check-compose-quickstart.sh

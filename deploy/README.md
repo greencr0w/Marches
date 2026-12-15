@@ -5,6 +5,9 @@ minimum: 2 vCPU, 4 GB RAM, 40 GB SSD. Expected steady use is under 2 GB RAM.
 
 ## Quick start (any server)
 
+Copy-paste version with a site admin, checked by CI on every change: [docs/compose-quickstart.md](../docs/compose-quickstart.md).
+Until a release newer than 0.1.0 exists, use `MARCHES_VERSION=edge` (latest `main`): 0.1.0 is far behind.
+
 ```sh
 # 1. Get the deploy folder: the release bundle, or deploy/ from a clone of this repo
 curl -fLO https://github.com/greencr0w/marches/releases/download/v0.1.0/marches-deploy-0.1.0.tar.gz
@@ -25,11 +28,11 @@ generates `.env` with random secrets, prepares `storage/` and `backups/`, pulls 
 migrations, starts everything, installs the SWAG proxy-conf if you chose SWAG, and offers to create
 the site admin. It is safe to re-run; an existing `.env` is kept.
 
-Non-interactive (CI, Ansible, cloud-init):
+Non-interactive (CI, Ansible, cloud-init). Add `SKIP_PULL=1` to use images already on the machine:
 
 ```sh
-MARCHES_VERSION=0.1.0 MARCHES_DOMAIN=marches.example.com PROXY=caddy ./install.sh --yes
-docker compose exec -it marches-api python -m app.cli create-admin admin
+MARCHES_VERSION=edge MARCHES_DOMAIN=marches.example.com PROXY=caddy ./install.sh --yes
+printf '%s\n' 'CHANGEMEpls!' | docker compose exec -T marches-api python -m app.cli create-admin Fred --password-stdin
 ```
 
 ## Proxy modes
