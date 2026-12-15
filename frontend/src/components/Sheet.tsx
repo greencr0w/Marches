@@ -129,6 +129,7 @@ const SECTIONS: { key: SheetSection; label: string }[] = [
   { key: "spells", label: "Spells" },
   { key: "feats", label: "Feats" },
   { key: "biography", label: "Biography" },
+  { key: "inventory", label: "Inventory" },
 ];
 
 /** Owner (or DM): choose what other players can see. DMs always see everything. */
@@ -144,7 +145,7 @@ export function SectionPrivacy({ ch }: { ch: Character }) {
     else next.add(k);
     save.mutate([...next]);
   };
-  const keys = SECTIONS.filter((x) => x.key === "biography" || ch.sheet);
+  const keys = SECTIONS.filter((x) => x.key === "biography" || x.key === "inventory" || ch.sheet);
   return (
     <details className="card text-sm">
       <summary className="cursor-pointer font-semibold">

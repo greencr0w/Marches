@@ -16,6 +16,7 @@ interface Settings {
   character_forum_id: string;
   rewards_channel_id: string;
   recap_channel_id: string;
+  market_channel_id: string;
   ping_role_id: string;
   events: boolean;
   role_map: RoleMap;
@@ -38,6 +39,7 @@ const FIELDS: [keyof Settings, string, string][] = [
   ["character_forum_id", "Characters forum", "A forum channel. One post per new character, for approval talk."],
   ["rewards_channel_id", "Rewards channel", "Where rewards are announced after a session."],
   ["recap_channel_id", "Recaps channel", "Where official recaps are posted."],
+  ["market_channel_id", "Market channel", "Where shop purchases, sales and trades are announced."],
   ["ping_role_id", "Role to ping", "Mentioned when a new adventure is posted. Leave empty for no ping."],
 ];
 

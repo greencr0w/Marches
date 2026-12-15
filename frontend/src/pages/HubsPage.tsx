@@ -83,6 +83,9 @@ function HubView({ c, h }: { c: Campaign; h: Hub }) {
             </Link>
           )}
           {h.dms.length > 0 && <span>Hub DMs: {h.dms.map((d) => d.name).join(", ")}</span>}
+          <Link className="underline" to={`/c/${c.id}/market?hub=${h.id}`}>
+            Shops here
+          </Link>
         </div>
         {h.summary && <div className="pt-2 font-serif whitespace-pre-wrap">{h.summary}</div>}
         {h.dm_notes && (

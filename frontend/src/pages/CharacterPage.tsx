@@ -107,7 +107,7 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
       </section>
 
       {x.balances && <LedgerPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />}
-      {x.balances && x.status !== "pending" && x.status !== "rejected" && (
+      {x.status !== "pending" && x.status !== "rejected" && (
         <InventoryPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />
       )}
 

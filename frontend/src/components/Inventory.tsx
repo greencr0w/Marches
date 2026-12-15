@@ -38,6 +38,8 @@ export function InventoryPanel({ campaign, ch, isDm, isOwner }: { campaign: Camp
   const [open, setOpen] = useState<string | null>(null);
   if (!inv.data) return null;
   const active = ch.status === "active";
+  const mine = isOwner || isDm;
+  if (!mine && inv.data.holdings.length === 0) return null;
 
   return (
     <section className="card space-y-3">
