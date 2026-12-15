@@ -27,7 +27,19 @@
 }
 
 @theme {
-  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-display: "IM Fell English", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+
+/* Woodcut map art (src/art): how strongly tile colours show through the theme's map
+   colour, and how dark the engraved hatching is. Dark mode keeps the land muted. */
+:root {
+  --map-wash: 65%;
+  --map-hatch: 0.5;
+  --paper: url("./art/paper.png");
+}
+:root[data-mode="dark"] {
+  --map-wash: 55%;
+  --map-hatch: 0.35;
 }
 
 html,
@@ -38,6 +50,8 @@ body,
 
 body {
   @apply bg-parchment-100 text-ink-900 antialiased;
+  /* Paper grain: a small translucent noise tile that works on every theme colour. */
+  background-image: var(--paper);
   transition: background-color 150ms, color 150ms;
 }
 
@@ -45,6 +59,15 @@ h1,
 h2,
 h3 {
   font-family: var(--font-display);
+  letter-spacing: 0.01em;
+}
+
+/* IM Fell English has one weight; a synthesised bold smears its letterforms. */
+h1,
+h2,
+h3,
+.font-display {
+  font-synthesis-weight: none;
 }
 
 @layer components {
@@ -62,6 +85,7 @@ h3 {
   }
   .card {
     @apply rounded-lg border border-ink-700/20 bg-parchment-50 p-4 shadow-sm;
+    background-image: var(--paper);
   }
   .badge {
     @apply inline-block rounded px-1.5 py-0.5 text-xs font-semibold;

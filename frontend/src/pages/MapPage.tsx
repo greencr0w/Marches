@@ -1,6 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
+import { GameIconSvg, MapPatternDefs, terrainFill } from "../art/MapArt";
+import { terrainArt } from "../art/terrain";
 import HexMap from "../components/HexMap";
 import { ErrorText } from "../components/ui";
 import { api } from "../lib/api";
@@ -263,11 +265,10 @@ export default function MapPage() {
                 title={t.name}
                 aria-pressed={tileId === t.id}
                 onClick={() => setTileId(tileId === t.id ? null : t.id)}
-                className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded border text-[9px] leading-tight ${tileId === t.id ? "ring-2 ring-blood-600" : "border-ink-700/20"}`}
-                style={{ background: t.color, color: isDark(t.color) ? "#fbf7ee" : "#2b2219" }}
+                className={`flex w-12 shrink-0 flex-col overflow-hidden rounded border bg-parchment-50 text-[9px] leading-tight ${tileId === t.id ? "ring-2 ring-blood-600" : "border-ink-700/20"}`}
               >
-                <span className="text-sm">{t.glyph}</span>
-                <span className="w-full truncate px-0.5">{t.name}</span>
+                <TileSwatch tile={t} />
+                <span className="w-full truncate px-0.5 text-ink-900">{t.name}</span>
               </button>
             ))}
           </div>
@@ -501,6 +502,11 @@ function PaintPanel(props: {
           ⟳
         </button>
       </div>
+      <svg width={0} height={0} className="absolute" aria-hidden>
+        <defs>
+          <MapPatternDefs />
+        </defs>
+      </svg>
       <button
         className={`btn w-full justify-center ${props.tileId === ERASER ? "ring-2 ring-blood-600" : ""}`}
         onClick={() => props.setTileId(props.tileId === ERASER ? null : ERASER)}
@@ -516,17 +522,12 @@ function PaintPanel(props: {
                 key={t.id}
                 title={t.name}
                 onClick={() => props.setTileId(props.tileId === t.id ? null : t.id)}
-                className={`flex aspect-square flex-col items-center justify-center rounded border text-[10px] leading-tight ${
+                className={`flex flex-col overflow-hidden rounded border bg-parchment-50 text-[10px] leading-tight ${
                   props.tileId === t.id ? "border-blood-600 ring-2 ring-blood-600" : "border-ink-700/20"
                 }`}
-                style={{ background: t.color, color: isDark(t.color) ? "#fbf7ee" : "#2b2219" }}
               >
-                {t.image_id ? (
-                  <img src={`/api/media/${t.image_id}`} alt="" className="h-6 w-6 object-cover" />
-                ) : (
-                  <span className="text-base">{t.glyph}</span>
-                )}
-                <span className="truncate px-0.5">{t.name}</span>
+                <TileSwatch tile={t} />
+                <span className="truncate px-0.5 py-0.5 text-ink-900">{t.name}</span>
               </button>
             ))}
           </div>
@@ -542,10 +543,28 @@ function PaintPanel(props: {
   );
 }
 
-function isDark(hex: string) {
-  const n = parseInt(hex.slice(1, 7), 16);
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  return 0.299 * r + 0.587 * g + 0.114 * b < 120;
+/** The tile as it appears on the map: themed fill and hatching, with its icon or glyph. */
+function TileSwatch({ tile: t }: { tile: Tile }) {
+  const art = t.image_id ? null : terrainArt(t);
+  return (
+    <span
+      className="relative flex h-9 items-center justify-center text-ink-900"
+      style={{ background: terrainFill(t.color) }}
+    >
+      {art?.hatch && (
+        <svg className="absolute inset-0 h-full w-full" aria-hidden>
+          <rect width="100%" height="100%" fill={`url(#hatch-${art.hatch})`} />
+        </svg>
+      )}
+      {t.image_id ? (
+        <img src={`/api/media/${t.image_id}`} alt="" className="h-full w-full object-cover" />
+      ) : art?.icon ? (
+        <GameIconSvg name={art.icon} className="relative h-6 w-6 opacity-90" />
+      ) : (
+        <span className="relative text-base">{t.glyph}</span>
+      )}
+    </span>
+  );
 }
 
 function CustomTileForm({ cid }: { cid: string }) {
