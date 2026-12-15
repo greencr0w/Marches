@@ -16,6 +16,7 @@ class PageType(enum.StrEnum):
     item = "item"
     lore = "lore"
     folder = "folder"  # groups other pages; can still have text of its own
+    timeline = "timeline"  # a dated list of in-world events (see WikiPage.events)
 
 
 class PageVisibility(enum.StrEnum):
@@ -42,6 +43,10 @@ class WikiPage(IdMixin, TimestampMixin, Base):
     # Markdown. Links are stored by id ([[page:<uuid>]], [[character:<uuid>]]) so renames never break them.
     body: Mapped[str] = mapped_column(Text, default="")
     dm_notes: Mapped[str] = mapped_column(Text, default="")
+    # Timeline pages: in-world events in reading order, each {"id", "date", "title", "text", "dm_only"}.
+    # "date" is free text in the world's own calendar ("Spring, 1203 DR"), so the list order is the
+    # order. "text" uses the same stored link tokens as the body. dm_only events never reach players.
+    events: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list, server_default="[]")
     visibility: Mapped[str] = mapped_column(String(10), default=PageVisibility.draft.value, index=True)
     revision: Mapped[int] = mapped_column(Integer, default=1)
     # Last time something players can see changed (or the page became visible to them). DM-notes-only

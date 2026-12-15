@@ -22,7 +22,13 @@ from app.modules.journals.router import _visible_filter as journal_visible
 from app.modules.users.models import User
 from app.modules.wiki import links as wl
 from app.modules.wiki.models import WikiPage
-from app.modules.wiki.router import _hex_ids, _visible_characters, _visible_hexes, visible_filter
+from app.modules.wiki.router import (
+    _event_texts,
+    _hex_ids,
+    _visible_characters,
+    _visible_hexes,
+    visible_filter,
+)
 
 router = APIRouter(tags=["export"])
 
@@ -97,6 +103,7 @@ def export_vault(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> Response:
     char_ids = set()
     for p in pages:
         char_ids |= {i for t, i in wl.stored_ids(p.body) if t == "character"}
+        char_ids |= {i for t, i in wl.stored_ids(_event_texts(p, m.is_dm)) if t == "character"}
         if m.is_dm:
             char_ids |= {i for t, i in wl.stored_ids(p.dm_notes) if t == "character"}
     chars = _visible_characters(db, m, char_ids)
@@ -116,6 +123,12 @@ def export_vault(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> Response:
                 fm.append("hexes: [" + ", ".join(_yaml(h) for h in sorted(hexes.values())) + "]")
             fm += [f"updated: {p.updated_at.date().isoformat()}", "---", ""]
             text = "\n".join(fm) + f"# {p.title}\n\n" + obsidian_text(p.body, link_names, chars).strip() + "\n"
+            for e in p.events or []:
+                if e.get("dm_only") and not m.is_dm:
+                    continue
+                head = " · ".join(x for x in (e.get("date", ""), e.get("title", "")) if x)
+                text += f"\n## {head}{' (DM only)' if e.get('dm_only') else ''}\n\n"
+                text += obsidian_text(e.get("text", ""), link_names, chars).strip() + "\n"
             if m.is_dm and p.dm_notes.strip():
                 notes = obsidian_text(p.dm_notes, link_names, chars).strip()
                 text += "\n> [!warning] DM notes (hidden from players)\n" + "".join(
