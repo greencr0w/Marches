@@ -1,8 +1,9 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { Navigate, Route, Routes, useOutletContext } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useOutletContext } from "react-router-dom";
 import { useMe } from "./lib/queries";
 import CampaignLayout from "./pages/CampaignLayout";
 import Campaigns from "./pages/Campaigns";
+import CreditsPage from "./pages/CreditsPage";
 import Login from "./pages/Login";
 import type { Campaign } from "./lib/types";
 
@@ -26,12 +27,15 @@ function RequireDm({ children }: { children: ReactNode }) {
 
 export default function App() {
   const me = useMe();
+  const { pathname } = useLocation();
   if (me.isLoading) return <div className="p-8 text-ink-500">Loading…</div>;
-  if (!me.data) return <Login />;
+  // Credits are public: the licences ask for attribution wherever the art is shown.
+  if (!me.data) return pathname === "/credits" ? <CreditsPage /> : <Login />;
   return (
     <Suspense fallback={<div className="p-8 text-ink-500">Loading…</div>}>
       <Routes>
       <Route path="/" element={<Campaigns />} />
+      <Route path="/credits" element={<CreditsPage />} />
       <Route path="/c/:cid" element={<CampaignLayout />}>
         <Route index element={<Dashboard />} />
         <Route path="adventures" element={<AdventuresPage />} />

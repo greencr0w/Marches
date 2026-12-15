@@ -1,4 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MapArtDefs, terrainFill } from "../art/MapArt";
+import { MARKER_ART, terrainArt } from "../art/terrain";
 import { mediaUrl } from "../lib/api";
 import {
   type Axial,
@@ -16,14 +18,19 @@ import {
 import type { Cell, MapSummary, Marker, Tile } from "../lib/types";
 
 const SIZE = 40; // hex radius in SVG units
-// Map chrome follows the active theme; tile art, tile colours and anything drawn on a
-// tile stay theme-independent so maps look the same to everyone.
+// Woodcut style (src/art): every colour comes from the active theme. Tile colours are
+// blended into the theme's map colour, so terrain stays recognisable but each colourway
+// gets its own feel. Uploaded tile images are drawn as-is.
 const FOG = "var(--th-fog)";
 const GRID = "color-mix(in oklab, var(--th-t700) 22%, transparent)";
 const FOG_EDGE = "color-mix(in oklab, var(--th-t700) 30%, transparent)";
 const SELECT = "var(--th-d600)";
-const LABEL_HALO = "rgba(251,247,238,0.85)";
-const MARKER_ICON: Record<Marker["kind"], string> = { settlement: "⌂", dungeon: "☗", landmark: "◆", poi: "●" };
+const INK = "var(--th-t900)";
+const EDGE = "color-mix(in oklab, var(--th-t900) 55%, transparent)";
+const RIM = "rgba(0,0,0,0.22)";
+const HALO = "color-mix(in oklab, var(--th-s50) 85%, transparent)";
+/** Where terrain icons sit in a hex: [dx, dy, size as a fraction of the hex radius]. */
+const ICON_SPOTS = { 1: [[0, 0, 0.9]], 2: [[-10, -7, 0.66], [10, 7, 0.66]] } as const;
 // Below these on-screen hex sizes (px) we skip detail nobody could read anyway.
 const MIN_PX_LABELS = 26;
 const MIN_PX_GLYPHS = 12;
@@ -59,6 +66,8 @@ export default function HexMap(props: Props) {
   const { map, cells, markers, tiles, dmView, selected, showCoords, onHexClick, painting, describe } = props;
   const o = map.orientation;
   const hexPoints = useMemo(() => corners(SIZE, o).map((p) => p.join(",")).join(" "), [o]);
+  // Inset outline whose outer edge meets the hex edge: a cheap bevel with no clip-path.
+  const rimPoints = useMemo(() => corners(SIZE - 2.5, o).map((p) => p.join(",")).join(" "), [o]);
   const cellByKey = useMemo(() => new Map(cells.map((c) => [key(c.q, c.r), c])), [cells]);
 
   // Fit the content on first load / when the map changes.
@@ -332,9 +341,10 @@ export default function HexMap(props: Props) {
             <polygon points={hexPoints} />
           </clipPath>
           <pattern id="fogged" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect width="8" height="8" fill="rgba(240,234,220,0.35)" />
-            <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(60,50,40,0.35)" strokeWidth="3" />
+            <rect width="8" height="8" style={{ fill: "color-mix(in oklab, var(--th-s50) 35%, transparent)" }} />
+            <line x1="0" y1="0" x2="0" y2="8" style={{ stroke: "color-mix(in oklab, var(--th-t900) 35%, transparent)" }} strokeWidth="3" />
           </pattern>
+          <MapArtDefs />
         </defs>
 
         {dmView && !detail.grid && gridArea && (
@@ -345,6 +355,7 @@ export default function HexMap(props: Props) {
           cells={visibleCells}
           tiles={tiles}
           points={hexPoints}
+          rim={rimPoints}
           dmView={dmView}
           o={o}
           labels={detail.labels}
@@ -361,10 +372,15 @@ export default function HexMap(props: Props) {
           const [x, y] = toPixel(m, SIZE, o);
           return (
             <g key={m.id} transform={`translate(${x},${y - SIZE * 0.15})`} pointerEvents="none">
-              <circle r={9} fill="#fbf7ee" stroke={m.visibility === "revealed" ? "#2b2219" : "#9b3b2f"} strokeWidth={1.5} />
-              <text textAnchor="middle" dominantBaseline="central" fontSize={11}>
-                {MARKER_ICON[m.kind]}
-              </text>
+              <circle r={12} style={{ fill: "var(--th-s50)", stroke: m.visibility === "revealed" ? INK : SELECT }} strokeWidth={1.5} />
+              <use
+                href={`#gi-${MARKER_ART[m.kind]}`}
+                x={-9}
+                y={-9}
+                width={18}
+                height={18}
+                style={{ fill: m.visibility === "revealed" ? INK : SELECT }}
+              />
             </g>
           );
         })}
@@ -379,6 +395,8 @@ export default function HexMap(props: Props) {
             pointerEvents="none"
           />
         )}
+        {/* Paper grain over everything; oversized so letterboxing never shows an edge. */}
+        <rect x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="url(#grain)" pointerEvents="none" />
       </svg>
       <div id="hexmap-live" aria-live="polite" className="sr-only">
         {announce}
@@ -409,6 +427,7 @@ const EmptyHexes = memo(function EmptyHexes(p: {
         return (
           <g key={key(a.q, a.r)} transform={`translate(${x},${y})`}>
             <polygon points={p.points} style={{ fill: p.fog ? FOG : "transparent", stroke: p.fog ? FOG_EDGE : GRID }} strokeWidth={1} />
+            {p.fog && <polygon points={p.points} fill="url(#fog-hatch)" />}
             {p.coords && (
               <text y={SIZE * 0.62} textAnchor="middle" fontSize={9} style={{ fill: "var(--th-t500)" }}>
                 {p.label(a)}
@@ -425,6 +444,7 @@ const CellLayer = memo(function CellLayer(p: {
   cells: Cell[];
   tiles: Map<string, Tile>;
   points: string;
+  rim: string;
   dmView: boolean;
   o: MapSummary["orientation"];
   labels: boolean;
@@ -438,10 +458,12 @@ const CellLayer = memo(function CellLayer(p: {
         const [x, y] = toPixel(c, SIZE, p.o);
         const t = c.tile_id ? p.tiles.get(c.tile_id) : undefined;
         const dmOnly = p.dmView && c.visibility === "dm_only";
+        const art = t && !t.image_id ? terrainArt(t) : null;
         return (
           <g key={`${c.q},${c.r}`} transform={`translate(${x},${y})`}>
             <g transform={`rotate(${c.rotation * 60})`}>
-              <polygon points={p.points} fill={t?.color ?? "#ddd"} />
+              <polygon points={p.points} style={{ fill: terrainFill(t?.color ?? "#cccccc") }} />
+              {art?.hatch && p.glyphs && <polygon points={p.points} fill={`url(#hatch-${art.hatch})`} />}
               {t?.image_id && p.glyphs && (
                 <image
                   href={mediaUrl(t.image_id)}
@@ -453,28 +475,41 @@ const CellLayer = memo(function CellLayer(p: {
                   preserveAspectRatio="xMidYMid slice"
                 />
               )}
-              {t?.glyph && !t.image_id && p.glyphs && (
-                <text textAnchor="middle" dominantBaseline="central" fontSize={SIZE * 0.6} fill="rgba(43,34,25,0.55)">
-                  {t.glyph}
-                </text>
-              )}
             </g>
+            {art?.icon &&
+              p.glyphs &&
+              ICON_SPOTS[art.count].map(([dx, dy, scale], i) => (
+                <use
+                  key={i}
+                  href={`#gi-${art.icon}`}
+                  x={dx - (SIZE * scale) / 2}
+                  y={dy - (SIZE * scale) / 2}
+                  width={SIZE * scale}
+                  height={SIZE * scale}
+                  style={{ fill: INK }}
+                  opacity={0.88}
+                />
+              ))}
+            {t?.glyph && !t.image_id && !art?.icon && p.glyphs && (
+              <text textAnchor="middle" dominantBaseline="central" fontSize={SIZE * 0.6} style={{ fill: INK }} opacity={0.7}>
+                {t.glyph}
+              </text>
+            )}
+            {!t?.image_id && p.glyphs && <polygon points={p.rim} fill="none" stroke={RIM} strokeWidth={5} />}
             {p.dmView && c.visibility === "unknown" && <polygon points={p.points} fill="url(#fogged)" />}
             <polygon
               points={p.points}
               fill="none"
-              stroke={dmOnly ? "#9b3b2f" : "rgba(43,34,25,0.35)"}
-              strokeWidth={dmOnly ? 3 : 1}
+              style={{ stroke: dmOnly ? SELECT : EDGE }}
+              strokeWidth={dmOnly ? 3 : 1.2}
               strokeDasharray={dmOnly ? "6 4" : undefined}
             />
             {c.label && p.labels && (
               <text
                 y={SIZE * 0.55}
                 textAnchor="middle"
-                fontSize={10}
-                fontWeight={600}
-                fill="#2b2219"
-                stroke={LABEL_HALO}
+                fontSize={11}
+                style={{ fill: INK, stroke: HALO }}
                 strokeWidth={3}
                 strokeLinejoin="round"
                 paintOrder="stroke"
@@ -488,8 +523,7 @@ const CellLayer = memo(function CellLayer(p: {
                 y={-SIZE * 0.55}
                 textAnchor="middle"
                 fontSize={9}
-                fill="rgba(43,34,25,0.75)"
-                stroke="rgba(251,247,238,0.6)"
+                style={{ fill: "var(--th-t700)", stroke: HALO }}
                 strokeWidth={2.5}
                 paintOrder="stroke"
               >
