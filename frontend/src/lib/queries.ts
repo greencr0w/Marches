@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api } from "./api";
-import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, Digest, Hub, HubPage, Inventory, Item, JournalEntry, Lead, Ledger, LedgerEntry, LootTable, MapSummary, MapView, MarkerPlace, Member, Notification, Outcome, Quote, Ruleset, SessionSummary, SheetProvider, Shop, Sketch, Tile, Timeline, Trade, Txn, User, WikiPage, WikiRevision, WikiRevisionSummary, WikiSummary } from "./types";
+import type { Adventure, AdventureFieldDef, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, Digest, Hub, HubPage, Inventory, Item, JournalEntry, Lead, Ledger, LedgerEntry, LootTable, MapSummary, MapView, MarkerPlace, Member, Notification, Outcome, Quote, Ruleset, SessionSummary, SheetProvider, Shop, Sketch, Tile, Timeline, Trade, Txn, User, WikiPage, WikiRevision, WikiRevisionSummary, WikiSummary } from "./types";
 
 const qs = (o: Record<string, string | boolean | undefined>) =>
   new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== false).map(([k, v]) => [k, String(v)]));
@@ -110,6 +110,12 @@ export const useCharacters = (cid: string, f: { status?: string; mine?: boolean;
 export const useCharacter = (id: string) =>
   useQuery({ queryKey: ["characters", "one", id], queryFn: () => api.get<Character>(`/characters/${id}`) });
 
+export const useAdventureFields = (cid: string) =>
+  useQuery({
+    queryKey: ["adventure-fields", cid],
+    queryFn: () => api.get<AdventureFieldDef[]>(`/campaigns/${cid}/adventure-fields`),
+  });
+
 export const useAttributeDefs = (cid: string) =>
   useQuery({
     queryKey: ["attribute-defs", cid],
@@ -124,6 +130,8 @@ export const useSheetProviders = () =>
 
 export interface AdventureFilter {
   when?: "upcoming" | "past" | "all";
+  /** Typed field filters, e.g. ["danger:<=3", "region:North"]. */
+  attr?: string[];
   level?: string;
   tag?: string;
   dm_id?: string;
@@ -134,7 +142,12 @@ export interface AdventureFilter {
 export const useAdventures = (cid: string, f: AdventureFilter = {}) =>
   useQuery({
     queryKey: ["adventures", cid, f],
-    queryFn: () => api.get<Adventure[]>(`/campaigns/${cid}/adventures?${qs({ ...f })}`),
+    queryFn: () => {
+      const { attr = [], ...rest } = f;
+      const p = qs({ ...rest });
+      attr.forEach((a) => p.append("attr", a));
+      return api.get<Adventure[]>(`/campaigns/${cid}/adventures?${p}`);
+    },
   });
 
 export const useAdventure = (id: string) =>

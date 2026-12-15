@@ -295,6 +295,20 @@ export interface AttributeDef {
   position: number;
 }
 
+export interface AdventureFieldDef {
+  id: string;
+  key: string;
+  label: string;
+  kind: "text" | "number" | "select" | "boolean";
+  options: string[];
+  min_value: number | null;
+  max_value: number | null;
+  required: boolean;
+  dm_only: boolean;
+  filterable: boolean;
+  position: number;
+}
+
 export interface Ruleset {
   key: string;
   name: string;
@@ -349,6 +363,8 @@ export interface Adventure {
   destination: string;
   vtt_url: string;
   tags: string[];
+  /** Values for the campaign's typed adventure fields. DM-only fields are left out for players. */
+  attributes: Record<string, AttrValue>;
   status: "draft" | "open" | "completed" | "cancelled";
   state: AdventureState;
   publish_at: string | null;
