@@ -44,7 +44,7 @@ def clean(engine):
                       "economy_txns", "shop_stock", "shops", "items", "ledger_entries", "currencies", "signups",
                       "proposal_interest", "adventure_proposals", "adventures", "availability", "notifications",
                       "character_sheet_imports", "character_rolls", "characters", "character_attribute_defs", "audit_logs",
-                      "campaign_members"):
+                      "api_keys", "campaign_members"):
             conn.execute(text(f"DELETE FROM {table}"))
         conn.execute(text("DELETE FROM tile_definitions WHERE campaign_id IS NOT NULL"))
         for table in ("media_files", "campaigns", "users"):

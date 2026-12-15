@@ -155,6 +155,8 @@ cd ../frontend && npm install && npm run dev
 
 API docs: http://localhost:8000/api/docs
 
+Outside tools can call the API with per-member API keys: see [docs/api.md](docs/api.md).
+
 ## Site admin without Discord
 
 Create it before anyone else signs in (otherwise the first Discord user also becomes a site admin):

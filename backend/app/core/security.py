@@ -76,9 +76,22 @@ def bot_token_ok(request: Request) -> bool:
     return secrets.compare_digest(auth[4:].encode(), expected.encode())
 
 
+API_KEY_PREFIX = "mk_"
+
+
+def bearer_key(request: Request) -> str | None:
+    """The API key from "Authorization: Bearer mk_...", if the request carries one."""
+    auth = request.headers.get("authorization", "")
+    if auth.startswith("Bearer ") and auth[7:].strip().startswith(API_KEY_PREFIX):
+        return auth[7:].strip()
+    return None
+
+
 def csrf_ok(request: Request) -> bool:
     if request.method in SAFE_METHODS:
         return True
+    if bearer_key(request):
+        return True  # an API key never rides on cookies, so a cross-site page can't use it
     if bot_token_ok(request):
         return True  # no cookies involved, so there is nothing for a cross-site page to ride on
     cookie = request.cookies.get(CSRF_COOKIE)

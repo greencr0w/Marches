@@ -1,4 +1,5 @@
 import { useOutletContext } from "react-router-dom";
+import { ApiKeys } from "../components/ApiKeys";
 import { AttributeEditor, CampaignSettings } from "../components/CampaignSettings";
 import { DiscordSettings } from "../components/DiscordSettings";
 import { CurrencyEditor } from "../components/Ledger";
@@ -68,6 +69,7 @@ export default function MembersPage() {
       {isAdmin && <AttributeEditor cid={c.id} />}
       {isAdmin && <CurrencyEditor cid={c.id} />}
       {isAdmin && <DiscordSettings cid={c.id} />}
+      <ApiKeys c={c} />
 
       {isAdmin && (
         <section className="card">

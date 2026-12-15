@@ -2,6 +2,7 @@
 
 from app.core.audit import AuditLog  # noqa: F401
 from app.modules.adventures.models import Adventure, Availability, Signup  # noqa: F401
+from app.modules.apikeys.models import ApiKey  # noqa: F401
 from app.modules.campaigns.models import Campaign, CampaignMember  # noqa: F401
 from app.modules.catchup.models import CatchupMark  # noqa: F401
 from app.modules.characters.models import (  # noqa: F401
