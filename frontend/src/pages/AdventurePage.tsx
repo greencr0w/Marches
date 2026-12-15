@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { RewardsPanel } from "../components/Ledger";
+import { SessionWorldPanel } from "../components/SessionWorld";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { AdventureStateBadge, Empty, ErrorText, Portrait, SignupBadge } from "../components/ui";
 import { api } from "../lib/api";
@@ -72,6 +73,7 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
 
       <MySignup a={a} campaign={campaign} />
       <SignupList a={a} />
+      <SessionWorldPanel a={a} campaign={campaign} />
       {a.can_manage && a.status === "completed" && <RewardsPanel a={a} campaign={campaign} />}
       {a.can_manage && <DmActions a={a} campaign={campaign} onEdit={() => setEditing(true)} />}
     </div>
