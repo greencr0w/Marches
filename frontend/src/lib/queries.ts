@@ -259,3 +259,9 @@ export const useSessionSummary = (cid: string, advId: string) =>
     queryKey: ["catchup", cid, "summary", advId],
     queryFn: () => api.get<SessionSummary>(`/adventures/${advId}/summary`),
   });
+
+export const useWikiGraph = (cid: string) =>
+  useQuery({
+    queryKey: ["wiki", cid, "graph"],
+    queryFn: () => api.get<{ nodes: WikiSummary[]; edges: [string, string][] }>(`/campaigns/${cid}/wiki/graph`),
+  });
