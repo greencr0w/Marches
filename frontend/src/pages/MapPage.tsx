@@ -1,14 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { GameIconSvg, MapPatternDefs, terrainFill } from "../art/MapArt";
 import { terrainArt } from "../art/terrain";
-import HexMap from "../components/HexMap";
+import HexMap, { type HexMapControls } from "../components/HexMap";
+import PictureMap from "../components/PictureMap";
 import { ErrorText } from "../components/ui";
 import { api } from "../lib/api";
-import { type Axial, axialToOffset, floodFill, key } from "../lib/hex";
-import { useAction, useJournal, useMapView, useMaps, useTiles } from "../lib/queries";
-import type { Campaign, Cell, MapSummary, MapView, Marker, Tile, Visibility } from "../lib/types";
+import { type Axial, axialToOffset, floodFill, key, line, offsetToAxial, parseHexLabel } from "../lib/hex";
+import { useAction, useJournal, useMapView, useMaps, useSketches, useTiles } from "../lib/queries";
+import type { Campaign, Cell, MapSummary, MapView, Marker, Sketch, Tile, Visibility } from "../lib/types";
 
 type Mode = "paint" | "fill" | "select";
 const VIS_LABEL: Record<Visibility, string> = { unknown: "Fogged", revealed: "Revealed", dm_only: "DM only" };
@@ -22,10 +23,21 @@ export default function MapPage() {
   const c = useOutletContext<Campaign>();
   const isDm = c.my_role !== "player";
   const maps = useMaps(c.id);
-  const [chosenMap, setChosenMap] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [chosenMap, setChosenMap] = useState<string | null>(params.get("map"));
   const mapId = maps.data?.find((m) => m.id === chosenMap)?.id ?? maps.data?.[0]?.id;
   const [preview, setPreview] = useState(false);
   const view = useMapView(mapId, preview);
+  const sketches = useSketches(mapId, preview);
+  // A route or suspected site being drawn (player cartography).
+  const [drawing, setDrawing] = useState<Draft | null>(null);
+  const [drawHint, setDrawHint] = useState("");
+  // Picture maps: the selected pin, and where a new or moved pin is being placed.
+  const [pin, setPin] = useState<string | null>(null);
+  const [placing, setPlacing] = useState<{ id?: string } | null>(null);
+  const [newPinAt, setNewPinAt] = useState<{ x: number; y: number } | null>(null);
+  // A hex to centre on once a map opened from a link has loaded.
+  const pendingGoTo = useRef<Axial | null>(null);
   const tiles = useTiles(c.id);
   const tileMap = useMemo(() => new Map((tiles.data ?? []).map((t) => [t.id, t])), [tiles.data]);
   const qc = useQueryClient();
@@ -36,6 +48,7 @@ export default function MapPage() {
   const [paintVis, setPaintVis] = useState<Visibility>("unknown");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showCoords, setShowCoords] = useState(false);
+  const mapControls = useRef<HexMapControls>(null);
 
   // Edits show at once (optimistic) and are saved in one request per stroke or fill.
   const [pending, setPending] = useState<Map<string, Cell | null>>(new Map());
@@ -140,7 +153,7 @@ export default function MapPage() {
   });
 
   const painting =
-    view.data?.is_dm_view && mode === "paint" && tileId
+    view.data?.is_dm_view && mode === "paint" && tileId && !drawing
       ? {
           onHex: (a: Axial) => {
             const k = key(a.q, a.r);
@@ -181,6 +194,23 @@ export default function MapPage() {
   const dmView = !!view.data?.is_dm_view;
   const onHexClick = (a: Axial, { shift }: { shift: boolean }) => {
     const k = key(a.q, a.r);
+    if (drawing) {
+      // Players draw only on what they have explored; the server checks this too.
+      if (!dmView && !cellAt(a.q, a.r)) {
+        setDrawHint("You can only draw on hexes your party has explored.");
+        return;
+      }
+      setDrawHint("");
+      setDrawing((d) => {
+        if (!d) return d;
+        if (d.kind === "site") return { ...d, points: [a] };
+        const last = d.points.at(-1);
+        if (last && last.q === a.q && last.r === a.r) return d;
+        const path = last ? line(last, a).slice(1) : [a];
+        return { ...d, points: [...d.points, ...path] };
+      });
+      return;
+    }
     if (dmView && mode === "fill" && tileId && view.data) {
       const start = cellAt(a.q, a.r);
       const target = start?.tile_id ?? null;
@@ -201,6 +231,29 @@ export default function MapPage() {
     });
   };
 
+  const openMap = (id: string, at?: Axial) => {
+    setChosenMap(id);
+    setSelected(at ? new Set([key(at.q, at.r)]) : new Set());
+    setUndo([]);
+    setDrawing(null);
+    setPin(null);
+    setPlacing(null);
+    setNewPinAt(null);
+    pendingGoTo.current = at ?? null;
+  };
+  const loadedMap = view.data?.map.id;
+  useEffect(() => {
+    if (pendingGoTo.current && loadedMap === mapId) {
+      const at = pendingGoTo.current;
+      pendingGoTo.current = null;
+      requestAnimationFrame(() => mapControls.current?.goTo(at));
+    }
+  }, [loadedMap, mapId]);
+  const movePin = useAction(
+    ({ id, x, y }: { id: string; x: number; y: number }) => api.patch(`/markers/${id}`, { x, y }),
+    [["map", mapId]],
+  );
+
   const describe = (a: Axial) => {
     if (!view.data) return "";
     const [col, row] = axialToOffset(a, view.data.map.orientation);
@@ -212,13 +265,73 @@ export default function MapPage() {
   };
 
   if (maps.data && maps.data.length === 0)
-    return <div className="p-8 text-ink-500">{isDm ? <NewMapForm cid={c.id} onCreated={setChosenMap} /> : "No map has been shared yet."}</div>;
+    return <div className="p-8 text-ink-500">{isDm ? <NewMapForm cid={c.id} maps={[]} onCreated={setChosenMap} /> : "No map has been shared yet."}</div>;
   if (!view.data || !tiles.data) return <div className="p-8 text-ink-500">Loading map…</div>;
   const v = view.data;
+  const allMaps = maps.data ?? [];
+  const picker = <MapPicker maps={allMaps} current={v.map} isDm={isDm} cid={c.id} onChoose={(id) => openMap(id)} />;
+
+  if (v.map.kind === "image") {
+    const selPin = v.markers.find((m) => m.id === pin);
+    return (
+      <div className="flex h-full flex-col md:flex-row">
+        <div className="relative min-h-[60vh] flex-1 md:min-h-0">
+          <PictureMap
+            map={v.map}
+            markers={v.markers}
+            selected={pin}
+            onPin={(id) => (setPin(id), setNewPinAt(null))}
+            onPlace={
+              placing
+                ? (x, y) => {
+                    if (placing.id) movePin.mutate({ id: placing.id, x, y });
+                    else setNewPinAt({ x, y });
+                    setPlacing(null);
+                  }
+                : undefined
+            }
+          />
+          {isDm && (
+            <div className="absolute top-2 left-2 flex gap-2 text-xs">
+              <label className="flex items-center gap-1 rounded bg-parchment-50/90 px-2 py-1 shadow">
+                <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> See what players see
+              </label>
+            </div>
+          )}
+        </div>
+        <aside className="w-full space-y-3 overflow-y-auto border-t border-ink-700/20 bg-parchment-50 p-3 md:w-80 md:border-t-0 md:border-l">
+          {picker}
+          <ParentLink map={v.map} maps={allMaps} onOpen={openMap} />
+          {dmView && (
+            <div className="space-y-2 text-sm">
+              <button className={`btn w-full justify-center ${placing && !placing.id ? "ring-2 ring-blood-600" : ""}`} onClick={() => (setPlacing(placing ? null : {}), setNewPinAt(null), setPin(null))}>
+                {placing && !placing.id ? "Click the map where the pin goes…" : "+ Add pin"}
+              </button>
+              {placing?.id && <p className="text-xs text-blood-600">Click the map where the pin should move to.</p>}
+              <ErrorText error={movePin.error} />
+            </div>
+          )}
+          {newPinAt && dmView && (
+            <MarkerForm key={`${newPinAt.x},${newPinAt.y}`} cid={c.id} map={v.map} maps={allMaps} at={newPinAt} onDone={(id) => (setNewPinAt(null), id && setPin(id))} />
+          )}
+          {selPin && (
+            <section className="space-y-2 border-t border-ink-700/20 pt-3 text-sm">
+              <MarkerRow cid={c.id} m={selPin} map={v.map} maps={allMaps} dm={dmView} onOpenMap={openMap} onMove={() => setPlacing({ id: selPin.id })} />
+            </section>
+          )}
+          <PinList markers={v.markers} onPick={setPin} />
+        </aside>
+      </div>
+    );
+  }
   const single = selected.size === 1 ? [...selected][0] : null;
   const selCell = single ? cells.find((x) => key(x.q, x.r) === single) : undefined;
   const selAxial = single ? (([q, r]) => ({ q, r }))(single.split(",").map(Number)) : undefined;
-  const drawing = dmView && (mode === "paint" || mode === "fill");
+  const closeUpHexes = new Set(
+    allMaps.filter((m) => m.parent_map_id === v.map.id && m.parent_q !== null && m.parent_r !== null).map((m) => key(m.parent_q!, m.parent_r!)),
+  );
+  const pendingReviews = dmView ? (sketches.data ?? []).filter((x) => x.status === "submitted" && !x.mine).length : 0;
+  const painterOn = dmView && (mode === "paint" || mode === "fill");
 
   return (
     <div className="flex h-full flex-col md:flex-row">
@@ -234,6 +347,10 @@ export default function MapPage() {
           onHexClick={onHexClick}
           painting={painting}
           describe={describe}
+          controls={mapControls}
+          sketches={sketches.data}
+          draft={drawing}
+          closeUps={closeUpHexes}
         />
         <div className="absolute top-2 left-2 flex flex-wrap gap-2 text-xs">
           <label className="flex items-center gap-1 rounded bg-parchment-50/90 px-2 py-1 shadow">
@@ -244,13 +361,21 @@ export default function MapPage() {
               <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> See what players see
             </label>
           )}
+          <GoToHex
+            orientation={v.map.orientation}
+            onGo={(a) => {
+              setSelected(new Set([key(a.q, a.r)]));
+              mapControls.current?.goTo(a);
+            }}
+          />
+          <SavePicture controls={mapControls} dmView={dmView} />
           {dmView && (
             <button className="rounded bg-parchment-50/90 px-2 py-1 shadow disabled:opacity-50" disabled={!undo.length} onClick={undoLast} title="Undo (Ctrl+Z)">
               ↶ Undo
             </button>
           )}
         </div>
-        {drawing && (
+        {painterOn && !drawing && (
           // On phones the tile palette sits under the map; this strip keeps the tiles within thumb reach.
           <div className="absolute inset-x-0 bottom-0 flex gap-1 overflow-x-auto bg-parchment-50/95 p-1 shadow md:hidden" aria-label="Tiles">
             <button
@@ -283,7 +408,16 @@ export default function MapPage() {
       </div>
 
       <aside className="w-full space-y-3 overflow-y-auto border-t border-ink-700/20 bg-parchment-50 p-3 md:w-80 md:border-t-0 md:border-l">
-        <MapPicker maps={maps.data ?? []} current={v.map} isDm={isDm} cid={c.id} onChoose={(id) => (setChosenMap(id), setSelected(new Set()), setUndo([]))} />
+        {picker}
+        <ParentLink map={v.map} maps={allMaps} onOpen={openMap} />
+        {dmView && pendingReviews > 0 && (
+          <button
+            className="w-full rounded border border-moss-600 px-2 py-1 text-left text-sm text-moss-700"
+            onClick={() => document.getElementById("player-maps")?.scrollIntoView({ behavior: "smooth" })}
+          >
+            {pendingReviews} player map{pendingReviews === 1 ? "" : "s"} waiting for review ↓
+          </button>
+        )}
         {dmView && (
           <>
             <div className="grid grid-cols-3 gap-1" role="group" aria-label="Map tool">
@@ -340,12 +474,291 @@ export default function MapPage() {
             cell={selCell}
             markers={v.markers.filter((m) => m.q === selAxial.q && m.r === selAxial.r)}
             tile={selCell?.tile_id ? tileMap.get(selCell.tile_id) : undefined}
+            maps={allMaps}
+            parties={dmView ? v.markers.filter((m) => m.kind === "party") : []}
+            onOpenMap={openMap}
           />
         )}
-        {!selAxial && !dmView && <p className="text-sm text-ink-500">Tap a hex to see what is known about it.</p>}
+        {!selAxial && !dmView && !drawing && <p className="text-sm text-ink-500">Tap a hex to see what is known about it.</p>}
+        <Cartography
+          mapId={v.map.id}
+          sketches={sketches.data ?? []}
+          dm={dmView}
+          drawing={drawing}
+          setDrawing={(d) => (setDrawing(d), setDrawHint(""))}
+          hint={drawHint}
+          onPick={(a) => {
+            setSelected(new Set([key(a.q, a.r)]));
+            mapControls.current?.goTo(a);
+          }}
+        />
         <KnownPlaces view={v} cells={cells} onPick={(a) => setSelected(new Set([key(a.q, a.r)]))} />
       </aside>
     </div>
+  );
+}
+
+type Draft = { kind: Sketch["kind"]; points: Axial[] };
+
+const SKETCH_STATUS: Record<Sketch["status"], string> = {
+  draft: "draft",
+  submitted: "waiting for a DM",
+  accepted: "on the map",
+  rejected: "sent back",
+};
+
+/**
+ * Player cartography: routes and suspected sites. Players draw on explored hexes and send
+ * them to the DMs; accepted ones show for everyone in the player ink, apart from DM-confirmed
+ * markers. DMs review here, and can turn a suspected site into a real marker.
+ */
+function Cartography(props: {
+  mapId: string;
+  sketches: Sketch[];
+  dm: boolean;
+  drawing: Draft | null;
+  setDrawing: (d: Draft | null) => void;
+  hint: string;
+  onPick: (a: Axial) => void;
+}) {
+  const { mapId, sketches, dm, drawing, setDrawing, hint, onPick } = props;
+  const [label, setLabel] = useState("");
+  const [note, setNote] = useState("");
+  const inv = [["map", mapId]];
+  const create = useAction(async (submit: boolean) => {
+    const s = await api.post<Sketch>(`/maps/${mapId}/sketches`, { kind: drawing!.kind, label, note, points: drawing!.points.map((a) => [a.q, a.r]), submit });
+    // A DM's own sketch needs no review: it goes straight onto the players' map.
+    if (dm) await api.post(`/sketches/${s.id}/review`, { accept: true });
+    return s;
+  }, inv);
+  const submit = useAction(({ id, withdraw }: { id: string; withdraw?: boolean }) => api.post(`/sketches/${id}/submit${withdraw ? "?withdraw=true" : ""}`), inv, { concurrent: true });
+  const remove = useAction((id: string) => api.del(`/sketches/${id}`), inv, { concurrent: true });
+  const review = useAction(
+    (b: { id: string; accept: boolean; note?: string; make_marker?: Marker["kind"] }) =>
+      api.post(`/sketches/${b.id}/review`, { accept: b.accept, note: b.note ?? "", make_marker: b.make_marker ?? null }),
+    inv,
+    { concurrent: true },
+  );
+
+  const start = (kind: Sketch["kind"]) => {
+    setLabel("");
+    setNote("");
+    setDrawing({ kind, points: [] });
+  };
+  const finish = (send: boolean) => create.mutate(send, { onSuccess: () => setDrawing(null) });
+  const ready = !!drawing && label.trim() && (drawing.kind === "site" ? drawing.points.length === 1 : drawing.points.length >= 2);
+
+  const mine = sketches.filter((s) => s.mine);
+  const pending = dm ? sketches.filter((s) => s.status === "submitted" && !s.mine) : [];
+  const accepted = sketches.filter((s) => s.status === "accepted" && !s.mine);
+  const first = (s: Sketch) => ({ q: s.points[0][0], r: s.points[0][1] });
+
+  return (
+    <section id="player-maps" className="scroll-mt-2 space-y-2 border-t border-ink-700/20 pt-3 text-sm" aria-label="Player maps">
+      <h3 className="font-semibold">Player maps</h3>
+      {!drawing ? (
+        <>
+          <p className="text-xs text-ink-500">Routes and suspected places drawn by players. They show in the dashed accent ink, apart from what the DMs have confirmed.</p>
+          <div className="flex gap-2">
+            <button className="btn" onClick={() => start("route")}>
+              Draw a route
+            </button>
+            <button className="btn" onClick={() => start("site")}>
+              Mark a suspected site
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="space-y-2 rounded border border-ink-700/20 p-2">
+          <p className="text-xs text-ink-700">
+            {drawing.kind === "route"
+              ? `Click hexes along the way; gaps fill in. ${drawing.points.length} hex${drawing.points.length === 1 ? "" : "es"} so far.`
+              : drawing.points.length
+                ? "Click another hex to move it."
+                : "Click the hex where you think it is."}
+          </p>
+          {hint && <p className="text-xs text-blood-600">{hint}</p>}
+          <input className="input" aria-label="Sketch name" placeholder={drawing.kind === "route" ? "Name, e.g. Smugglers' path" : "What you suspect, e.g. Wolf den"} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={120} />
+          <textarea className="input min-h-14" aria-label="Sketch note" placeholder="How you know (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
+          <div className="flex flex-wrap gap-2">
+            {drawing.kind === "route" && (
+              <button className="btn" disabled={!drawing.points.length} onClick={() => setDrawing({ ...drawing, points: drawing.points.slice(0, -1) })}>
+                Undo hex
+              </button>
+            )}
+            <button className="btn btn-primary" disabled={!ready || create.isPending} onClick={() => finish(true)}>
+              {dm ? "Show to players" : "Send to DMs"}
+            </button>
+            {!dm && (
+              <button className="btn" disabled={!ready || create.isPending} onClick={() => finish(false)}>
+                Keep as draft
+              </button>
+            )}
+            <button className="btn" onClick={() => setDrawing(null)}>
+              Cancel
+            </button>
+          </div>
+          <ErrorText error={create.error} />
+        </div>
+      )}
+
+      {pending.length > 0 && (
+        <div className="space-y-1">
+          <div className="text-xs font-semibold text-ink-500 uppercase">Waiting for review ({pending.length})</div>
+          <ul className="space-y-2">
+            {pending.map((s) => (
+              <ReviewItem key={s.id} s={s} onPick={() => onPick(first(s))} review={review.mutate} busy={review.isPending} />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {mine.length > 0 && (
+        <div className="space-y-1">
+          <div className="text-xs font-semibold text-ink-500 uppercase">Yours</div>
+          <ul className="space-y-1">
+            {mine.map((s) => (
+              <li key={s.id} className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <button className="flex-1 text-left hover:text-moss-700" onClick={() => onPick(first(s))}>
+                    {s.label} <span className="text-xs text-ink-500">({s.kind}, {SKETCH_STATUS[s.status]})</span>
+                  </button>
+                  {(s.status === "draft" || s.status === "rejected") && !dm && (
+                    <button className="text-xs text-moss-700 underline" onClick={() => submit.mutate({ id: s.id })}>
+                      Send
+                    </button>
+                  )}
+                  {s.status === "submitted" && !dm && (
+                    <button className="text-xs underline" onClick={() => submit.mutate({ id: s.id, withdraw: true })}>
+                      Withdraw
+                    </button>
+                  )}
+                  <button className="text-blood-600" aria-label={`Remove ${s.label}`} onClick={() => remove.mutate(s.id)}>
+                    ✕
+                  </button>
+                </div>
+                {s.review_note && <p className="text-xs text-ink-500 italic">DM: {s.review_note}</p>}
+              </li>
+            ))}
+          </ul>
+          <ErrorText error={submit.error ?? remove.error} />
+        </div>
+      )}
+
+      {accepted.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-xs font-semibold text-ink-500 uppercase">From other players ({accepted.length})</summary>
+          <ul className="mt-1 space-y-0.5">
+            {accepted.map((s) => (
+              <li key={s.id} className="flex items-center gap-2">
+                <button className="flex-1 text-left hover:text-moss-700" onClick={() => onPick(first(s))}>
+                  {s.label} <span className="text-xs text-ink-500">({s.kind}, by {s.author_name})</span>
+                </button>
+                {dm && (
+                  <button className="text-blood-600" aria-label={`Remove ${s.label}`} onClick={() => remove.mutate(s.id)}>
+                    ✕
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function ReviewItem(props: {
+  s: Sketch;
+  onPick: () => void;
+  review: (b: { id: string; accept: boolean; note?: string; make_marker?: Marker["kind"] }) => void;
+  busy: boolean;
+}) {
+  const { s, onPick, review, busy } = props;
+  const [note, setNote] = useState("");
+  return (
+    <li className="space-y-1 rounded border border-ink-700/20 p-2">
+      <button className="text-left font-medium hover:text-moss-700" onClick={onPick}>
+        {s.label} <span className="text-xs font-normal text-ink-500">({s.kind}, by {s.author_name})</span>
+      </button>
+      {s.note && <p className="text-xs text-ink-700">{s.note}</p>}
+      <input className="input py-0.5 text-xs" aria-label={`Note to ${s.author_name}`} placeholder="Note to the player (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+      <div className="flex flex-wrap gap-1">
+        <button className="btn btn-primary px-2 py-0.5 text-xs" disabled={busy} onClick={() => review({ id: s.id, accept: true, note })}>
+          Accept
+        </button>
+        {s.kind === "site" && (
+          <button className="btn px-2 py-0.5 text-xs" disabled={busy} onClick={() => review({ id: s.id, accept: true, note, make_marker: "poi" })} title="Accept and place a revealed point of interest here">
+            Accept as marker
+          </button>
+        )}
+        <button className="btn px-2 py-0.5 text-xs" disabled={busy} onClick={() => review({ id: s.id, accept: false, note })}>
+          Send back
+        </button>
+      </div>
+    </li>
+  );
+}
+
+/** Jump to a hex by its four-digit label, as printed on the map (column then row). */
+function GoToHex({ orientation, onGo }: { orientation: MapSummary["orientation"]; onGo: (a: Axial) => void }) {
+  const [text, setText] = useState("");
+  const parsed = parseHexLabel(text);
+  return (
+    <form
+      className="flex items-center gap-1 rounded bg-parchment-50/90 px-2 py-0.5 shadow"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (parsed) onGo(offsetToAxial(parsed[0], parsed[1], orientation));
+      }}
+    >
+      <input
+        className="w-14 bg-transparent px-1 tabular-nums outline-none placeholder:text-ink-500"
+        aria-label="Go to hex (column and row, e.g. 0712)"
+        placeholder="0712"
+        inputMode="numeric"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button className="disabled:opacity-50" disabled={!parsed} title="Go to hex">
+        Go
+      </button>
+    </form>
+  );
+}
+
+function SavePicture({ controls, dmView }: { controls: React.RefObject<HexMapControls | null>; dmView: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const menu = useRef<HTMLDetailsElement>(null);
+  const run = async (format: "png" | "svg") => {
+    setBusy(true);
+    setError(null);
+    try {
+      await controls.current?.exportImage(format);
+      if (menu.current) menu.current.open = false;
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details ref={menu} className="relative rounded bg-parchment-50/90 shadow">
+      <summary className="cursor-pointer list-none px-2 py-1" title={dmView ? "Saves the DM view, secrets included. Tick See what players see for a copy to share." : "Saves the map as you see it"}>
+        {busy ? "Saving…" : dmView ? "Save picture (DM view)" : "Save picture"}
+      </summary>
+      <div className="absolute z-10 mt-1 w-52 space-y-1 rounded border border-ink-700/20 bg-parchment-50 p-2 shadow">
+        <button className="btn w-full justify-center" disabled={busy} onClick={() => run("png")}>
+          PNG image
+        </button>
+        <button className="btn w-full justify-center" disabled={busy} onClick={() => run("svg")}>
+          SVG (scales for print)
+        </button>
+        {dmView && <p className="text-ink-500">Includes DM-only hexes and markers.</p>}
+        <ErrorText error={error} />
+      </div>
+    </details>
   );
 }
 
@@ -407,7 +820,7 @@ function MapPicker(props: { maps: MapSummary[]; current: MapSummary; isDm: boole
       </div>
       {isDm && !current.visible_to_players && <p className="text-xs text-ink-500">Hidden from players (prep map).</p>}
       {editing && <MapSettings key={current.id} map={current} cid={cid} onDone={() => setEditing(false)} />}
-      {creating && <NewMapForm cid={cid} onCreated={(id) => (onChoose(id), setCreating(false))} />}
+      {creating && <NewMapForm cid={cid} maps={maps} onCreated={(id) => (onChoose(id), setCreating(false))} />}
     </div>
   );
 }
@@ -424,7 +837,7 @@ function MapSettings({ map, cid, onDone }: { map: MapSummary; cid: string; onDon
         Name
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
-      <div className="flex gap-2">
+      {map.kind === "hex" && <div className="flex gap-2">
         <label className="block">
           Columns
           <input className="input" type="number" min={1} max={200} value={cols} onChange={(e) => setCols(+e.target.value)} />
@@ -433,7 +846,7 @@ function MapSettings({ map, cid, onDone }: { map: MapSummary; cid: string; onDon
           Rows
           <input className="input" type="number" min={1} max={200} value={rows} onChange={(e) => setRows(+e.target.value)} />
         </label>
-      </div>
+      </div>}
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} /> Players can see this map
       </label>
@@ -445,20 +858,245 @@ function MapSettings({ map, cid, onDone }: { map: MapSummary; cid: string; onDon
   );
 }
 
-function NewMapForm({ cid, onCreated }: { cid: string; onCreated: (id: string) => void }) {
+/** A new hex map, or a picture map (optionally a close-up of one hex on another map). */
+function NewMapForm(props: {
+  cid: string;
+  maps: MapSummary[];
+  onCreated: (id: string) => void;
+  parent?: { map: MapSummary; at: Axial };
+}) {
+  const { cid, onCreated, parent } = props;
   const [name, setName] = useState("");
+  const [kind, setKind] = useState<MapSummary["kind"]>(parent ? "image" : "hex");
+  const [file, setFile] = useState<File | null>(null);
   const [visible, setVisible] = useState(false);
-  const create = useAction(() => api.post<MapSummary>(`/campaigns/${cid}/maps`, { name, visible_to_players: visible }), [["maps", cid]]);
+  const create = useAction(async () => {
+    const image = kind === "image" && file ? await api.upload<{ id: string }>(`/campaigns/${cid}/media/maps`, file) : null;
+    return api.post<MapSummary>(`/campaigns/${cid}/maps`, {
+      name,
+      kind,
+      visible_to_players: visible,
+      image_id: image?.id ?? null,
+      ...(parent ? { parent_map_id: parent.map.id, parent_q: parent.at.q, parent_r: parent.at.r } : {}),
+    });
+  }, [["maps", cid]]);
   return (
     <div className="space-y-2 rounded border border-ink-700/20 p-2 text-sm">
-      <input className="input" placeholder="Map name, e.g. Barrow (prep)" value={name} onChange={(e) => setName(e.target.value)} aria-label="New map name" />
+      {parent && <p className="text-xs text-ink-500">A close-up of hex {hexLabel(parent.at, parent.map.orientation)} on {parent.map.name}.</p>}
+      <input className="input" placeholder={kind === "image" ? "Map name, e.g. Thornwick town" : "Map name, e.g. Barrow (prep)"} value={name} onChange={(e) => setName(e.target.value)} aria-label="New map name" />
+      {!parent && (
+        <div className="flex gap-3" role="radiogroup" aria-label="Kind of map">
+          <label className="flex items-center gap-1">
+            <input type="radio" checked={kind === "hex"} onChange={() => setKind("hex")} /> Hex map
+          </label>
+          <label className="flex items-center gap-1">
+            <input type="radio" checked={kind === "image"} onChange={() => setKind("image")} /> Picture with pins
+          </label>
+        </div>
+      )}
+      {kind === "image" && (
+        <label className="block text-xs">
+          Picture (PNG, JPEG or WebP, up to 4096 × 4096)
+          <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Map picture" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        </label>
+      )}
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} /> Players can see it
       </label>
-      <button className="btn btn-primary" disabled={!name.trim() || create.isPending} onClick={() => create.mutate(undefined, { onSuccess: (m) => onCreated(m.id) })}>
+      <button
+        className="btn btn-primary"
+        disabled={!name.trim() || (kind === "image" && !file) || create.isPending}
+        onClick={() => create.mutate(undefined, { onSuccess: (m) => onCreated(m.id) })}
+      >
         Create map
       </button>
       <ErrorText error={create.error} />
+    </div>
+  );
+}
+
+const hexLabel = (a: Axial, o: MapSummary["orientation"]) => {
+  const [col, row] = axialToOffset(a, o);
+  return `${String(col).padStart(2, "0")}${String(row).padStart(2, "0")}`;
+};
+
+/** "Close-up of hex 0405 on World map": a way back up from a close-up. */
+function ParentLink({ map, maps, onOpen }: { map: MapSummary; maps: MapSummary[]; onOpen: (id: string, at?: Axial) => void }) {
+  const parent = maps.find((m) => m.id === map.parent_map_id);
+  if (!parent || map.parent_q === null || map.parent_r === null) return null;
+  const at = { q: map.parent_q, r: map.parent_r };
+  return (
+    <button className="text-left text-sm text-moss-700 hover:underline" onClick={() => onOpen(parent.id, at)}>
+      ↖ Close-up of hex {hexLabel(at, parent.orientation)} on {parent.name}
+    </button>
+  );
+}
+
+function PinList({ markers, onPick }: { markers: Marker[]; onPick: (id: string) => void }) {
+  if (!markers.length) return <p className="text-sm text-ink-500">No pins yet.</p>;
+  return (
+    <details open className="border-t border-ink-700/20 pt-3 text-sm">
+      <summary className="cursor-pointer font-semibold">Pins ({markers.length})</summary>
+      <ul className="mt-1 space-y-0.5">
+        {[...markers]
+          .sort((a, b) => a.label.localeCompare(b.label))
+          .map((m) => (
+            <li key={m.id}>
+              <button className="text-left hover:text-moss-700" onClick={() => onPick(m.id)}>
+                {m.label} <span className="text-xs text-ink-500">({MARKER_KIND[m.kind]}{m.visibility !== "revealed" ? `, ${VIS_LABEL[m.visibility].toLowerCase()}` : ""})</span>
+              </button>
+            </li>
+          ))}
+      </ul>
+    </details>
+  );
+}
+
+const MARKER_KIND: Record<Marker["kind"], string> = {
+  poi: "Point of interest",
+  settlement: "Settlement",
+  dungeon: "Dungeon",
+  landmark: "Landmark",
+  party: "Party",
+};
+
+/** One marker or pin: what it is, where it leads, and (for DMs) its controls. */
+function MarkerRow(props: {
+  cid: string;
+  m: Marker;
+  map: MapSummary;
+  maps: MapSummary[];
+  dm: boolean;
+  onOpenMap: (id: string) => void;
+  onMove?: () => void;
+}) {
+  const { cid, m, map, maps, dm, onOpenMap, onMove } = props;
+  const [editing, setEditing] = useState(false);
+  const inv = [["map", map.id]];
+  const setVis = useAction((visibility: Visibility) => api.patch(`/markers/${m.id}`, { visibility }), inv);
+  const del = useAction(() => api.del(`/markers/${m.id}`), inv);
+  if (editing) return <MarkerForm cid={cid} map={map} maps={maps} marker={m} onDone={() => setEditing(false)} />;
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-2">
+        <span className="flex-1">
+          <span className="font-medium">{m.label}</span> <span className="text-ink-500">({MARKER_KIND[m.kind].toLowerCase()})</span>
+        </span>
+        {dm && (
+          <>
+            <select className="input w-24 py-0.5 text-xs" aria-label={`Who can see ${m.label}`} value={m.visibility} onChange={(e) => setVis.mutate(e.target.value as Visibility)}>
+              {(Object.keys(VIS_LABEL) as Visibility[]).map((k) => (
+                <option key={k} value={k}>
+                  {VIS_LABEL[k]}
+                </option>
+              ))}
+            </select>
+            <button className="text-blood-600" onClick={() => del.mutate(undefined)} aria-label={`Remove ${m.label}`}>
+              ✕
+            </button>
+          </>
+        )}
+      </div>
+      {m.description && <p className="text-xs whitespace-pre-line text-ink-700">{m.description}</p>}
+      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+        {m.link_map_id && (
+          <button className="text-moss-700 underline" onClick={() => onOpenMap(m.link_map_id!)}>
+            Open map: {m.link_map_name}
+          </button>
+        )}
+        {m.link_entry_id && (
+          <Link className="text-moss-700 underline" to={`/c/${cid}/journal#${m.link_entry_id}`}>
+            Read: {m.link_entry_title}
+          </Link>
+        )}
+        {dm && (
+          <button className="underline" onClick={() => setEditing(true)}>
+            Edit
+          </button>
+        )}
+        {dm && onMove && (
+          <button className="underline" onClick={onMove}>
+            Move
+          </button>
+        )}
+      </div>
+      <ErrorText error={setVis.error ?? del.error} />
+    </div>
+  );
+}
+
+/** Create a marker (at a hex or a spot on a picture) or edit one, with its links. DMs only. */
+function MarkerForm(props: {
+  cid: string;
+  map: MapSummary;
+  maps: MapSummary[];
+  marker?: Marker;
+  at?: Axial | { x: number; y: number };
+  onDone: (id?: string) => void;
+}) {
+  const { cid, map, maps, marker, at, onDone } = props;
+  const [label, setLabel] = useState(marker?.label ?? "");
+  const [kind, setKind] = useState<Marker["kind"]>(marker?.kind ?? "poi");
+  const [vis, setVis] = useState<Visibility>(marker?.visibility ?? "unknown");
+  const [description, setDescription] = useState(marker?.description ?? "");
+  const [linkMap, setLinkMap] = useState(marker?.link_map_id ?? "");
+  const [linkEntry, setLinkEntry] = useState(marker?.link_entry_id ?? "");
+  const entries = useJournal(cid);
+  const body = { label, kind, visibility: vis, description, link_map_id: linkMap || null, link_entry_id: linkEntry || null };
+  const save = useAction(
+    () => (marker ? api.patch<Marker>(`/markers/${marker.id}`, body) : api.post<Marker>(`/maps/${map.id}/markers`, { ...body, ...at })),
+    [["map", map.id]],
+  );
+  return (
+    <div className="space-y-1 rounded border border-ink-700/20 p-2 text-sm">
+      <div className="text-xs font-semibold text-ink-500 uppercase">{marker ? "Edit marker" : map.kind === "image" ? "New pin" : "Add point of interest"}</div>
+      <input className="input" aria-label="Marker name" placeholder="Name" value={label} onChange={(e) => setLabel(e.target.value)} />
+      <div className="flex gap-1">
+        <select className="input" aria-label="Marker kind" value={kind} onChange={(e) => setKind(e.target.value as Marker["kind"])}>
+          {(Object.keys(MARKER_KIND) as Marker["kind"][]).map((k) => (
+            <option key={k} value={k}>
+              {MARKER_KIND[k]}
+            </option>
+          ))}
+        </select>
+        <select className="input" aria-label="Who can see the marker" value={vis} onChange={(e) => setVis(e.target.value as Visibility)}>
+          {(Object.keys(VIS_LABEL) as Visibility[]).map((k) => (
+            <option key={k} value={k}>
+              {VIS_LABEL[k]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <textarea className="input min-h-12" aria-label="Marker description" placeholder="Description (players see it once revealed)" value={description} onChange={(e) => setDescription(e.target.value)} />
+      <select className="input" aria-label="Links to map" value={linkMap} onChange={(e) => setLinkMap(e.target.value)}>
+        <option value="">No linked map</option>
+        {maps
+          .filter((m) => m.id !== map.id)
+          .map((m) => (
+            <option key={m.id} value={m.id}>
+              Opens: {m.name}
+              {!m.visible_to_players ? " (hidden)" : ""}
+            </option>
+          ))}
+      </select>
+      <select className="input" aria-label="Links to chronicle entry" value={linkEntry} onChange={(e) => setLinkEntry(e.target.value)}>
+        <option value="">No linked chronicle entry</option>
+        {entries.data?.map((e) => (
+          <option key={e.id} value={e.id}>
+            Chronicle: {e.title}
+          </option>
+        ))}
+      </select>
+      <p className="text-xs text-ink-500">Players only see a link if they can open what it points to.</p>
+      <div className="flex gap-2">
+        <button className="btn btn-primary" disabled={!label.trim() || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: (m) => onDone(m.id) })}>
+          {marker ? "Save" : "Add"}
+        </button>
+        <button className="btn" onClick={() => onDone()}>
+          Cancel
+        </button>
+      </div>
+      <ErrorText error={save.error} />
     </div>
   );
 }
@@ -621,17 +1259,28 @@ function CustomTileForm({ cid }: { cid: string }) {
   );
 }
 
-function HexInspector(props: { cid: string; view: MapView; at: Axial; cell?: Cell; markers: Marker[]; tile?: Tile }) {
-  const { cid, view, at, cell, markers, tile } = props;
+function HexInspector(props: {
+  cid: string;
+  view: MapView;
+  at: Axial;
+  cell?: Cell;
+  markers: Marker[];
+  tile?: Tile;
+  maps: MapSummary[];
+  /** DMs: party markers on this map, which can be moved here. */
+  parties: Marker[];
+  onOpenMap: (id: string, at?: Axial) => void;
+}) {
+  const { cid, view, at, cell, markers, tile, maps, parties, onOpenMap } = props;
+  const [adding, setAdding] = useState(false);
+  const [newCloseUp, setNewCloseUp] = useState(false);
+  const closeUps = maps.filter((m) => m.parent_map_id === view.map.id && m.parent_q === at.q && m.parent_r === at.r);
   const dm = view.is_dm_view;
   const mapId = view.map.id;
   const [col, row] = axialToOffset(at, view.map.orientation);
   const [label, setLabel] = useState(cell?.label ?? "");
   const [notes, setNotes] = useState(cell?.dm_notes ?? "");
   const [vis, setVis] = useState<Visibility>(cell?.visibility ?? "unknown");
-  const [mLabel, setMLabel] = useState("");
-  const [mKind, setMKind] = useState<Marker["kind"]>("poi");
-  const [mVis, setMVis] = useState<Visibility>("unknown");
   const entries = useJournal(cid, { hex_id: cell?.id }, !!cell);
   const inv = [["map", mapId]];
 
@@ -646,16 +1295,7 @@ function HexInspector(props: { cid: string; view: MapView; at: Axial; cell?: Cel
       }),
     inv,
   );
-  const addMarker = useAction(
-    () => api.post(`/maps/${mapId}/markers`, { q: at.q, r: at.r, kind: mKind, label: mLabel, visibility: mVis }),
-    inv,
-  );
-  const setMarkerVis = useAction(
-    ({ id, visibility }: { id: string; visibility: Visibility }) => api.patch(`/markers/${id}`, { visibility }),
-    inv,
-    { concurrent: true },
-  );
-  const delMarker = useAction((id: string) => api.del(`/markers/${id}`), inv, { concurrent: true });
+  const moveParty = useAction((id: string) => api.patch(`/markers/${id}`, { q: at.q, r: at.r }), inv, { concurrent: true });
 
   return (
     <section className="space-y-2 border-t border-ink-700/20 pt-3 text-sm">
@@ -686,63 +1326,57 @@ function HexInspector(props: { cid: string; view: MapView; at: Axial; cell?: Cel
       )}
 
       {markers.length > 0 && (
-        <ul className="space-y-1">
+        <ul className="space-y-2">
           {markers.map((m) => (
-            <li key={m.id} className="flex items-center gap-2">
-              <span className="flex-1">
-                <span className="font-medium">{m.label}</span> <span className="text-ink-500">({m.kind})</span>
-              </span>
-              {dm && (
-                <>
-                  <select
-                    className="input w-24 py-0.5 text-xs"
-                    value={m.visibility}
-                    onChange={(e) => setMarkerVis.mutate({ id: m.id, visibility: e.target.value as Visibility })}
-                  >
-                    {(Object.keys(VIS_LABEL) as Visibility[]).map((k) => (
-                      <option key={k} value={k}>
-                        {VIS_LABEL[k]}
-                      </option>
-                    ))}
-                  </select>
-                  <button className="text-blood-600" onClick={() => delMarker.mutate(m.id)} aria-label="Remove marker">
-                    ✕
-                  </button>
-                </>
-              )}
+            <li key={m.id}>
+              <MarkerRow cid={cid} m={m} map={view.map} maps={maps} dm={dm} onOpenMap={onOpenMap} />
             </li>
           ))}
         </ul>
       )}
 
-      {dm && (
-        <div className="space-y-1 rounded border border-ink-700/20 p-2">
-          <div className="text-xs font-semibold text-ink-500 uppercase">Add point of interest</div>
-          <input className="input" aria-label="Point of interest name" placeholder="Name" value={mLabel} onChange={(e) => setMLabel(e.target.value)} />
-          <div className="flex gap-1">
-            <select className="input" value={mKind} onChange={(e) => setMKind(e.target.value as Marker["kind"])}>
-              <option value="poi">Point of interest</option>
-              <option value="settlement">Settlement</option>
-              <option value="dungeon">Dungeon</option>
-              <option value="landmark">Landmark</option>
-            </select>
-            <select className="input" value={mVis} onChange={(e) => setMVis(e.target.value as Visibility)}>
-              {(Object.keys(VIS_LABEL) as Visibility[]).map((k) => (
-                <option key={k} value={k}>
-                  {VIS_LABEL[k]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <button
-            className="btn"
-            disabled={!mLabel.trim() || addMarker.isPending}
-            onClick={() => addMarker.mutate(undefined, { onSuccess: () => setMLabel("") })}
-          >
-            Add
-          </button>
-          <ErrorText error={addMarker.error} />
+      {closeUps.length > 0 && (
+        <div className="space-y-0.5">
+          <div className="text-xs font-semibold text-ink-500 uppercase">Close-up maps</div>
+          {closeUps.map((m) => (
+            <button key={m.id} className="block text-left text-moss-700 hover:underline" onClick={() => onOpenMap(m.id)}>
+              {m.name}
+              {dm && !m.visible_to_players ? " (hidden)" : ""}
+            </button>
+          ))}
         </div>
+      )}
+
+      {dm && parties.some((p) => p.q !== at.q || p.r !== at.r) && (
+        <div className="flex flex-wrap gap-1">
+          {parties
+            .filter((p) => p.q !== at.q || p.r !== at.r)
+            .map((p) => (
+              <button key={p.id} className="btn px-2 py-0.5 text-xs" disabled={moveParty.isPending} onClick={() => moveParty.mutate(p.id)}>
+                Move {p.label} here
+              </button>
+            ))}
+          <ErrorText error={moveParty.error} />
+        </div>
+      )}
+
+      {dm && (
+        <div className="flex flex-wrap gap-2">
+          {!adding && (
+            <button className="btn" onClick={() => setAdding(true)}>
+              + Point of interest
+            </button>
+          )}
+          {!newCloseUp && (
+            <button className="btn" onClick={() => setNewCloseUp(true)}>
+              + Close-up map
+            </button>
+          )}
+        </div>
+      )}
+      {dm && adding && <MarkerForm cid={cid} map={view.map} maps={maps} at={at} onDone={() => setAdding(false)} />}
+      {dm && newCloseUp && (
+        <NewMapForm cid={cid} maps={maps} parent={{ map: view.map, at }} onCreated={(id) => (setNewCloseUp(false), onOpenMap(id))} />
       )}
 
       {cell && (

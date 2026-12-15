@@ -34,6 +34,22 @@ async def upload_tile_image(campaign_id: uuid.UUID, file: UploadFile, user: Curr
     return await _save_image(db, campaign_id, user.id, file, "tile")
 
 
+@router.post("/campaigns/{campaign_id}/media/maps", response_model=MediaOut, status_code=201)
+async def upload_map_image(campaign_id: uuid.UUID, file: UploadFile, user: CurrentUser, db: DB) -> MediaFile:
+    """A picture for a picture map (regional map, city plan, dungeon). Players can only fetch it
+    once a map they can see uses it."""
+    require(get_membership(db, campaign_id, user), Role.dm)
+    return await _save_image(db, campaign_id, user.id, file, "map")
+
+
+def image_size(mf: MediaFile) -> tuple[int, int]:
+    path = (_root() / mf.path).resolve()
+    if not path.is_relative_to(_root()) or not path.is_file():
+        raise HTTPException(422, "That picture is missing")
+    with Image.open(path) as img:
+        return img.width, img.height
+
+
 @router.post("/campaigns/{campaign_id}/media/portraits", response_model=MediaOut, status_code=201)
 async def upload_portrait(campaign_id: uuid.UUID, file: UploadFile, user: CurrentUser, db: DB) -> MediaFile:
     get_membership(db, campaign_id, user)  # any member
@@ -128,10 +144,11 @@ def remove_orphans(db, older_than: timedelta = timedelta(days=1)) -> int:
     """Delete uploads nothing points at any more (a replaced portrait, a deleted tile), with their files.
     Fresh uploads are kept for a day: the form that uses them may not have been saved yet."""
     from app.modules.characters.models import Character
-    from app.modules.maps.models import TileDefinition
+    from app.modules.maps.models import HexMap, TileDefinition
 
     used = select(Character.portrait_id).where(Character.portrait_id.is_not(None)).union(
-        select(TileDefinition.image_id).where(TileDefinition.image_id.is_not(None)))
+        select(TileDefinition.image_id).where(TileDefinition.image_id.is_not(None)),
+        select(HexMap.image_id).where(HexMap.image_id.is_not(None)))
     rows = list(db.scalars(select(MediaFile).where(
         MediaFile.created_at < utcnow() - older_than, MediaFile.id.not_in(used))))
     root = _root()
@@ -155,13 +172,25 @@ def _tile_image_public(db, mf: MediaFile) -> bool:
     ).limit(1)) is not None
 
 
+def _map_image_public(db, mf: MediaFile) -> bool:
+    """A map picture is visible to players only while a map they can see uses it."""
+    from app.modules.maps.models import HexMap
+
+    return db.scalar(select(HexMap.id).where(
+        HexMap.image_id == mf.id, HexMap.visible_to_players.is_(True)).limit(1)) is not None
+
+
 @router.get("/media/{media_id}")
 def get_media(media_id: uuid.UUID, user: CurrentUser, db: DB) -> FileResponse:
     mf = db.get(MediaFile, media_id)
     if mf is None:
         raise HTTPException(404, "Not found")
     m = get_membership(db, mf.campaign_id, user)
-    if not m.is_dm and (mf.visibility == "dm" or (mf.kind == "tile" and not _tile_image_public(db, mf))):
+    if not m.is_dm and (
+        mf.visibility == "dm"
+        or (mf.kind == "tile" and not _tile_image_public(db, mf))
+        or (mf.kind == "map" and not _map_image_public(db, mf))
+    ):
         raise HTTPException(404, "Not found")
     path = (_root() / mf.path).resolve()
     if not path.is_relative_to(_root()) or not path.is_file():

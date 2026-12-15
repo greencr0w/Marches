@@ -11,7 +11,8 @@ licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). They a
 recoloured at runtime to match the active theme.
 
 - **Lorc** (https://lorcblog.blogspot.com): wheat, dead-wood, pine-tree, oak, peaks,
-  mountaintop, waves, big-wave, snowflake-2, stone-tower, compass, scroll-unfurled
+  mountaintop, waves, big-wave, snowflake-2, stone-tower, compass, scroll-unfurled,
+  campfire, treasure-map
 - **Delapouite** (https://delapouite.com): high-grass, hills, stone-pile, smoking-volcano,
   swamp, reed, cactus, desert, village, tower-flag, castle-ruins, dungeon-gate,
   position-marker

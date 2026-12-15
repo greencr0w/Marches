@@ -35,6 +35,8 @@ const ICONS = [
   ["position-marker", "delapouite"],
   ["compass", "lorc"],
   ["scroll-unfurled", "lorc"],
+  ["campfire", "lorc"],
+  ["treasure-map", "lorc"],
 ];
 
 const out = [

@@ -21,6 +21,7 @@ from app.modules.discord.router import router as discord_router
 from app.modules.journals.router import router as journal_router
 from app.modules.ledger.router import router as ledger_router
 from app.modules.maps.router import router as maps_router
+from app.modules.maps.sketches import router as sketches_router
 from app.modules.media.router import router as media_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.users.router import router as auth_router
@@ -87,7 +88,8 @@ def rulesets() -> list[dict]:
 
 
 for r in (
-    auth_router, campaigns_router, characters_router, sheets_router, adventures_router, maps_router, journal_router,
+    auth_router, campaigns_router, characters_router, sheets_router, adventures_router, maps_router, sketches_router,
+    journal_router,
     media_router, notifications_router, ledger_router, discord_router, bot_router,
 ):
     api.include_router(r)

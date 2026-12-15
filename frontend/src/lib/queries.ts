@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { api } from "./api";
-import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, JournalEntry, Ledger, LedgerEntry, MapSummary, MapView, Member, Notification, Ruleset, SheetProvider, Tile, User } from "./types";
+import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, JournalEntry, Ledger, LedgerEntry, MapSummary, MapView, Member, Notification, Ruleset, SheetProvider, Sketch, Tile, User } from "./types";
 
 const qs = (o: Record<string, string | boolean | undefined>) =>
   new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== false).map(([k, v]) => [k, String(v)]));
@@ -41,6 +41,14 @@ export const useMapView = (mapId: string | undefined, asPlayer: boolean) =>
   useQuery({
     queryKey: ["map", mapId, asPlayer],
     queryFn: () => api.get<MapView>(`/maps/${mapId}${asPlayer ? "?as_player=true" : ""}`),
+    enabled: !!mapId,
+  });
+
+/** Player cartography on a map. Lives under the map's query key so live map updates refresh it. */
+export const useSketches = (mapId: string | undefined, asPlayer: boolean) =>
+  useQuery({
+    queryKey: ["map", mapId, "sketches", asPlayer],
+    queryFn: () => api.get<Sketch[]>(`/maps/${mapId}/sketches${asPlayer ? "?as_player=true" : ""}`),
     enabled: !!mapId,
   });
 

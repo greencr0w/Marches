@@ -50,11 +50,20 @@ export interface MapSummary {
   id: string;
   campaign_id: string;
   name: string;
+  /** "image" = an uploaded picture (regional map, city plan) with pins instead of hexes. */
+  kind: "hex" | "image";
   orientation: "pointy" | "flat";
   hex_scale_miles: number;
   cols: number;
   rows: number;
   visible_to_players: boolean;
+  image_id: string | null;
+  image_width: number | null;
+  image_height: number | null;
+  /** The hex this map is a close-up of. Players only get it once that hex is revealed. */
+  parent_map_id: string | null;
+  parent_q: number | null;
+  parent_r: number | null;
 }
 
 export interface Tile {
@@ -85,10 +94,18 @@ export interface Marker {
   id: string;
   q: number;
   r: number;
-  kind: "settlement" | "dungeon" | "landmark" | "poi";
+  /** Position on a picture map, as fractions of its width and height. */
+  x: number | null;
+  y: number | null;
+  kind: "settlement" | "dungeon" | "landmark" | "poi" | "party";
   label: string;
   description: string;
   visibility: Visibility;
+  /** Links are null when the viewer couldn't open what they point at. */
+  link_map_id: string | null;
+  link_map_name: string | null;
+  link_entry_id: string | null;
+  link_entry_title: string | null;
 }
 
 export interface MapView {
@@ -384,4 +401,23 @@ export interface BalanceRow {
   owner_name: string | null;
   level: number;
   balances: Record<string, number>;
+}
+
+export type SketchStatus = "draft" | "submitted" | "accepted" | "rejected";
+
+/** Player cartography: a route or a suspected site, kept apart from DM-confirmed map data. */
+export interface Sketch {
+  id: string;
+  map_id: string;
+  kind: "route" | "site";
+  label: string;
+  note: string;
+  points: [number, number][];
+  status: SketchStatus;
+  author_id: string | null;
+  author_name: string;
+  mine: boolean;
+  review_note: string;
+  reviewed_at: string | null;
+  created_at: string;
 }
