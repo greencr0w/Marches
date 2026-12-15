@@ -128,7 +128,7 @@ test("DM and player main flows", async ({ browser }) => {
   await expect(mobile).toHaveURL(new RegExp(`/c/${camp.id}/adventures`));
 });
 
-test("DM hands out an item and the player uses it", async ({ browser }) => {
+test("Economy: hand-outs, use, shops and trades", async ({ browser }) => {
   // Same DM name as above: the site admin, who may create campaigns.
   const dmCtx = await browser.newContext();
   const dm = await dmCtx.newPage();
@@ -144,6 +144,7 @@ test("DM hands out an item and the player uses it", async ({ browser }) => {
 
   // DM: add an item to the catalogue, then give two to the character.
   await dm.goto(`/c/${camp.id}/market`);
+  await dm.getByRole("button", { name: "Item catalogue" }).click();
   await dm.getByRole("button", { name: "New item" }).click();
   await dm.getByPlaceholder("Name").fill("Potion of Healing");
   await dm.getByText("Used up when used").click();
@@ -166,4 +167,38 @@ test("DM hands out an item and the player uses it", async ({ browser }) => {
   await expect(player.getByText("× 2")).toBeHidden();
   const inv = await api<{ holdings: { quantity: number }[] }>(pCtx, "GET", `/characters/${ch.id}/inventory`);
   expect(inv.holdings[0].quantity).toBe(1);
+
+  // DM opens a shop with rope; the player buys two with gold from the DM.
+  const rope = await api<{ id: string }>(dmCtx, "POST", `/campaigns/${camp.id}/items`, { name: "Rope", value: 3 });
+  const shop = await api<{ id: string }>(dmCtx, "POST", `/campaigns/${camp.id}/shops`, { name: "Harbour Chandler" });
+  await api(dmCtx, "POST", `/shops/${shop.id}/stock`, { item_id: rope.id, stock: 5 });
+  await api(dmCtx, "POST", `/characters/${ch.id}/inventory/grant`, { currencies: { gp: 10 }, reason: "Wages" });
+  await player.goto(`/c/${camp.id}/market`);
+  await expect(player.getByText("Purse: 10 gp")).toBeVisible();
+  await player.getByLabel("How many Rope").fill("2");
+  await player.getByRole("button", { name: "Buy" }).click();
+  await expect(player.getByText("3 left")).toBeVisible();
+  await expect(player.getByText("Purse: 4 gp")).toBeVisible();
+
+  // A second player; Moss offers a rope for 2 gp and they accept.
+  const p2Ctx = await browser.newContext();
+  const p2 = await p2Ctx.newPage();
+  await signIn(p2, `buyer-${run}`);
+  await api(p2Ctx, "POST", "/campaigns/join", { code: camp.join_code });
+  const fern = await api<{ id: string }>(p2Ctx, "POST", `/campaigns/${camp.id}/characters`, { name: "Fern" });
+  await api(dmCtx, "POST", `/characters/${fern.id}/inventory/grant`, { currencies: { gp: 5 }, reason: "Wages" });
+
+  await player.goto(`/c/${camp.id}/market?tab=trades`);
+  await player.getByRole("button", { name: "New offer" }).click();
+  await player.getByLabel("Trade with").selectOption({ label: `Fern (buyer-${run})` });
+  await player.locator("fieldset", { hasText: "You give" }).locator("label", { hasText: "Rope" }).locator("input").fill("1");
+  await player.locator("fieldset", { hasText: "You ask for" }).locator("label", { hasText: "Gold" }).locator("input").fill("2");
+  await player.getByRole("button", { name: "Send offer" }).click();
+  await expect(player.getByText("Waiting")).toBeVisible();
+
+  await p2.goto(`/c/${camp.id}/market?tab=trades`);
+  await p2.getByRole("button", { name: "Accept" }).click();
+  await expect(p2.getByText("No open offers.")).toBeVisible();
+  const fernInv = await api<{ holdings: { item: { name: string }; quantity: number }[] }>(p2Ctx, "GET", `/characters/${fern.id}/inventory`);
+  expect(fernInv.holdings.map((h) => [h.item.name, h.quantity])).toEqual([["Rope", 1]]);
 });

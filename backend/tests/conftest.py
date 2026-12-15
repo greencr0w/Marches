@@ -38,9 +38,11 @@ def clean(engine):
     yield
     with engine.begin() as conn:
         # DELETE, not TRUNCATE ... CASCADE, which would also wipe the built-in tiles.
-        for table in ("wiki_links", "wiki_revisions", "wiki_pages", "hub_dms", "leads", "hubs", "journal_links", "journal_entries", "map_markers", "hex_cells", "maps",
-                      "discord_outbox", "inventory_entries", "loot_entries", "loot_tables", "economy_txns",
-                      "items", "ledger_entries", "currencies", "signups", "adventures", "availability", "notifications",
+        for table in ("wiki_links", "wiki_revisions", "wiki_pages", "hub_dms", "leads", "hubs", "journal_links",
+                      "journal_entries", "map_markers", "hex_cells", "maps",
+                      "discord_outbox", "trade_lines", "trades", "inventory_entries", "loot_entries", "loot_tables",
+                      "economy_txns", "shop_stock", "shops", "items", "ledger_entries", "currencies", "signups",
+                      "adventures", "availability", "notifications",
                       "character_sheet_imports", "characters", "character_attribute_defs", "audit_logs",
                       "campaign_members"):
             conn.execute(text(f"DELETE FROM {table}"))

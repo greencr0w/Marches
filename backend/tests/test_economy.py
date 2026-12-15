@@ -69,8 +69,9 @@ def test_grant_items_and_coins_together(party):
     assert r.json()["money"] == {"gp": 25}
     assert held(party["p1"], party["p1c"]) == {"Potion of Healing": 3}
     assert gold(party["p1"], party["p1c"]) == 25
-    # Private to the owner and DMs, like the purse.
-    assert party["p2"].get(f"/api/characters/{party['p1c']}/inventory").status_code == 404
+    # Other players see what it carries, but not where it came from.
+    other = party["p2"].get(f"/api/characters/{party['p1c']}/inventory").json()
+    assert [h["quantity"] for h in other["holdings"]] == [3] and other["history"] == []
     # Players can't hand themselves things.
     assert party["p1"].post(f"/api/characters/{party['p1c']}/inventory/grant",
                             json={"items": [], "currencies": {"gp": 5}, "reason": "x"}).status_code == 403
@@ -207,3 +208,13 @@ def test_loot_tables(party):
     body["lines"] = body["lines"][:1]
     assert len(party["dm"].put(f"/api/loot-tables/{t['id']}", json=body).json()["lines"]) == 1
     assert party["dm"].delete(f"/api/loot-tables/{t['id']}").status_code == 204
+
+
+def test_owner_can_hide_inventory(party):
+    potion = item(party)
+    grant(party, party["p1c"], [(potion, 1)])
+    r = party["p1"].patch(f"/api/characters/{party['p1c']}", json={"hidden_sections": ["inventory"]})
+    assert r.status_code == 200 and r.json()["hidden_sections"] == ["inventory"]
+    assert party["p2"].get(f"/api/characters/{party['p1c']}/inventory").status_code == 404
+    assert held(party["dm"], party["p1c"]) == {"Potion of Healing": 1}  # DMs always see it
+    assert held(party["p1"], party["p1c"]) == {"Potion of Healing": 1}

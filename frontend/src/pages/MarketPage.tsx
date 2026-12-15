@@ -1,18 +1,22 @@
 import { useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 import { GrantForm, ItemBadges, TxnList, price } from "../components/Inventory";
+import { Shops } from "../components/Shops";
+import { Trades } from "../components/Trades";
 import { Empty, ErrorText } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction, useCharacters, useCurrencies, useEconomyActivity, useItems, useLootTables } from "../lib/queries";
 import type { Campaign, Item, LootLine, LootRoll, LootTable } from "../lib/types";
 
-type Tab = "catalogue" | "loot" | "activity";
+type Tab = "shops" | "trades" | "catalogue" | "loot" | "activity";
 
 export default function MarketPage() {
   const c = useOutletContext<Campaign>();
   const isDm = c.my_role !== "player";
-  const [tab, setTab] = useState<Tab>("catalogue");
-  const tabs: [Tab, string][] = [["catalogue", "Item catalogue"], ...(isDm ? ([["loot", "Loot tables"], ["activity", "Activity"]] as [Tab, string][]) : [])];
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get("tab") as Tab | null) ?? "shops";
+  const setTab = (t: Tab) => setParams(t === "shops" ? {} : { tab: t }, { replace: true });
+  const tabs: [Tab, string][] = [["shops", "Shops"], ["trades", "Trades"], ["catalogue", "Item catalogue"], ...(isDm ? ([["loot", "Loot tables"], ["activity", "Activity"]] as [Tab, string][]) : [])];
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4">
       <div className="flex flex-wrap gap-2">
@@ -22,6 +26,8 @@ export default function MarketPage() {
           </button>
         ))}
       </div>
+      {tab === "shops" && <Shops c={c} isDm={isDm} />}
+      {tab === "trades" && <Trades c={c} isDm={isDm} />}
       {tab === "catalogue" && <Catalogue c={c} isDm={isDm} />}
       {tab === "loot" && isDm && <LootTables c={c} />}
       {tab === "activity" && isDm && <Activity c={c} />}

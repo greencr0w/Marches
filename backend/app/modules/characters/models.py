@@ -27,6 +27,7 @@ HIDEABLE: dict[str, tuple[str, ...]] = {
     "spells": ("spells",),
     "feats": ("feats",),
     "biography": (),  # the character's biography text, not part of the sheet
+    "inventory": (),  # what the character carries in Marches (items from DMs, shops and trades)
 }
 
 # Statuses that count toward the per-player character limit.

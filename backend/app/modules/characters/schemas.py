@@ -5,7 +5,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 StatusT = Literal["pending", "rejected", "active", "retired", "deceased", "missing"]
-SectionT = Literal["abilities", "combat", "coin", "magic_items", "spells", "feats", "biography"]
+SectionT = Literal["abilities", "combat", "coin", "magic_items", "spells", "feats", "biography", "inventory"]
 
 
 def _check_url(v: str) -> str:
