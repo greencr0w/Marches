@@ -19,10 +19,14 @@ const JournalPage = lazy(() => import("./pages/JournalPage"));
 const MapPage = lazy(() => import("./pages/MapPage"));
 const MarketPage = lazy(() => import("./pages/MarketPage"));
 const MembersPage = lazy(() => import("./pages/MembersPage"));
+const catchup = () => import("./pages/CatchupPages");
+const CatchupPage = lazy(() => catchup().then((m) => ({ default: m.CatchupPage })));
+const SessionSummaryPage = lazy(() => catchup().then((m) => ({ default: m.SessionSummaryPage })));
 const wiki = () => import("./pages/WikiPages");
 const WikiEdit = lazy(() => wiki().then((m) => ({ default: m.WikiEdit })));
 const WikiHistory = lazy(() => wiki().then((m) => ({ default: m.WikiHistory })));
 const WikiIndex = lazy(() => wiki().then((m) => ({ default: m.WikiIndex })));
+const WikiGraph = lazy(() => wiki().then((m) => ({ default: m.WikiGraph })));
 const WikiView = lazy(() => wiki().then((m) => ({ default: m.WikiView })));
 
 /** Pages only DMs can use: players are sent back instead of filling in a form they can't submit. */
@@ -55,6 +59,8 @@ export default function App() {
           }
         />
         <Route path="adventures/:advId" element={<AdventurePage />} />
+        <Route path="adventures/:advId/summary" element={<SessionSummaryPage />} />
+        <Route path="catchup" element={<CatchupPage />} />
         <Route path="hubs" element={<HubsPage />} />
         <Route path="hubs/:hubId" element={<HubsPage />} />
         <Route path="availability" element={<AvailabilityPage />} />
@@ -73,6 +79,7 @@ export default function App() {
             </RequireDm>
           }
         />
+        <Route path="wiki/graph" element={<WikiGraph />} />
         <Route path="wiki/:pageId" element={<WikiView />} />
         <Route
           path="wiki/:pageId/edit"

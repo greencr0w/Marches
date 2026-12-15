@@ -4,11 +4,13 @@ import WikiText from "../components/WikiText";
 import { Empty, ErrorText } from "../components/ui";
 import { api } from "../lib/api";
 import { type DiffLine, diffLines } from "../lib/diff";
+import { forceLayout } from "../lib/layout";
 import {
   useAction,
   useMapView,
   useMaps,
   useWikiCategories,
+  useWikiGraph,
   useWikiPage,
   useWikiPages,
   useWikiRevision,
@@ -126,6 +128,17 @@ export function WikiIndex() {
           <input className="input w-56" placeholder="Search the wiki…" aria-label="Search the wiki" value={text} onChange={(e) => setText(e.target.value)} />
           <button className="btn">Search</button>
         </form>
+        <Link className="btn" to={`/c/${c.id}/wiki/graph`}>
+          Connections
+        </Link>
+        <a
+          className="btn"
+          href={`/api/campaigns/${c.id}/export/vault.zip`}
+          download
+          title="Download the wiki and chronicle as Markdown files you can open in Obsidian (only what you can see)"
+        >
+          Export
+        </a>
         {isDm && (
           <Link className="btn btn-primary" to={`/c/${c.id}/wiki/new`}>
             New page
@@ -715,6 +728,117 @@ export function WikiHistory() {
         </section>
       )}
       {revs.data?.length === 1 && <Empty>Only one revision so far.</Empty>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ connections graph
+
+const NODE_FILL: Record<WikiPageType, string> = {
+  npc: "fill-blood-600",
+  place: "fill-moss-600",
+  faction: "fill-ink-700",
+  item: "fill-warn-text",
+  lore: "fill-parchment-300",
+  folder: "fill-parchment-200",
+};
+
+export function WikiGraph() {
+  const c = useOutletContext<Campaign>();
+  const g = useWikiGraph(c.id);
+  const nav = useNavigate();
+  const [focus, setFocus] = useState<string | null>(null);
+  const [showLonely, setShowLonely] = useState(false);
+  const W = 960;
+  const H = 640;
+  const data = useMemo(() => {
+    if (!g.data) return null;
+    const linked = new Set(g.data.edges.flat());
+    const nodes = g.data.nodes.filter((n) => n.page_type !== "folder" && (showLonely || linked.has(n.id)));
+    const index = new Map(nodes.map((n, i) => [n.id, i]));
+    const edges = g.data.edges
+      .filter(([a, b]) => index.has(a) && index.has(b))
+      .map(([a, b]) => [index.get(a)!, index.get(b)!] as [number, number]);
+    return { nodes, edges, pts: forceLayout(nodes.length, edges, { width: W, height: H }), lonely: g.data.nodes.length - linked.size };
+  }, [g.data, showLonely]);
+
+  const near = new Set<number>();
+  if (data && focus) {
+    const i = data.nodes.findIndex((n) => n.id === focus);
+    near.add(i);
+    for (const [a, b] of data.edges) {
+      if (a === i) near.add(b);
+      if (b === i) near.add(a);
+    }
+  }
+  const dim = (i: number) => focus !== null && !near.has(i);
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-3 p-4">
+      <nav className="text-sm text-ink-500">
+        <Link to={`/c/${c.id}/wiki`} className="underline">
+          Wiki
+        </Link>
+      </nav>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="mr-auto text-2xl font-bold">Connections</h1>
+        <label className="flex items-center gap-1 text-sm">
+          <input type="checkbox" checked={showLonely} onChange={(e) => setShowLonely(e.target.checked)} /> Show pages with no links
+        </label>
+      </div>
+      <p className="text-sm text-ink-500">
+        Each line is a link between two pages. Hover a page to see what it's connected to; click to open it.
+      </p>
+      <ErrorText error={g.error} />
+      {data && data.nodes.length === 0 && <Empty>No pages link to each other yet.</Empty>}
+      {data && data.nodes.length > 0 && (
+        <div className="card overflow-x-auto p-0">
+          <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full min-w-[640px]" role="img" aria-label="Graph of links between wiki pages">
+            {data.edges.map(([a, b], i) => (
+              <line
+                key={i}
+                x1={data.pts[a].x}
+                y1={data.pts[a].y}
+                x2={data.pts[b].x}
+                y2={data.pts[b].y}
+                className={`stroke-ink-500 ${dim(a) || dim(b) ? "opacity-10" : "opacity-50"}`}
+                strokeWidth={1.5}
+              />
+            ))}
+            {data.nodes.map((n, i) => (
+              <g
+                key={n.id}
+                transform={`translate(${data.pts[i].x},${data.pts[i].y})`}
+                className={`cursor-pointer ${dim(i) ? "opacity-25" : ""}`}
+                tabIndex={0}
+                role="link"
+                aria-label={`${n.title} (${TYPE_LABEL[n.page_type]})`}
+                onMouseEnter={() => setFocus(n.id)}
+                onMouseLeave={() => setFocus(null)}
+                onFocus={() => setFocus(n.id)}
+                onBlur={() => setFocus(null)}
+                onClick={() => nav(`/c/${c.id}/wiki/${n.id}`)}
+                onKeyDown={(e) => e.key === "Enter" && nav(`/c/${c.id}/wiki/${n.id}`)}
+              >
+                <circle r={9} className={`${NODE_FILL[n.page_type]} stroke-ink-900`} strokeWidth={1} />
+                <text y={-14} textAnchor="middle" className="fill-ink-900 text-[12px] font-medium" paintOrder="stroke" stroke="var(--color-parchment-50)" strokeWidth={3}>
+                  {n.title}
+                </text>
+              </g>
+            ))}
+          </svg>
+        </div>
+      )}
+      <ul className="flex flex-wrap gap-3 text-xs" aria-label="Legend">
+        {PAGE_TYPES.filter(([t]) => t !== "folder").map(([t, label]) => (
+          <li key={t} className="flex items-center gap-1">
+            <svg width="12" height="12" aria-hidden>
+              <circle cx="6" cy="6" r="5" className={`${NODE_FILL[t]} stroke-ink-900`} strokeWidth={1} />
+            </svg>
+            {label}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

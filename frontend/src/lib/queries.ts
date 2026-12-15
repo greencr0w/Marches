@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api } from "./api";
-import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, Hub, Inventory, Item, JournalEntry, Lead, Ledger, LedgerEntry, LootTable, MapSummary, MapView, Member, Notification, Quote, Ruleset, SheetProvider, Shop, Sketch, Tile, Trade, Txn, User, WikiPage, WikiRevision, WikiRevisionSummary, WikiSummary } from "./types";
+import type { Adventure, AttributeDef, AuditEntry, AvailabilityView, BalanceRow, Campaign, Character, Currency, Digest, Hub, Inventory, Item, JournalEntry, Lead, Ledger, LedgerEntry, LootTable, MapSummary, MapView, Member, Notification, Quote, Ruleset, SessionSummary, SheetProvider, Shop, Sketch, Tile, Timeline, Trade, Txn, User, WikiPage, WikiRevision, WikiRevisionSummary, WikiSummary } from "./types";
 
 const qs = (o: Record<string, string | boolean | undefined>) =>
   new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && v !== false).map(([k, v]) => [k, String(v)]));
@@ -243,3 +243,38 @@ export const useQuotes = (shopId: string, charId: string) =>
   });
 
 export const useTrades = (cid: string) => useQuery({ queryKey: ["trades", cid], queryFn: () => api.get<Trade[]>(`/campaigns/${cid}/trades`) });
+
+export interface CatchupScope {
+  character?: string;
+  hex?: string;
+  radius?: string;
+  since?: string;
+}
+
+// Under ["catchup", cid] so wiki, journal, map and adventure events can refresh it.
+export const useDigest = (cid: string, s: CatchupScope = {}) =>
+  useQuery({
+    queryKey: ["catchup", cid, "digest", s],
+    queryFn: () =>
+      s.character
+        ? api.get<Digest>(`/characters/${s.character}/catchup?${qs({ since: s.since })}`)
+        : api.get<Digest>(`/campaigns/${cid}/catchup?${qs({ hex_id: s.hex, radius: s.radius, since: s.since })}`),
+  });
+
+export const useTimeline = (cid: string, before?: string) =>
+  useQuery({
+    queryKey: ["catchup", cid, "timeline", before],
+    queryFn: () => api.get<Timeline>(`/campaigns/${cid}/timeline?${qs({ before })}`),
+  });
+
+export const useSessionSummary = (cid: string, advId: string) =>
+  useQuery({
+    queryKey: ["catchup", cid, "summary", advId],
+    queryFn: () => api.get<SessionSummary>(`/adventures/${advId}/summary`),
+  });
+
+export const useWikiGraph = (cid: string) =>
+  useQuery({
+    queryKey: ["wiki", cid, "graph"],
+    queryFn: () => api.get<{ nodes: WikiSummary[]; edges: [string, string][] }>(`/campaigns/${cid}/wiki/graph`),
+  });

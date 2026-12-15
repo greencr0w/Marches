@@ -8,9 +8,11 @@ from app.core.audit import audit
 from app.core.db import utcnow
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
 from app.core.events import publish
+from app.modules.adventures.models import Adventure
 from app.modules.campaigns.models import Role
 from app.modules.discord.outbox import post as discord_post
 from app.modules.discord.service import url as discord_url
+from app.modules.hubs.gating import visible_ids
 from app.modules.journals.models import EntryKind, EntryStatus, JournalEntry, JournalLink
 from app.modules.journals.schemas import EntryIn, EntryOut, EntryPatch, KindT, ReviewIn, StatusT
 from app.modules.maps.models import HexCell, HexMap, Visibility
@@ -19,6 +21,7 @@ from app.modules.users.models import User
 router = APIRouter(tags=["journal"])
 
 HEX = "hex"
+ADVENTURE = "adventure"
 
 
 def _visible_filter(m: Membership):
@@ -55,8 +58,21 @@ def _hexes_visible_to(db: Session, m: Membership, hex_ids: set[uuid.UUID]) -> se
     return set(db.scalars(q))
 
 
+def visible_adventure(db: Session, m: Membership, adventure_id: uuid.UUID | None) -> Adventure | None:
+    if adventure_id is None:
+        return None
+    adv = db.get(Adventure, adventure_id)
+    if adv is None or adv.campaign_id != m.campaign.id:
+        return None
+    if adv.id not in visible_ids(db, [adv], m.user.id, m.is_dm):
+        return None
+    return adv
+
+
 def _out(db: Session, e: JournalEntry, m: Membership, names: dict[uuid.UUID, str] | None = None) -> EntryOut:
     link_ids = {link.entity_id for link in e.links if link.entity_type == HEX}
+    adv_id = next((link.entity_id for link in e.links if link.entity_type == ADVENTURE), None)
+    adv = visible_adventure(db, m, adv_id)
     if names is None:
         author = db.get(User, e.author_id) if e.author_id else None
         author_name = author.display_name if author else None
@@ -67,17 +83,33 @@ def _out(db: Session, e: JournalEntry, m: Membership, names: dict[uuid.UUID, str
         session_date=e.session_date, author_id=e.author_id, author_name=author_name, review_note=e.review_note,
         reviewed_by_id=e.reviewed_by_id, reviewed_at=e.reviewed_at, created_at=e.created_at,
         updated_at=e.updated_at, hex_ids=sorted(_hexes_visible_to(db, m, link_ids), key=str),
+        adventure_id=adv.id if adv else None, adventure_title=adv.title if adv else None,
         can_edit=_can_edit(e, m),
         can_review=m.is_dm and e.kind == EntryKind.recollection.value and e.status == EntryStatus.submitted.value,
     )
 
 
-def _set_links(db: Session, e: JournalEntry, m: Membership, hex_ids: list[uuid.UUID]) -> None:
-    wanted = set(hex_ids)
-    ok = _hexes_visible_to(db, m, wanted)
-    if ok != wanted:
-        raise HTTPException(422, "One or more linked hexes don't exist or aren't visible to you")
-    e.links = [JournalLink(entity_type=HEX, entity_id=h) for h in sorted(ok, key=str)]
+_UNSET = object()
+
+
+def _set_links(
+    db: Session, e: JournalEntry, m: Membership, hex_ids: list[uuid.UUID] | None, adventure_id=_UNSET
+) -> None:
+    keep = [link for link in e.links]
+    if hex_ids is not None:
+        wanted = set(hex_ids)
+        ok = _hexes_visible_to(db, m, wanted)
+        if ok != wanted:
+            raise HTTPException(422, "One or more linked hexes don't exist or aren't visible to you")
+        keep = [link for link in keep if link.entity_type != HEX]
+        keep += [JournalLink(entity_type=HEX, entity_id=h) for h in sorted(ok, key=str)]
+    if adventure_id is not _UNSET:
+        if adventure_id is not None and visible_adventure(db, m, adventure_id) is None:
+            raise HTTPException(422, "That adventure doesn't exist or isn't visible to you")
+        keep = [link for link in keep if link.entity_type != ADVENTURE]
+        if adventure_id is not None:
+            keep.append(JournalLink(entity_type=ADVENTURE, entity_id=adventure_id))
+    e.links = keep
 
 
 def _load(db: Session, entry_id: uuid.UUID, user: User) -> tuple[JournalEntry, Membership]:
@@ -99,6 +131,7 @@ def list_entries(
     kind: KindT | None = None,
     status: StatusT | None = None,
     hex_id: uuid.UUID | None = None,
+    adventure_id: uuid.UUID | None = None,
     q: str | None = None,
     limit: int = 100,
     offset: int = 0,
@@ -113,6 +146,14 @@ def list_entries(
         stmt = stmt.where(
             JournalEntry.id.in_(
                 select(JournalLink.entry_id).where(JournalLink.entity_type == HEX, JournalLink.entity_id == hex_id)
+            )
+        )
+    if adventure_id:
+        stmt = stmt.where(
+            JournalEntry.id.in_(
+                select(JournalLink.entry_id).where(
+                    JournalLink.entity_type == ADVENTURE, JournalLink.entity_id == adventure_id
+                )
             )
         )
     if q:
@@ -151,7 +192,7 @@ def create_entry(campaign_id: uuid.UUID, body: EntryIn, user: CurrentUser, db: D
         body=body.body, session_date=body.session_date,
     )
     db.add(e)
-    _set_links(db, e, m, body.hex_ids)
+    _set_links(db, e, m, body.hex_ids, body.adventure_id)
     db.flush()
     audit(db, "journal.create", actor_id=user.id, campaign_id=campaign_id, target_type="journal", target_id=e.id,
           kind=e.kind, status=e.status)
@@ -172,15 +213,16 @@ def update_entry(entry_id: uuid.UUID, body: EntryPatch, user: CurrentUser, db: D
         raise HTTPException(403, "You can't edit this entry")
     changes = body.model_dump(exclude_unset=True)
     hex_ids = changes.pop("hex_ids", None)
+    adventure_id = changes.pop("adventure_id") if "adventure_id" in changes else _UNSET
     for k, v in changes.items():
         setattr(e, k, v)
-    if hex_ids is not None:
-        _set_links(db, e, m, hex_ids)
+    _set_links(db, e, m, hex_ids, adventure_id)
     if e.kind == EntryKind.recollection.value and e.status in (EntryStatus.approved, EntryStatus.rejected):
         # An edited note goes back for review, so canon only ever holds DM-approved text.
         e.status = EntryStatus.submitted.value
     audit(db, "journal.update", actor_id=user.id, campaign_id=e.campaign_id, target_type="journal",
-          target_id=e.id, fields=sorted(changes) + (["hex_ids"] if hex_ids is not None else []))
+          target_id=e.id, fields=sorted(changes) + (["hex_ids"] if hex_ids is not None else [])
+          + (["adventure_id"] if adventure_id is not _UNSET else []))
     db.commit()
     publish(e.campaign_id, "journal.updated", entry_id=e.id)
     return _out(db, e, m)
