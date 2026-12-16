@@ -2,6 +2,7 @@
 # Marches installer: run from the deploy folder on any Linux host with Docker.
 #   ./install.sh                     interactive
 #   MARCHES_DOMAIN=... PROXY=caddy MARCHES_VERSION=0.1.0 ./install.sh --yes   non-interactive
+# The tested quick start (with a site admin) is docs/compose-quickstart.md.
 #
 # PROXY modes:
 #   caddy  bundled Caddy with automatic HTTPS on ports 80/443 (fresh server)
@@ -106,9 +107,14 @@ mkdir -p storage backups
 if [[ "$(stat -c %u storage)" != "10001" ]]; then $SUDO chown -R 10001:10001 storage || warn "Couldn't chown storage/ to 10001; uploads will fail."; fi
 
 # --- images ------------------------------------------------------------------------
-say "Pulling images for version $MARCHES_VERSION"
-if ! docker compose pull --quiet; then
-  die "Pull failed. If the ghcr packages are private, run: docker login ghcr.io -u <github user>  (token with read:packages), then re-run."
+# SKIP_PULL=1 uses images already on this machine (e.g. built locally or in CI) instead of pulling.
+if [[ "${SKIP_PULL:-0}" == 1 ]]; then
+  say "Skipping pull (SKIP_PULL=1): using local images for version $MARCHES_VERSION"
+else
+  say "Pulling images for version $MARCHES_VERSION"
+  if ! docker compose pull --quiet; then
+    die "Pull failed. If the ghcr packages are private, run: docker login ghcr.io -u <github user>  (token with read:packages), then re-run."
+  fi
 fi
 
 # --- start ------------------------------------------------------------------------

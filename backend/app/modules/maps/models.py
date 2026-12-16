@@ -96,6 +96,8 @@ class MapMarker(IdMixin, TimestampMixin, Base):
     x: Mapped[float | None] = mapped_column()
     y: Mapped[float | None] = mapped_column()
     kind: Mapped[str] = mapped_column(String(30), default="poi")  # settlement, dungeon, landmark, poi, party
+    # What exactly it is (city, hamlet, cave, shrine...): picks the icon and size. See symbols.py.
+    symbol: Mapped[str | None] = mapped_column(String(30))
     # Where the marker leads: another map (a close-up, a dungeon level) and/or a chronicle entry.
     link_map_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("maps.id", ondelete="SET NULL"))
     link_entry_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("journal_entries.id", ondelete="SET NULL"))

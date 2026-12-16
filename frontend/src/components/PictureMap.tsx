@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MapArtDefs } from "../art/MapArt";
-import { MARKER_ART } from "../art/terrain";
+import { markerLook } from "../art/markers";
+import { MarkerBadge } from "./MarkerBadge";
 import { mediaUrl } from "../lib/api";
 import type { MapSummary, Marker } from "../lib/types";
 
@@ -135,15 +136,14 @@ export default function PictureMap({ map, markers, selected, onPin, onPlace }: P
       <rect width={W} height={H} fill="none" style={{ stroke: "color-mix(in oklab, var(--th-t900) 45%, transparent)" }} strokeWidth={2 * s} />
       {markers.map((m) => {
         const hidden = m.visibility !== "revealed";
-        const ring = hidden ? "var(--th-d600)" : m.kind === "party" ? "var(--th-a700)" : "var(--th-t900)";
+        const pr = PIN * markerLook(m).scale;
         return (
           <g key={m.id} transform={`translate(${(m.x ?? 0) * W},${(m.y ?? 0) * H}) scale(${s})`} pointerEvents="none">
             <title>{m.label}</title>
-            {selected === m.id && <circle r={PIN + 6} fill="none" style={{ stroke: "var(--th-d600)" }} strokeWidth={3} strokeDasharray="6 4" />}
-            <circle r={PIN} style={{ fill: "var(--th-s50)", stroke: ring }} strokeWidth={m.kind === "party" ? 3 : 2} strokeDasharray={hidden ? "5 3" : undefined} />
-            <use href={`#gi-${MARKER_ART[m.kind]}`} x={-11} y={-11} width={22} height={22} style={{ fill: ring }} />
+            {selected === m.id && <circle r={pr + 6} fill="none" style={{ stroke: "var(--th-d600)" }} strokeWidth={3} strokeDasharray="6 4" />}
+            <MarkerBadge m={m} r={PIN} ink="var(--th-t900)" hidden={hidden} dashed />
             <text
-              y={PIN + 14}
+              y={pr + 14}
               textAnchor="middle"
               fontSize={13}
               className="font-display"

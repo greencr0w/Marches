@@ -185,6 +185,7 @@ Create a GitHub release with a tag such as `v0.1.0` on `main`. That publishes
 To deploy on any Docker host, unpack the bundle (or copy `deploy/`) and run `./install.sh`.
 It supports a bundled Caddy with automatic HTTPS, an existing SWAG, or any other reverse proxy.
 Upgrades are `./update.sh <version>`. See [deploy/README.md](deploy/README.md).
+Copy-paste start commands with a site admin, re-checked by CI: [docs/compose-quickstart.md](docs/compose-quickstart.md).
 
 The packages start out private on ghcr. Either make them public or `docker login ghcr.io`
 on the server with a token that has `read:packages`.
