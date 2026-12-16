@@ -19,6 +19,7 @@ const JournalPage = lazy(() => import("./pages/JournalPage"));
 const MapPage = lazy(() => import("./pages/MapPage"));
 const MarketPage = lazy(() => import("./pages/MarketPage"));
 const MembersPage = lazy(() => import("./pages/MembersPage"));
+const StatsPage = lazy(() => import("./pages/StatsPage"));
 const catchup = () => import("./pages/CatchupPages");
 const CatchupPage = lazy(() => catchup().then((m) => ({ default: m.CatchupPage })));
 const SessionSummaryPage = lazy(() => catchup().then((m) => ({ default: m.SessionSummaryPage })));
@@ -97,6 +98,7 @@ export default function App() {
             </RequireDm>
           }
         />
+        <Route path="stats" element={<StatsPage />} />
         <Route path="members" element={<MembersPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
