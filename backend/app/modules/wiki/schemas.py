@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-PageTypeT = Literal["npc", "place", "faction", "item", "lore", "folder"]
+PageTypeT = Literal["npc", "place", "faction", "item", "lore", "folder", "timeline"]
 VisibilityT = Literal["draft", "dm", "players"]
 
 
@@ -33,6 +33,30 @@ def _clean_title(v: str | None) -> str | None:
     return v
 
 
+class EventIn(BaseModel):
+    """One event on a timeline page. Leave id out for a new event."""
+
+    id: uuid.UUID | None = None
+    date: str = Field(default="", max_length=80)
+    title: str = Field(min_length=1, max_length=160)
+    text: str = Field(default="", max_length=5_000)
+    dm_only: bool = False
+
+    @field_validator("date", "title")
+    @classmethod
+    def _one_line(cls, v: str) -> str:
+        return " ".join(v.split())
+
+
+class EventOut(BaseModel):
+    id: uuid.UUID
+    date: str
+    title: str
+    text: str  # with id tokens; render with the page's refs
+    edit_text: str | None  # DMs only
+    dm_only: bool
+
+
 class PageIn(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     page_type: PageTypeT = "lore"
@@ -44,6 +68,7 @@ class PageIn(BaseModel):
     visibility: VisibilityT = "draft"
     parent_id: uuid.UUID | None = None
     hex_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
+    events: list[EventIn] = Field(default_factory=list, max_length=500)
 
     _attrs = field_validator("attributes")(_clean_attrs)
     _title = field_validator("title")(_clean_title)
@@ -60,6 +85,7 @@ class PagePatch(BaseModel):
     visibility: VisibilityT | None = None
     parent_id: uuid.UUID | None = None
     hex_ids: list[uuid.UUID] | None = Field(default=None, max_length=50)
+    events: list[EventIn] | None = Field(default=None, max_length=500)
     # The revision the editor started from; a mismatch means someone else saved in between.
     base_revision: int | None = None
     note: str = Field(default="", max_length=200)
@@ -95,6 +121,7 @@ class PageOut(PageSummary):
     dm_notes: str | None  # None for players
     edit_dm_notes: str | None
     hex_ids: list[uuid.UUID]
+    events: list[EventOut]  # timeline pages; DM-only events are left out for players
     refs: list[Ref]
     backlinks: list[PageSummary]
     children: list[PageSummary]

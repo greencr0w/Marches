@@ -18,7 +18,7 @@ import {
   useWikiRevisions,
 } from "../lib/queries";
 import { fmtDateTime } from "../lib/time";
-import type { Campaign, WikiPage, WikiPageType, WikiRevision, WikiSummary, WikiVisibility } from "../lib/types";
+import type { Campaign, WikiEvent, WikiPage, WikiPageType, WikiRevision, WikiSummary, WikiVisibility } from "../lib/types";
 
 export const PAGE_TYPES: [WikiPageType, string][] = [
   ["npc", "NPC"],
@@ -26,6 +26,7 @@ export const PAGE_TYPES: [WikiPageType, string][] = [
   ["faction", "Faction"],
   ["item", "Item"],
   ["lore", "Lore"],
+  ["timeline", "Timeline"],
   ["folder", "Folder"],
 ];
 const TYPE_LABEL = Object.fromEntries(PAGE_TYPES) as Record<WikiPageType, string>;
@@ -247,7 +248,12 @@ export function WikiView() {
           )}
         </header>
         {p.summary && <p className="text-lg text-ink-700 italic">{p.summary}</p>}
-        {p.body ? <WikiText text={p.body} cid={c.id} refs={p.refs} isDm={isDm} /> : <Empty>No text yet.</Empty>}
+        {p.body ? (
+          <WikiText text={p.body} cid={c.id} refs={p.refs} isDm={isDm} />
+        ) : (
+          p.page_type !== "timeline" && <Empty>No text yet.</Empty>
+        )}
+        {(p.page_type === "timeline" || p.events.length > 0) && <TimelineEvents page={p} cid={c.id} isDm={isDm} />}
         {p.dm_notes !== null && (
           <section className="rounded-lg border-2 border-dashed border-ink-900/40 bg-parchment-200 p-3" aria-label="DM notes">
             <h2 className="mb-1 text-sm font-bold tracking-wide uppercase">DM notes · hidden from players</h2>
@@ -358,6 +364,28 @@ export function WikiView() {
   );
 }
 
+function TimelineEvents({ page, cid, isDm }: { page: WikiPage; cid: string; isDm: boolean }) {
+  if (page.events.length === 0) return <Empty>No events yet.{page.can_edit ? " Edit the page to add some." : ""}</Empty>;
+  return (
+    <ol className="relative ml-2 space-y-4 border-l-2 border-ink-700/30 pl-5" aria-label="Timeline">
+      {page.events.map((e) => (
+        <li key={e.id} className="relative">
+          <span
+            aria-hidden
+            className={`absolute top-1.5 -left-[1.72rem] h-3 w-3 rounded-full border-2 border-ink-700 ${e.dm_only ? "bg-ink-900" : "bg-parchment-50"}`}
+          />
+          {e.date && <p className="text-sm font-semibold tracking-wide text-moss-700 uppercase">{e.date}</p>}
+          <h3 className="flex flex-wrap items-center gap-2 text-lg font-bold">
+            {e.title}
+            {e.dm_only && <span className="badge bg-ink-900 text-parchment-50">DM only</span>}
+          </h3>
+          {e.text && <WikiText text={e.text} cid={cid} refs={page.refs} isDm={isDm} />}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function SideList({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="card text-sm">
@@ -368,6 +396,60 @@ function SideList({ title, children }: { title: string; children: React.ReactNod
 }
 
 // ------------------------------------------------------------------ editor
+
+function EventsEditor({ events, onChange }: { events: EventDraft[]; onChange: (v: EventDraft[]) => void }) {
+  const put = (i: number, patch: Partial<EventDraft>) => onChange(events.map((e, j) => (j === i ? { ...e, ...patch } : e)));
+  const move = (i: number, by: number) => {
+    const next = [...events];
+    const [e] = next.splice(i, 1);
+    next.splice(i + by, 0, e);
+    onChange(next);
+  };
+  const insert = (at: number) => onChange([...events.slice(0, at), eventDraft(), ...events.slice(at)]);
+  return (
+    <fieldset className="space-y-2 text-sm">
+      <legend className="font-semibold">Timeline events</legend>
+      <p className="text-xs text-ink-500">
+        Events show in this order. Dates are free text in your world's calendar, such as “Spring, 1203 DR” or “Year of the
+        Wolf”. Event text takes the same <code>[[links]]</code> as the page text. DM-only events are never shown to players.
+      </p>
+      {events.length === 0 && <p className="text-ink-500 italic">No events yet.</p>}
+      <ol className="space-y-2">
+        {events.map((e, i) => (
+          <li key={e.key} className={`card space-y-1 ${e.dm_only ? "border-2 border-dashed border-ink-900/40" : ""}`}>
+            <div className="grid gap-2 sm:grid-cols-[12rem_1fr]">
+              <input className="input" aria-label="Date" placeholder="Date, e.g. Spring 1203" maxLength={80} value={e.date} onChange={(x) => put(i, { date: x.target.value })} />
+              <input className="input" aria-label="Event title" placeholder="What happened" maxLength={160} value={e.title} onChange={(x) => put(i, { title: x.target.value })} />
+            </div>
+            <textarea className="input min-h-16 font-serif" aria-label="Event text" maxLength={5000} value={e.text} onChange={(x) => put(i, { text: x.target.value })} />
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1">
+                <input type="checkbox" checked={e.dm_only} onChange={(x) => put(i, { dm_only: x.target.checked })} /> DM only
+              </label>
+              <span className="ml-auto flex gap-1">
+                <button type="button" className="btn px-2" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>
+                  ↑
+                </button>
+                <button type="button" className="btn px-2" aria-label="Move down" disabled={i === events.length - 1} onClick={() => move(i, 1)}>
+                  ↓
+                </button>
+                <button type="button" className="btn" onClick={() => insert(i + 1)}>
+                  Add below
+                </button>
+                <button type="button" className="btn" aria-label="Remove event" onClick={() => onChange(events.filter((_, j) => j !== i))}>
+                  ✕
+                </button>
+              </span>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <button type="button" className="btn" onClick={() => insert(events.length)}>
+        Add an event
+      </button>
+    </fieldset>
+  );
+}
 
 function HexPicker({ cid, value, onChange }: { cid: string; value: string[]; onChange: (v: string[]) => void }) {
   const maps = useMaps(cid);
@@ -420,8 +502,21 @@ type Draft = {
   body: string;
   dm_notes: string;
   hex_ids: string[];
+  events: EventDraft[];
   note: string;
 };
+
+type EventDraft = { key: string; id?: string; date: string; title: string; text: string; dm_only: boolean };
+
+let eventKey = 0;
+const eventDraft = (e?: WikiEvent): EventDraft => ({
+  key: `e${++eventKey}`,
+  id: e?.id,
+  date: e?.date ?? "",
+  title: e?.title ?? "",
+  text: e?.edit_text ?? "",
+  dm_only: e?.dm_only ?? false,
+});
 
 function draftFrom(p: WikiPage | undefined, params: URLSearchParams): Draft {
   return {
@@ -435,6 +530,7 @@ function draftFrom(p: WikiPage | undefined, params: URLSearchParams): Draft {
     body: p?.edit_body ?? "",
     dm_notes: p?.edit_dm_notes ?? "",
     hex_ids: p?.hex_ids ?? [],
+    events: (p?.events ?? []).map(eventDraft),
     note: "",
   };
 }
@@ -469,6 +565,9 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
         body: d.body,
         dm_notes: d.dm_notes,
         hex_ids: d.hex_ids,
+        events: d.events
+          .filter((e) => e.title.trim())
+          .map((e) => ({ id: e.id, date: e.date, title: e.title, text: e.text, dm_only: e.dm_only })),
       };
       return page
         ? api.patch<WikiPage>(`/wiki/${page.id}`, { ...payload, base_revision: page.revision, note: d.note })
@@ -579,6 +678,9 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
         shows in red for DMs. Also: <code># Heading</code>, <code>- list</code>, <code>**bold**</code>, <code>*italic*</code>,{" "}
         <code>[text](https://…)</code>.
       </p>
+      {(d.page_type === "timeline" || d.events.length > 0) && (
+        <EventsEditor events={d.events} onChange={(v) => set("events", v)} />
+      )}
       <label className="block text-sm">
         DM notes (never shown to players)
         <textarea className="input min-h-24 font-serif" value={d.dm_notes} onChange={(e) => set("dm_notes", e.target.value)} />
@@ -649,6 +751,10 @@ function flat(r: WikiRevision): [string, string][] {
     ["Facts", Object.entries(s.attributes ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n")],
     ["Text", s.body],
     ["DM notes", s.dm_notes],
+    [
+      "Events",
+      (s.events ?? []).map((e) => `${e.date ? `${e.date}: ` : ""}${e.title}${e.dm_only ? " (DM only)" : ""}${e.text ? `\n  ${e.text}` : ""}`).join("\n"),
+    ],
     ["Hexes", `${s.hex_ids?.length ?? 0} linked`],
   ];
 }
@@ -756,6 +862,7 @@ const NODE_FILL: Record<WikiPageType, string> = {
   item: "fill-warn-text",
   lore: "fill-parchment-300",
   folder: "fill-parchment-200",
+  timeline: "fill-moss-700",
 };
 
 export function WikiGraph() {

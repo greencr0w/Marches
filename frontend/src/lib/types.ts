@@ -603,7 +603,16 @@ export interface LootRoll {
   currencies: Record<string, number>;
 }
 
-export type WikiPageType = "npc" | "place" | "faction" | "item" | "lore" | "folder";
+export type WikiPageType = "npc" | "place" | "faction" | "item" | "lore" | "folder" | "timeline";
+
+export interface WikiEvent {
+  id: string;
+  date: string;
+  title: string;
+  text: string;
+  edit_text: string | null;
+  dm_only: boolean;
+}
 export type WikiVisibility = "draft" | "dm" | "players";
 
 export interface WikiSummary {
@@ -631,6 +640,7 @@ export interface WikiPage extends WikiSummary {
   dm_notes: string | null;
   edit_dm_notes: string | null;
   hex_ids: string[];
+  events: WikiEvent[];
   refs: WikiRef[];
   backlinks: WikiSummary[];
   children: WikiSummary[];
@@ -662,6 +672,7 @@ export interface WikiRevision extends WikiRevisionSummary {
     visibility: WikiVisibility;
     parent_id: string | null;
     hex_ids: string[];
+    events?: { date: string; title: string; text: string; dm_only: boolean }[];
   };
 }
 
