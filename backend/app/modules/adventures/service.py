@@ -96,9 +96,12 @@ def announce_open(db: Session, adv: Adventure) -> None:
         return
     adv.announced_at = utcnow()
     enqueue(db, adv.campaign_id, "adventure", adv.id)
+    from app.modules.proposals.router import announce_claimed_open
+
+    told = announce_claimed_open(db, adv)  # from a player's proposal: its party hears first
     opted = set(db.scalars(select(CampaignMember.user_id).where(
         CampaignMember.campaign_id == adv.campaign_id, CampaignMember.notify_new_adventures.is_(True),
-    ))) - {adv.dm_id}
+    ))) - {adv.dm_id} - told
     if not opted:
         return
     chars = list(db.scalars(select(Character).where(

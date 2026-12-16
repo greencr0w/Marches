@@ -16,6 +16,7 @@ from app.modules.users.models import User
 from app.modules.wiki import links as wl
 from app.modules.wiki.models import PageVisibility, WikiLink, WikiPage, WikiRevision
 from app.modules.wiki.schemas import (
+    EventOut,
     GraphOut,
     PageIn,
     PageOut,
@@ -30,8 +31,16 @@ from app.modules.wiki.schemas import (
 router = APIRouter(tags=["wiki"])
 
 # Fields a player can see: a change to any of them counts as news in catch-up views.
-PLAYER_FIELDS = ("title", "page_type", "category", "attributes", "summary", "body", "parent_id", "hex_ids")
+PLAYER_FIELDS = ("title", "page_type", "category", "attributes", "summary", "body", "parent_id", "hex_ids", "events")
 SNAPSHOT_FIELDS = (*PLAYER_FIELDS, "dm_notes", "visibility")
+
+
+def player_events(p: WikiPage) -> list[dict]:
+    return [e for e in (p.events or []) if not e.get("dm_only")]
+
+
+def _event_texts(p: WikiPage, dm: bool) -> str:
+    return "\n".join(e.get("text", "") for e in (p.events or []) if dm or not e.get("dm_only"))
 
 
 # ---------------------------------------------------------------- visibility (enforced here only)
@@ -104,7 +113,10 @@ def _link_filter(m: Membership):
 
 
 def _out(db: Session, p: WikiPage, m: Membership) -> PageOut:
-    token_ids = wl.stored_ids(p.body) | (wl.stored_ids(p.dm_notes) if m.is_dm else set())
+    token_ids = (
+        wl.stored_ids(p.body) | wl.stored_ids(_event_texts(p, m.is_dm))
+        | (wl.stored_ids(p.dm_notes) if m.is_dm else set())
+    )
     pages = _visible_page_ids(db, m, {i for t, i in token_ids if t == "page"})
     chars = _visible_characters(db, m, {i for t, i in token_ids if t == "character"})
     hexes = _visible_hexes(db, m, set(_hex_ids(db, p)))
@@ -137,7 +149,14 @@ def _out(db: Session, p: WikiPage, m: Membership) -> PageOut:
         edit_body=wl.to_edit(p.body, names) if m.is_dm else None,
         dm_notes=p.dm_notes if m.is_dm else None,
         edit_dm_notes=wl.to_edit(p.dm_notes, names) if m.is_dm else None,
-        hex_ids=sorted(hexes, key=str), refs=refs, backlinks=[_summary(b) for b in backlinks],
+        hex_ids=sorted(hexes, key=str),
+        events=[
+            EventOut(id=e["id"], date=e.get("date", ""), title=e.get("title", ""), text=e.get("text", ""),
+                     edit_text=wl.to_edit(e.get("text", ""), names) if m.is_dm else None,
+                     dm_only=bool(e.get("dm_only")))
+            for e in (p.events or []) if m.is_dm or not e.get("dm_only")
+        ],
+        refs=refs, backlinks=[_summary(b) for b in backlinks],
         children=[_summary(c) for c in children], revision=p.revision,
         author_name=users.get(p.author_id), updated_by_name=users.get(p.updated_by_id), created_at=p.created_at,
         unresolved=_unresolved(p) if m.is_dm else [], can_edit=m.is_dm,
@@ -146,7 +165,9 @@ def _out(db: Session, p: WikiPage, m: Membership) -> PageOut:
 
 def _unresolved(p: WikiPage) -> list[str]:
     out = wl.unresolved_titles(p.body)
-    return out + [t for t in wl.unresolved_titles(p.dm_notes) if t not in out]
+    for text in (p.dm_notes, _event_texts(p, True)):
+        out += [t for t in wl.unresolved_titles(text) if t not in out]
+    return out
 
 
 # ---------------------------------------------------------------- writing
@@ -190,6 +211,13 @@ def _apply_links(db: Session, m: Membership, p: WikiPage, hex_ids: list[uuid.UUI
 
     p.body, targets, _ = wl.to_storage(p.body, page_by_title, char_by_name, known)
     p.dm_notes, note_targets, _ = wl.to_storage(p.dm_notes, page_by_title, char_by_name, known)
+    if p.events:
+        events = []
+        for e in p.events:
+            text, ev_targets, _ = wl.to_storage(e.get("text", ""), page_by_title, char_by_name, known)
+            (note_targets if e.get("dm_only") else targets).update(ev_targets)
+            events.append({**e, "text": text})
+        p.events = events
     targets.discard(("page", p.id))
     note_targets.discard(("page", p.id))
     if hex_ids is None:
@@ -204,6 +232,19 @@ def _apply_links(db: Session, m: Membership, p: WikiPage, hex_ids: list[uuid.UUI
         db.add(WikiLink(page_id=p.id, target_type=kind, target_id=i))
     for kind, i in sorted(note_targets - targets, key=str):
         db.add(WikiLink(page_id=p.id, target_type=kind, target_id=i, dm_only=True))
+
+
+def _clean_events(events: list[dict]) -> list[dict]:
+    """Events as stored: every one with an id (kept across edits, so links to them stay put)."""
+    out, seen = [], set()
+    for e in events:
+        eid = str(e.get("id") or uuid.uuid4())
+        if eid in seen:
+            eid = str(uuid.uuid4())
+        seen.add(eid)
+        out.append({"id": eid, "date": e.get("date", ""), "title": e.get("title", ""), "text": e.get("text", ""),
+                    "dm_only": bool(e.get("dm_only"))})
+    return out
 
 
 def _snapshot(db: Session, p: WikiPage) -> dict:
@@ -231,12 +272,15 @@ def _commit(db: Session) -> None:
 def _player_view(p: WikiPage, hex_ids: list) -> tuple | None:
     if p.visibility != PageVisibility.players.value:
         return None
-    return tuple(str(getattr(p, f)) for f in PLAYER_FIELDS if f != "hex_ids") + (tuple(sorted(map(str, hex_ids))),)
+    fields = tuple(str(getattr(p, f)) for f in PLAYER_FIELDS if f not in ("hex_ids", "events"))
+    return fields + (tuple(sorted(map(str, hex_ids))), str(player_events(p)))
 
 
 def _save(db: Session, m: Membership, p: WikiPage, changes: dict, user: User, note: str, creating: bool) -> None:
     before = None if creating else _player_view(p, _hex_ids(db, p))
     hex_ids = changes.pop("hex_ids", None)
+    if "events" in changes:
+        changes["events"] = _clean_events(changes["events"] or [])
     if "parent_id" in changes:
         _check_parent(db, m, None if creating else p, changes["parent_id"])
     if "title" in changes and not creating:

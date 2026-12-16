@@ -25,7 +25,10 @@ export interface Campaign {
   default_starting_gold: number;
   signup_requires_approval: boolean;
   waitlist_policy: "fifo" | "fewest_recent";
+  player_proposals: boolean;
   progression: "xp" | "milestone";
+  stat_roll_formula: string;
+  hp_rolls: boolean;
 }
 
 export interface Member {
@@ -98,6 +101,8 @@ export interface Marker {
   x: number | null;
   y: number | null;
   kind: "settlement" | "dungeon" | "landmark" | "poi" | "party";
+  /** What exactly it is (city, hamlet, cave...): an id in MARKER_SYMBOLS, or null for the kind's icon. */
+  symbol: string | null;
   label: string;
   description: string;
   visibility: Visibility;
@@ -115,6 +120,7 @@ export interface MarkerPlace {
   id: string;
   label: string;
   kind: Marker["kind"];
+  symbol: string | null;
   map_id: string;
   map_name: string;
   map_kind: MapSummary["kind"];
@@ -295,6 +301,20 @@ export interface AttributeDef {
   position: number;
 }
 
+export interface AdventureFieldDef {
+  id: string;
+  key: string;
+  label: string;
+  kind: "text" | "number" | "select" | "boolean";
+  options: string[];
+  min_value: number | null;
+  max_value: number | null;
+  required: boolean;
+  dm_only: boolean;
+  filterable: boolean;
+  position: number;
+}
+
 export interface Ruleset {
   key: string;
   name: string;
@@ -349,6 +369,8 @@ export interface Adventure {
   destination: string;
   vtt_url: string;
   tags: string[];
+  /** Values for the campaign's typed adventure fields. DM-only fields are left out for players. */
+  attributes: Record<string, AttrValue>;
   status: "draft" | "open" | "completed" | "cancelled";
   state: AdventureState;
   publish_at: string | null;
@@ -584,7 +606,16 @@ export interface LootRoll {
   currencies: Record<string, number>;
 }
 
-export type WikiPageType = "npc" | "place" | "faction" | "item" | "lore" | "folder";
+export type WikiPageType = "npc" | "place" | "faction" | "item" | "lore" | "folder" | "timeline";
+
+export interface WikiEvent {
+  id: string;
+  date: string;
+  title: string;
+  text: string;
+  edit_text: string | null;
+  dm_only: boolean;
+}
 export type WikiVisibility = "draft" | "dm" | "players";
 
 export interface WikiSummary {
@@ -612,6 +643,7 @@ export interface WikiPage extends WikiSummary {
   dm_notes: string | null;
   edit_dm_notes: string | null;
   hex_ids: string[];
+  events: WikiEvent[];
   refs: WikiRef[];
   backlinks: WikiSummary[];
   children: WikiSummary[];
@@ -643,6 +675,7 @@ export interface WikiRevision extends WikiRevisionSummary {
     visibility: WikiVisibility;
     parent_id: string | null;
     hex_ids: string[];
+    events?: { date: string; title: string; text: string; dm_only: boolean }[];
   };
 }
 

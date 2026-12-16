@@ -17,7 +17,10 @@ export function CampaignSettings({ c }: { c: Campaign }) {
     default_starting_gold: c.default_starting_gold,
     signup_requires_approval: c.signup_requires_approval,
     waitlist_policy: c.waitlist_policy,
+    player_proposals: c.player_proposals,
     progression: c.progression,
+    stat_roll_formula: c.stat_roll_formula,
+    hp_rolls: c.hp_rolls,
   });
   const save = useAction(() => api.patch(`/campaigns/${c.id}`, s), [["campaign", c.id], ["campaigns"]]);
   const num = (k: keyof typeof s) => (e: React.ChangeEvent<HTMLInputElement>) => setS({ ...s, [k]: +e.target.value });
@@ -78,6 +81,29 @@ export function CampaignSettings({ c }: { c: Campaign }) {
         <input type="checkbox" checked={s.char_auto_approve} onChange={(e) => setS({ ...s, char_auto_approve: e.target.checked })} />
         Approve new characters automatically
       </label>
+      <div className="grid gap-3 text-sm sm:grid-cols-2">
+        <label className="space-y-1">
+          <span className="text-xs font-semibold text-ink-500 uppercase">Ability score roll</span>
+          <input
+            className="input font-mono"
+            placeholder="Empty: don't roll in Marches"
+            maxLength={40}
+            value={s.stat_roll_formula}
+            onChange={(e) => setS({ ...s, stat_roll_formula: e.target.value })}
+          />
+          <span className="text-xs text-ink-500">
+            Rolled six times, once per character. 4d6kh3 is four d6 keeping the highest three; 3d6 and 2d6+6 work too. Leave
+            empty if players use point buy or the standard array.
+          </span>
+        </label>
+        <label className="flex items-start gap-2 pt-5">
+          <input type="checkbox" checked={s.hp_rolls} onChange={(e) => setS({ ...s, hp_rolls: e.target.checked })} />
+          <span>
+            Players roll hit points in Marches for each new level
+            <span className="block text-xs text-ink-500">Rolls are posted to Discord when it's linked.</span>
+          </span>
+        </label>
+      </div>
       <h3 className="pt-2 font-semibold">Adventures</h3>
       <label className="flex items-center gap-2 text-sm">
         <input
@@ -86,6 +112,10 @@ export function CampaignSettings({ c }: { c: Campaign }) {
           onChange={(e) => setS({ ...s, signup_requires_approval: e.target.checked })}
         />
         New adventures need the DM to approve each signup (DMs can change this per adventure)
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={s.player_proposals} onChange={(e) => setS({ ...s, player_proposals: e.target.checked })} />
+        Players can propose adventures for a DM to claim
       </label>
       <label className="block space-y-1 text-sm">
         <span className="text-xs font-semibold text-ink-500 uppercase">When a seat opens, promote from the waitlist</span>

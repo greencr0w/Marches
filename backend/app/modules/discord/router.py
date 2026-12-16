@@ -49,6 +49,8 @@ class DiscordSettings(BaseModel):
     rewards_channel_id: str = Snowflake
     recap_channel_id: str = Snowflake
     market_channel_id: str = Snowflake
+    proposals_channel_id: str = Snowflake
+    rolls_channel_id: str = Snowflake
     ping_role_id: str = Snowflake
     events: bool = False
     role_map: RoleMap = Field(default_factory=RoleMap)

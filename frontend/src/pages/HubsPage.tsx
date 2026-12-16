@@ -336,7 +336,7 @@ const RELATION: Record<HubPage["relation"], string> = {
   about_hex: "On the same hex",
 };
 
-const TYPE_LABEL: Record<string, string> = { npc: "NPC", place: "Place", faction: "Faction", item: "Item", lore: "Lore", folder: "Folder" };
+const TYPE_LABEL: Record<string, string> = { npc: "NPC", place: "Place", faction: "Faction", item: "Item", lore: "Lore", folder: "Folder", timeline: "Timeline" };
 
 /** Wiki pages tied to the hub: its own page, the NPCs and factions it mentions, pages about it. */
 function HubWiki({ c, h }: { c: Campaign; h: Hub }) {

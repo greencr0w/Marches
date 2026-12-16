@@ -1,8 +1,10 @@
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+from app.modules.maps.symbols import SYMBOL_KIND
 
 VisibilityT = Literal["unknown", "revealed", "dm_only"]
 
@@ -120,6 +122,16 @@ class CellOut(BaseModel):
 
 
 MarkerKindT = Literal["settlement", "dungeon", "landmark", "poi", "party"]
+
+
+def _check_symbol(v: str | None) -> str | None:
+    if v is not None and v not in SYMBOL_KIND:
+        raise ValueError(f"Unknown marker symbol {v!r}")
+    return v
+
+
+# A symbol (city, cave, shrine...) picks the icon and size; it also sets the marker's kind.
+SymbolT = Annotated[str | None, AfterValidator(_check_symbol)]
 Fraction = Field(default=None, ge=0, le=1)
 
 
@@ -130,6 +142,7 @@ class MarkerIn(BaseModel):
     x: float | None = Fraction
     y: float | None = Fraction
     kind: MarkerKindT = "poi"
+    symbol: SymbolT = None
     label: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=10000)
     visibility: VisibilityT = "unknown"
@@ -140,6 +153,7 @@ class MarkerIn(BaseModel):
 
 class MarkerPatch(BaseModel):
     kind: MarkerKindT | None = None
+    symbol: SymbolT = None
     label: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=10000)
     visibility: VisibilityT | None = None
@@ -162,6 +176,7 @@ class MarkerOut(BaseModel):
     x: float | None
     y: float | None
     kind: str
+    symbol: str | None = None
     label: str
     description: str
     visibility: VisibilityT
@@ -179,6 +194,7 @@ class MarkerPlace(BaseModel):
     id: uuid.UUID
     label: str
     kind: str
+    symbol: str | None = None
     map_id: uuid.UUID
     map_name: str
     map_kind: Literal["hex", "image"]
