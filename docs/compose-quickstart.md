@@ -46,6 +46,11 @@ DISCORD_GUILD_ID=
 ```
 <!-- quickstart:single-env:end -->
 
+- Keep the `image:` lines as they are (`ghcr.io/greencr0w/marches-*:${MARCHES_VERSION}`). The tags
+  that exist are `edge`, `sha-<7-char commit>` and release numbers; there is no `main-<commit>` tag.
+- While the ghcr packages are private, the server must be signed in to ghcr. In Komodo, add a
+  registry account for `ghcr.io` (your GitHub user and a token with `read:packages`) and pick it as
+  the stack's image registry account. Otherwise pulls fail with "pull access denied".
 - Replace the three `replace-with-...` values with real random ones: `openssl rand -hex 24`,
   `openssl rand -hex 64` and `openssl rand -hex 32`. Don't change `POSTGRES_PASSWORD` after the
   first deploy: the database keeps the first one.
