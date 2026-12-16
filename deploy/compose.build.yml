@@ -1,0 +1,249 @@
+# Marches in ONE compose file, BUILT FROM SOURCE on the server: for a Komodo stack (or Portainer) that
+# clones this repository and runs `docker compose` in it. Same services as compose.single.yml; the only
+# difference is that the backend, frontend and Discord bot images are built from the clone instead of
+# pulled from ghcr, so no registry account is needed.
+#
+#   - Komodo: Git-backed stack on this repo, Run Directory `deploy`, File Paths `compose.build.yml`.
+#     Every deploy rebuilds from the commit Komodo cloned.
+#   - `pull_policy: build` on the built services makes `docker compose pull` (which Komodo runs before
+#     `up`) skip them instead of failing with "pull access denied", and makes `up` build them.
+#   - The one-shot marches-admin service creates the site admin (MARCHES_ADMIN_USER) on first start.
+#   - Kept working by CI: .github/scripts/check-compose-single.sh builds and starts this file too, and
+#     fails if its services drift from compose.single.yml.
+#
+# Environment: the same block as compose.single.yml (docs/compose-quickstart.md), where
+# MARCHES_VERSION is only the tag given to the locally built images (e.g. local, or the commit).
+
+name: marches
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql+psycopg://marches:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@marches-db:5432/marches
+  REDIS_URL: redis://marches-redis:6379/0
+  STORAGE_PATH: /app/storage
+  PUBLIC_URL: https://${MARCHES_DOMAIN:?set MARCHES_DOMAIN}
+  SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
+  BOT_API_TOKEN: ${BOT_API_TOKEN:?set BOT_API_TOKEN}
+  DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+  DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+
+x-backend: &backend
+  image: marches-backend:${MARCHES_VERSION:-local}
+  build:
+    context: ../backend
+  pull_policy: build
+  restart: unless-stopped
+  environment: *app-env
+  volumes:
+    - storage:/app/storage
+  depends_on:
+    marches-db:
+      condition: service_healthy
+    marches-redis:
+      condition: service_healthy
+  networks: [internal, egress]
+
+services:
+  marches-frontend:
+    image: marches-frontend:${MARCHES_VERSION:-local}
+    build:
+      context: ../frontend
+    pull_policy: build
+    container_name: marches-frontend
+    restart: unless-stopped
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks: [proxy]
+
+  marches-api:
+    <<: *backend
+    container_name: marches-api
+    # Applies pending migrations (under a lock), then serves the API.
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips "*"
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    networks: [internal, egress, proxy]
+
+  # One-shot: creates the local site admin if it doesn't exist yet, then exits 0.
+  marches-admin:
+    <<: *backend
+    container_name: marches-admin
+    restart: "no"
+    environment:
+      <<: *app-env
+      MARCHES_ADMIN_USER: ${MARCHES_ADMIN_USER:?set MARCHES_ADMIN_USER}
+      MARCHES_ADMIN_PASSWORD: ${MARCHES_ADMIN_PASSWORD:?set MARCHES_ADMIN_PASSWORD}
+    command:
+      - sh
+      - -c
+      - printf '%s\n' "$$MARCHES_ADMIN_PASSWORD" | python -m app.cli create-admin "$$MARCHES_ADMIN_USER" --password-stdin --if-missing
+    volumes: []
+    depends_on:
+      marches-api:
+        condition: service_healthy  # schema is migrated
+
+  marches-worker:
+    <<: *backend
+    container_name: marches-worker
+    # Explicit concurrency: Celery's default is one process per CPU core.
+    command: ["celery", "-A", "app.worker", "worker", "--concurrency=2", "--loglevel=INFO"]
+    mem_limit: 1g
+    depends_on:
+      marches-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.worker inspect ping -d celery@$$HOSTNAME --timeout 10 | grep -q pong"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 60s
+
+  marches-scheduler:
+    <<: *backend
+    container_name: marches-scheduler
+    command: ["celery", "-A", "app.worker", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    mem_limit: 256m
+    volumes: []
+    depends_on:
+      marches-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.cli", "check-heartbeat", "publish_due"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+
+  marches-discord-bot:
+    image: marches-discord-bot:${MARCHES_VERSION:-local}
+    build:
+      context: ../discord_bot
+    pull_policy: build
+    container_name: marches-discord-bot
+    restart: unless-stopped
+    environment:
+      MARCHES_API_URL: http://marches-api:8000/api
+      BOT_API_TOKEN: ${BOT_API_TOKEN}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time()-os.path.getmtime('/tmp/marches-bot-alive')<180 else 1)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      marches-api:
+        condition: service_healthy
+    networks: [internal, egress]
+
+  marches-db:
+    image: postgis/postgis:17-3.5
+    container_name: marches-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: marches
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: marches
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "effective_cache_size=2GB", "-c", "max_connections=50"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    mem_limit: 2g
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marches -d marches"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [internal]
+
+  marches-redis:
+    image: redis:7.4-alpine
+    container_name: marches-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [internal]
+
+  # Daily pg_dump + uploads tarball into ./backups (next to this file). Copy them off the server.
+  marches-backup:
+    image: postgis/postgis:17-3.5
+    container_name: marches-backup
+    restart: unless-stopped
+    environment:
+      PGHOST: marches-db
+      PGUSER: marches
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: marches
+      KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_AT: ${BACKUP_AT:-03:30}
+      TZ: ${BACKUP_TZ:-Europe/London}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        run() {
+          ts=$$(date +%Y-%m-%d_%H%M)
+          if pg_dump -Fc -f /backups/marches-db-$$ts.dump.part \
+             && pg_restore --list /backups/marches-db-$$ts.dump.part > /dev/null \
+             && mv /backups/marches-db-$$ts.dump.part /backups/marches-db-$$ts.dump \
+             && tar -czf /backups/marches-storage-$$ts.tar.gz -C /storage . ; then
+            touch /backups/LAST_OK && echo "backup ok $$ts"
+          else
+            rm -f /backups/*.part; echo "BACKUP FAILED $$ts" >&2
+          fi
+          find /backups -type f -name 'marches-*' -mtime +$$KEEP_DAYS -delete
+        }
+        [ -f /backups/LAST_OK ] || run
+        while true; do
+          now=$$(date +%s); target=$$(date -d "$$BACKUP_AT" +%s)
+          [ $$target -le $$now ] && target=$$((target + 86400))
+          sleep $$((target - now))
+          run
+        done
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /backups/LAST_OK -mmin -1560 2>/dev/null)\""]
+      interval: 10m
+      timeout: 10s
+      retries: 1
+      start_period: 10m
+    volumes:
+      - ./backups:/backups
+      - storage:/storage:ro
+    mem_limit: 256m
+    depends_on:
+      marches-db:
+        condition: service_healthy
+    networks: [internal]
+
+networks:
+  internal:
+    internal: true   # Postgres and Redis: no route in or out
+  egress: {}         # outbound internet (Discord, D&D Beyond)
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?set PROXY_NETWORK to your reverse proxy's Docker network}
+
+volumes:
+  postgres_data:
+  redis_data:
+  storage:

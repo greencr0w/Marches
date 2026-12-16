@@ -73,3 +73,9 @@ jobs:
 
       - name: One compose file (Komodo style), then sign in
         run: .github/scripts/check-compose-single.sh
+
+      - name: One compose file built from source (Komodo building from its clone), then sign in
+        env:
+          QUICKSTART_FILE: compose.build.yml
+          QUICKSTART_VERSION: ci
+        run: .github/scripts/check-compose-single.sh

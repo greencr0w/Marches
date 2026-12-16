@@ -63,6 +63,18 @@ DISCORD_GUILD_ID=
   in Marches stays changed.
 - Uploads live in the `storage` volume. Daily backups go to `./backups` next to the compose file.
 
+### Building from source instead (Komodo builds from its clone)
+
+If Komodo clones this repository and builds the images on the server, use
+[`deploy/compose.build.yml`](../deploy/compose.build.yml) instead: a Git-backed stack on this repo
+with **Run Directory** `deploy` and **File Paths** `compose.build.yml`, and the same Environment
+block as above (`MARCHES_VERSION` is then only the tag given to the local images, e.g. `local`).
+It is the same stack, except that the backend, frontend and bot have `build:` and
+`pull_policy: build`, so Komodo's `docker compose pull` skips them instead of failing with "pull
+access denied", and every deploy rebuilds from the cloned commit. No ghcr account is needed. It
+has the same one-shot `marches-admin` service that creates Fred. CI builds and starts this file on
+every pull request too, and fails if it drifts from `compose.single.yml`.
+
 **SWAG**: copy [`deploy/swag/marches.subdomain.conf`](../deploy/swag/marches.subdomain.conf) into
 SWAG's `nginx/proxy-confs/` folder (its `server_name marches.*` matches `marches.horan-hive.co.uk`),
 make sure the certificate covers that subdomain, and reload SWAG. Then open the site, choose

@@ -6,7 +6,7 @@ minimum: 2 vCPU, 4 GB RAM, 40 GB SSD. Expected steady use is under 2 GB RAM.
 ## Quick start (any server)
 
 Copy-paste version with a site admin, checked by CI on every change: [docs/compose-quickstart.md](../docs/compose-quickstart.md).
-For Komodo or Portainer (one compose file plus an environment block, no scripts) use `compose.single.yml`, described there too.
+For Komodo or Portainer (one compose file plus an environment block, no scripts) use `compose.single.yml` (pulls images from ghcr) or `compose.build.yml` (builds them from a clone of this repo, `pull_policy: build`), both described there too.
 Until a release newer than 0.1.0 exists, use `MARCHES_VERSION=edge` (latest `main`): 0.1.0 is far behind.
 
 ```sh
