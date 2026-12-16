@@ -27,6 +27,7 @@ class CampaignPatch(BaseModel):
     progression: Literal["xp", "milestone"] | None = None
     signup_requires_approval: bool | None = None
     waitlist_policy: Literal["fifo", "fewest_recent"] | None = None
+    player_proposals: bool | None = None
     stat_roll_formula: str | None = Field(default=None, max_length=40)
     hp_rolls: bool | None = None
 
@@ -64,6 +65,7 @@ class CampaignOut(BaseModel):
     progression: str
     signup_requires_approval: bool
     waitlist_policy: str
+    player_proposals: bool
     stat_roll_formula: str
     hp_rolls: bool
 

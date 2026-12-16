@@ -51,9 +51,11 @@ class Campaign(IdMixin, TimestampMixin, Base):
     signup_requires_approval: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # fifo = first come first served; fewest_recent = fewest sessions in the last 30 days, then first come
     waitlist_policy: Mapped[str] = mapped_column(String(20), default="fifo", server_default="fifo")
+    # Players may propose adventures for a DM to claim.
+    player_proposals: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
     # Discord settings (ids as strings): guild_id, adventure_forum_id, character_forum_id,
-    # rewards_channel_id, recap_channel_id, rolls_channel_id, ping_role_id, events (bool), role_map {role: discord role id}.
+    # rewards_channel_id, recap_channel_id, proposals_channel_id, rolls_channel_id, ping_role_id, events (bool), role_map {role: discord role id}.
     discord: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
 
     members: Mapped[list["CampaignMember"]] = relationship(back_populates="campaign", cascade="all, delete-orphan")

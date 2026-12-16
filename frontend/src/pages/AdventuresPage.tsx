@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { AdventureFieldChips, AdventureFieldFilters, fieldFilters } from "../components/AdventureFields";
+import { ProposalsView } from "../components/Proposals";
 import { AdventureStateBadge, Empty, SignupBadge } from "../components/ui";
 import { type AdventureFilter, useAdventureFields, useAdventures, useMembers } from "../lib/queries";
 import { sessionTime } from "../lib/time";
@@ -12,6 +13,8 @@ export default function AdventuresPage() {
   const [f, setF] = useState<AdventureFilter>({ when: "upcoming" });
   const [ff, setFf] = useState<Record<string, string>>({});
   const fields = useAdventureFields(c.id).data ?? [];
+  const [params, setParams] = useSearchParams();
+  const proposals = params.get("tab") === "proposals";
   const advs = useAdventures(c.id, { ...f, attr: fieldFilters(fields, ff) });
   const dms = (useMembers(c.id).data ?? []).filter((m) => m.role !== "player");
   const tags = [...new Set((advs.data ?? []).flatMap((a) => a.tags))].sort();
@@ -20,10 +23,23 @@ export default function AdventuresPage() {
     <div className="mx-auto max-w-5xl space-y-4 p-4">
       <div className="flex flex-wrap items-center gap-2">
         {(["upcoming", "past"] as const).map((w) => (
-          <button key={w} className={`btn ${f.when === w ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`} onClick={() => setF({ ...f, when: w })}>
+          <button
+            key={w}
+            className={`btn ${!proposals && f.when === w ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`}
+            onClick={() => {
+              setF({ ...f, when: w });
+              if (proposals) setParams({});
+            }}
+          >
             {w === "upcoming" ? "Upcoming" : "Past"}
           </button>
         ))}
+        <button
+          className={`btn ${proposals ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`}
+          onClick={() => setParams({ tab: "proposals" })}
+        >
+          Proposals
+        </button>
         <Link className="btn" to={`/c/${c.id}/availability`}>
           Availability
         </Link>
@@ -39,6 +55,10 @@ export default function AdventuresPage() {
           </>
         )}
       </div>
+      {proposals ? (
+        <ProposalsView c={c} />
+      ) : (
+      <>
       <div className="flex flex-wrap gap-2 text-sm">
         <input className="input w-44" placeholder="Search titles…" value={f.q ?? ""} onChange={(e) => setF({ ...f, q: e.target.value })} />
         <input className="input w-28" type="number" min={1} max={20} placeholder="Level" value={f.level ?? ""} onChange={(e) => setF({ ...f, level: e.target.value })} />
@@ -68,6 +88,8 @@ export default function AdventuresPage() {
           <AdventureCard key={a.id} a={a} cid={c.id} />
         ))}
       </div>
+      </>
+      )}
     </div>
   );
 }
