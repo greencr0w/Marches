@@ -15,7 +15,8 @@ keeps campaign roles in step, posts adventures to a forum, sends DMs with button
 3. **Bot** page:
    - Choose **Reset Token**, copy it into `DISCORD_BOT_TOKEN`.
    - Leave every **Privileged Gateway Intent** off. Marches doesn't need them.
-   - Turn **Public Bot** off, so only you can add it to servers.
+   - Turn **Public Bot** off, so only you can add it to servers. Discord refuses this while the
+     **Installation** page's **Install Link** is set, so set that to **None** first.
 4. In Discord itself, turn on **Developer Mode** (User Settings → Advanced) so you can right-click
    servers, channels and roles and choose **Copy ID**. Put your server's id in `DISCORD_GUILD_ID`:
    slash commands then appear at once instead of after up to an hour.
