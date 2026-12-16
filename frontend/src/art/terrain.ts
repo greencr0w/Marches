@@ -1,7 +1,7 @@
 // Woodcut terrain art for the hex map. Built-in tiles (seeded in migration 0002) get art
 // by key; custom tiles without an uploaded image fall back to their category's art, and
 // tiles in an unknown category keep their glyph.
-import type { Marker, Tile } from "../lib/types";
+import type { Tile } from "../lib/types";
 import type { GameIcon } from "./gameIcons.generated";
 
 /** Engraved texture laid over the hex fill. Patterns live in MapArtDefs. */
@@ -65,14 +65,6 @@ export function terrainArt(t: Pick<Tile, "key" | "category" | "glyph" | "campaig
   const cat = CATEGORY_ART[t.category];
   return { hatch: cat?.hatch ?? null, icon: t.glyph || !cat ? null : cat.icon, count: 1 };
 }
-
-export const MARKER_ART: Record<Marker["kind"], GameIcon> = {
-  settlement: "village",
-  dungeon: "dungeon-gate",
-  landmark: "stone-tower",
-  poi: "position-marker",
-  party: "campfire",
-};
 
 /** How much of a tile's colour shows through the theme's map colour (see terrainFill).
  *  Mirrored as --map-wash in index.css; a test keeps the two in step. */
