@@ -2,7 +2,7 @@
 // by key; custom tiles without an uploaded image fall back to their category's art, and
 // tiles in an unknown category keep their glyph. Built-in tiles with a painted image in
 // ./tiles (named by tile key) show that instead of the woodcut texture and icon.
-import type { Marker, Tile } from "../lib/types";
+import type { Tile } from "../lib/types";
 import type { GameIcon } from "./gameIcons.generated";
 
 /** Engraved texture laid over the hex fill. Patterns live in MapArtDefs. */
@@ -40,7 +40,7 @@ export const TILE_ART: Record<string, TerrainArt> = {
   town: { icon: "tower-flag", hatch: "cross" },
   ruins: { icon: "castle-ruins", hatch: "cross" },
   dungeon: { icon: "dungeon-gate", hatch: "cross" },
-  // River tiles (migration 0023): painted art below; this is only the fallback.
+  // River tiles (migration 0024): painted art below; this is only the fallback.
   "river-plains": { icon: "waves", hatch: "grass" },
   "river-forest": { icon: "waves", hatch: "dots" },
   "river-hills": { icon: "waves", hatch: "arcs" },
@@ -91,14 +91,6 @@ export function terrainArt(t: Pick<Tile, "key" | "category" | "glyph" | "campaig
   const cat = CATEGORY_ART[t.category];
   return { hatch: cat?.hatch ?? null, icon: t.glyph || !cat ? null : cat.icon, count: 1, image: null };
 }
-
-export const MARKER_ART: Record<Marker["kind"], GameIcon> = {
-  settlement: "village",
-  dungeon: "dungeon-gate",
-  landmark: "stone-tower",
-  poi: "position-marker",
-  party: "campfire",
-};
 
 /** How much of a tile's colour shows through the theme's map colour (see terrainFill).
  *  Mirrored as --map-wash in index.css; a test keeps the two in step. */
