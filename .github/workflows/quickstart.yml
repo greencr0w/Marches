@@ -1,0 +1,81 @@
+# Keeps docs/compose-quickstart.md true against a real Docker Compose stack, both ways it describes:
+#   install.sh + create-admin, and deploy/compose.single.yml + its environment block (Komodo style).
+# Each creates the site admin "Fred" and must then sign in as Fred.
+#   Pull requests:          images built from the PR, so a change that breaks the doc fails here.
+#   After Images on main:   the images just published to ghcr (sha-<commit>, the same build as :edge).
+#   Weekly + by hand:       :edge, to catch drift in the third-party images (Postgres, Redis, Caddy).
+name: Compose quick start
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "discord_bot/**"
+      - "deploy/**"
+      - "docs/compose-quickstart.md"
+      - ".github/scripts/check-compose-*.sh"
+      - ".github/workflows/quickstart.yml"
+  workflow_run:
+    workflows: [Images]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: quickstart-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  quickstart:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || '' }}
+
+      - name: Build images from this pull request
+        if: github.event_name == 'pull_request'
+        run: |
+          docker build -q -t ghcr.io/greencr0w/marches-backend:ci backend
+          docker build -q -t ghcr.io/greencr0w/marches-frontend:ci frontend
+          docker build -q -t ghcr.io/greencr0w/marches-discord-bot:ci discord_bot
+
+      - name: Sign in to ghcr (the packages may be private)
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pick the image tag
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          case "$EVENT" in
+            pull_request) echo "QUICKSTART_VERSION=ci" >> "$GITHUB_ENV"; echo "SKIP_PULL=1" >> "$GITHUB_ENV" ;;
+            workflow_run) echo "QUICKSTART_VERSION=sha-${RUN_SHA:0:7}" >> "$GITHUB_ENV" ;;
+            *)            echo "QUICKSTART_VERSION=edge" >> "$GITHUB_ENV" ;;
+          esac
+
+      - name: Install script, then create-admin, then sign in
+        run: .github/scripts/check-compose-quickstart.sh
+
+      - name: One compose file (Komodo style), then sign in
+        run: .github/scripts/check-compose-single.sh
+
+      - name: One compose file built from source (Komodo building from its clone), then sign in
+        env:
+          QUICKSTART_FILE: compose.build.yml
+          QUICKSTART_VERSION: ci
+        run: .github/scripts/check-compose-single.sh
