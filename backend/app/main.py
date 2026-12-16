@@ -12,6 +12,7 @@ from app.core.events import _client as _redis_client
 from app.core.observability import install as install_observability
 from app.core.observability import setup_logging
 from app.core.security import csrf_ok
+from app.modules.adventures.attributes import router as adventure_fields_router
 from app.modules.adventures.router import router as adventures_router
 from app.modules.campaigns.router import router as campaigns_router
 from app.modules.catchup.router import router as catchup_router
@@ -26,6 +27,7 @@ from app.modules.economy.trades import router as trades_router
 from app.modules.export.router import router as export_router
 from app.modules.hubs.outcomes import router as outcomes_router
 from app.modules.hubs.router import router as hubs_router
+from app.modules.imports.router import router as import_router
 from app.modules.journals.router import router as journal_router
 from app.modules.ledger.router import router as ledger_router
 from app.modules.maps.router import router as maps_router
@@ -97,9 +99,11 @@ def rulesets() -> list[dict]:
 
 
 for r in (
-    auth_router, campaigns_router, characters_router, rolls_router, sheets_router, adventures_router, maps_router, sketches_router,
+    auth_router, campaigns_router, characters_router, rolls_router, sheets_router, adventures_router, adventure_fields_router,
+    maps_router, sketches_router,
     journal_router, media_router, notifications_router, ledger_router, economy_router, shops_router, trades_router,
     discord_router, bot_router, hubs_router, outcomes_router, wiki_router, catchup_router, export_router,
+    import_router,
 ):
     api.include_router(r)
 
