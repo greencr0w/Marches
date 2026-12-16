@@ -45,6 +45,8 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   characters that skip it. Statuses: active, retired, deceased, missing; nothing approved is ever
   deleted. Level comes from the ruleset's XP ladder (D&D 5e 2014), or from milestone levels the DM
   hands out, per campaign; both are always recorded so a campaign can switch.
+  New characters can **roll ability scores and hit points** in the app (4d6 drop lowest by default,
+  formula set per campaign); every roll is kept, DMs can void one, and rolls are posted to Discord.
   **D&D Beyond import**: paste a public sheet link (or the sheet's JSON) to fill in a new character;
   refreshing later shows a diff, and changes to level, class or magic items wait for a DM. Players
   can hide parts of their sheet (abilities, spells, coin, inventory...) from other players, never from DMs.
@@ -57,6 +59,9 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   when a seat opens, first come first served or whoever has played least in the last 30 days.
   DMs see a fairness column (new player, last played, sessions this month), mark attendance when
   the adventure is done, and can check a weekly **availability heatmap**.
+  Admins can add **typed adventure fields** (danger level, region...: number, choice, yes/no or
+  text, optionally required or DM-only) and players filter the board by them. Players can
+  **propose adventures** that others mark interest in and a DM claims and turns into a real one.
 - **Rewards ledger**: every change to XP, gold or a custom currency is an entry with a reason,
   an author and (for rewards) the adventure it came from. After a session the DM hands out rewards
   to everyone who attended in one form, with extras per character; levels follow from XP.
@@ -68,7 +73,7 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   reschedules, rewards and a reminder 30 minutes before a session. Players can opt in to hear
   about new adventures that one of their characters qualifies for.
 - **World map**: a hex grid (pointy- or flat-top, axial coordinates) where DMs place
-  terrain tiles from a library, rotate them, and keep them fogged, revealed or DM-only.
+  painted terrain tiles (including river pieces) from a library, rotate them, and keep them fogged, revealed or DM-only.
   Bulk reveal after a session; points of interest with their own visibility; DM notes per hex;
   custom tiles with uploaded art (PNG, JPEG, WebP). Players see only what has been revealed,
   with a ring of fog around it. "See what players see" lets a DM check before revealing.
@@ -77,6 +82,7 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   there are **picture maps** (an uploaded regional map or city plan with pins), close-ups linked to
   a hex, a party marker, and markers that link to wiki pages, other maps or chronicle entries.
   Save the map as a picture (players' version or DM's), share links to a hex, and a compass rose.
+  Map markers have symbols for settlements by size (hamlet to city), caves, lairs and landmarks.
 - **Chronicle**: players submit session notes, which stay private until a DM approves them.
   DMs publish official recaps (canon) and keep DM-only notes. Entries can be linked to hexes,
   so clicking a hex shows what has been written about it.
@@ -88,6 +94,7 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   hexes, and are searchable. Every save keeps a revision that DMs can compare and restore. A
   connections graph shows which pages link to which. Export the wiki and chronicle as an
   Obsidian vault (Markdown, only what you can see), and characters as a CSV spreadsheet.
+  **Timeline pages** list dated in-world events (in the world's own calendar), some DM-only.
 - **Catch-up**: "since you were last here" on the dashboard and a Catch up page with sessions
   played, new chronicle entries, newly explored hexes, wiki updates, new adventures and your
   rewards. Switch to "since my character last played" or "around a place" (hexes within a
@@ -104,6 +111,12 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   handed out with rewards, **shops** (per hub, hidden until the hub is found) with stock and prices,
   and **player-to-player trades** that both sides confirm. Every purchase, sale and trade is one
   transaction that a DM can reverse as a whole; balances can't go below zero, even with two tabs open.
+- **Statistics**: a page for every member with sessions per month, DMs by sessions run, players
+  and characters by sessions played, characters by level and class, hexes explored and rewards
+  handed out (campaign-wide sums only, so balances stay private).
+- **Import and API**: import a westmarches.games export (characters, adventures, reward history,
+  wiki) with a preview before anything is written; members can create **API keys** for their own
+  tools (read-only, or allowed to post rewards when a DM grants it). See `docs/api.md`.
 - **Live updates** over WebSockets: a reveal appears on players' screens without a reload.
 - **Themes**: six colour themes (Parchment, Frost, Verdant, Arcane, Ember, Tide), each in
   light and dark, or following the device's setting. Chosen from the header and saved per browser.
@@ -139,13 +152,9 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 8. **Production release**: security review, load and restore tests, documentation *(in progress:
    Docker Compose quick start and CI are done)*
 
-Smaller gaps against other West Marches tools, in review or not started:
-
-- Typed adventure fields such as danger level or region, filterable on the board *(in review)*
-- Import from a westmarches.games export *(in review)*
-- Map symbols for settlements of different sizes, caves, lairs and landmarks *(in review)*
-- Not started: a timeline page type in the wiki, stat and HP rolling for new characters,
-  player-proposed adventures, campaign statistics, and API keys for your own tools
+The smaller gaps against other West Marches tools (typed adventure fields, westmarches.games
+import, map symbols, wiki timeline pages, stat and HP rolls, player-proposed adventures, statistics,
+API keys) are done. The westmarches.games import still needs checking against a real export.
 
 Battle maps and combat stay in your VTT. Marches is for the world between sessions.
 
