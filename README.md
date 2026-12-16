@@ -26,8 +26,9 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 | ![Handing out rewards after a session](docs/screenshots/dm-rewards.png) | ![Linking a campaign to a Discord server](docs/screenshots/discord-settings.png) |
 | *After a session the DM rewards everyone who attended in one go.* | *Admins link a Discord server: forums, channels and roles to sync.* |
 
-> Status: early development. Milestones 1 and 2 of the [roadmap](#roadmap) are done,
-> plus working prototypes of the map and the chronicle. Not yet tested against a live Discord server.
+> Status: feature-complete for running a West Marches campaign and in testing before a first
+> production release. See the [roadmap](#roadmap) for what's done and what's next. The Discord bot
+> and D&D Beyond import have not yet been tested against a live Discord server or a real sheet.
 
 ## What works today
 
@@ -42,7 +43,13 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   New characters wait for DM approval (or are approved automatically, per campaign). Starting XP
   and gold lock on approval. Each player has a configurable character limit; DMs can add placeholder
   characters that skip it. Statuses: active, retired, deceased, missing; nothing approved is ever
-  deleted. Level comes from the ruleset's XP ladder (D&D 5e 2014).
+  deleted. Level comes from the ruleset's XP ladder (D&D 5e 2014), or from milestone levels the DM
+  hands out, per campaign; both are always recorded so a campaign can switch.
+  New characters can **roll ability scores and hit points** in the app (4d6 drop lowest by default,
+  formula set per campaign); every roll is kept, DMs can void one, and rolls are posted to Discord.
+  **D&D Beyond import**: paste a public sheet link (or the sheet's JSON) to fill in a new character;
+  refreshing later shows a diff, and changes to level, class or magic items wait for a DM. Players
+  can hide parts of their sheet (abilities, spells, coin, inventory...) from other players, never from DMs.
 - **Adventures and signups**: DMs post adventures with a time (entered in the campaign's time
   zone, shown to each player in theirs too), length, seats, level range, starting hex, destination,
   tags and a game-table link that only the party sees. Publish now, at a set time, or keep as a
@@ -52,6 +59,9 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   when a seat opens, first come first served or whoever has played least in the last 30 days.
   DMs see a fairness column (new player, last played, sessions this month), mark attendance when
   the adventure is done, and can check a weekly **availability heatmap**.
+  Admins can add **typed adventure fields** (danger level, region...: number, choice, yes/no or
+  text, optionally required or DM-only) and players filter the board by them. Players can
+  **propose adventures** that others mark interest in and a DM claims and turns into a real one.
 - **Rewards ledger**: every change to XP, gold or a custom currency is an entry with a reason,
   an author and (for rewards) the adventure it came from. After a session the DM hands out rewards
   to everyone who attended in one form, with extras per character; levels follow from XP.
@@ -63,11 +73,16 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   reschedules, rewards and a reminder 30 minutes before a session. Players can opt in to hear
   about new adventures that one of their characters qualifies for.
 - **World map**: a hex grid (pointy- or flat-top, axial coordinates) where DMs place
-  terrain tiles from a library, rotate them, and keep them fogged, revealed or DM-only.
+  painted terrain tiles (including river pieces) from a library, rotate them, and keep them fogged, revealed or DM-only.
   Bulk reveal after a session; points of interest with their own visibility; DM notes per hex;
   custom tiles with uploaded art (PNG, JPEG, WebP). Players see only what has been revealed,
   with a ring of fog around it. "See what players see" lets a DM check before revealing.
   Pan, zoom and pinch work on desktop and phone.
+  Players can sketch their own cartography on explored hexes for a DM to accept. Besides hex maps
+  there are **picture maps** (an uploaded regional map or city plan with pins), close-ups linked to
+  a hex, a party marker, and markers that link to wiki pages, other maps or chronicle entries.
+  Save the map as a picture (players' version or DM's), share links to a hex, and a compass rose.
+  Map markers have symbols for settlements by size (hamlet to city), caves, lairs and landmarks.
 - **Chronicle**: players submit session notes, which stay private until a DM approves them.
   DMs publish official recaps (canon) and keep DM-only notes. Entries can be linked to hexes,
   so clicking a hex shows what has been written about it.
@@ -79,12 +94,29 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   hexes, and are searchable. Every save keeps a revision that DMs can compare and restore. A
   connections graph shows which pages link to which. Export the wiki and chronicle as an
   Obsidian vault (Markdown, only what you can see), and characters as a CSV spreadsheet.
+  **Timeline pages** list dated in-world events (in the world's own calendar), some DM-only.
 - **Catch-up**: "since you were last here" on the dashboard and a Catch up page with sessions
   played, new chronicle entries, newly explored hexes, wiki updates, new adventures and your
   rewards. Switch to "since my character last played" or "around a place" (hexes within a
   radius). A timeline lists sessions and recaps by day, and each session has a summary page
   (party, recaps linked to it, hexes revealed, rewards). Chronicle entries can be tied to the
   session they describe. Everything follows the same visibility rules as the rest of the app.
+- **Hubs**: hub towns with their own DMs, quests and rumours. A hub is discovered when its hex is
+  revealed (or by hand), and adventures can be **gated** behind a hub, a revealed hex, a known
+  rumour or a quest (started or done), so players only see what their parties have found. After a
+  session the DM records what changed in the world (hexes revealed, hubs found, rumours learned,
+  quests advanced, NPCs met) in one form, and it shows on the session summary. Each hub can have
+  its own wiki pages.
+- **Economy**: an item catalogue, character inventories (shared party stashes too), loot tables
+  handed out with rewards, **shops** (per hub, hidden until the hub is found) with stock and prices,
+  and **player-to-player trades** that both sides confirm. Every purchase, sale and trade is one
+  transaction that a DM can reverse as a whole; balances can't go below zero, even with two tabs open.
+- **Statistics**: a page for every member with sessions per month, DMs by sessions run, players
+  and characters by sessions played, characters by level and class, hexes explored and rewards
+  handed out (campaign-wide sums only, so balances stay private).
+- **Import and API**: import a westmarches.games export (characters, adventures, reward history,
+  wiki) with a preview before anything is written; members can create **API keys** for their own
+  tools (read-only, or allowed to post rewards when a DM grants it). See `docs/api.md`.
 - **Live updates** over WebSockets: a reveal appears on players' screens without a reload.
 - **Themes**: six colour themes (Parchment, Frost, Verdant, Arcane, Ember, Tide), each in
   light and dark, or following the device's setting. Chosen from the header and saved per browser.
@@ -107,12 +139,22 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 1. **Foundations**: sign-in, campaigns, roles, audit log *(done)*
 2. **Characters and sessions**: characters, adventures, signups and waitlists, rewards ledger,
    Discord integration *(done)*
-3. **Journals and knowledge**: catch-up views, search, links to NPCs and places *(started)*
-4. **World maps**: tile placement, fog of war, progressive reveal *(started)*; regional image maps, annotations, imports
-5. **Hubs and world**: hub towns with their own DMs, NPCs, factions, quests, rumours
-6. **Economy and downtime**: item catalogue, merchants, trades, crafting (the currency ledger is done)
-7. **Integrations**: D&D Beyond where possible, VTT links, optional AI summaries, more rulesets
-8. **Production release**: security review, load and restore tests, documentation
+3. **Journals and knowledge**: chronicle, world wiki with revisions and a connections graph,
+   catch-up views, session summaries, timeline, Obsidian export *(done)*
+4. **World maps**: tiles, fog of war, progressive reveal, player cartography, picture maps,
+   close-ups, links to the wiki, map export *(done)*
+5. **Hubs and world**: hub towns with their own DMs, quests, rumours, adventure gating, recording
+   world changes after a session *(done)*
+6. **Economy and downtime**: item catalogue, inventories, loot, shops, trades *(done)*; crafting and
+   downtime activities *(not started)*
+7. **Integrations**: D&D Beyond sheet import *(done, untested against a real sheet)*; still to do:
+   PDF sheet upload, scheduled sheet refresh, other sheet providers, optional AI summaries, more rulesets
+8. **Production release**: security review, load and restore tests, documentation *(in progress:
+   Docker Compose quick start and CI are done)*
+
+The smaller gaps against other West Marches tools (typed adventure fields, westmarches.games
+import, map symbols, wiki timeline pages, stat and HP rolls, player-proposed adventures, statistics,
+API keys) are done. The westmarches.games import still needs checking against a real export.
 
 Battle maps and combat stay in your VTT. Marches is for the world between sessions.
 
@@ -126,7 +168,9 @@ Ships as three Docker images on ghcr.io and runs behind any reverse proxy (a SWA
 ```
 backend/        FastAPI + SQLAlchemy + Alembic (modular monolith)
   app/core/       config, db, sessions/CSRF, permissions, audit, live events
-  app/modules/    users, campaigns, maps, journals, media
+  app/modules/    users, campaigns, characters, adventures, ledger, maps, journals, wiki,
+                  catchup, hubs, economy, discord, notifications, media, export
+  app/integrations/ character sheet providers (D&D Beyond)
   app/rulesets/   ruleset plug-ins (dnd5e_2014)
   migrations/     Alembic
   tests/          pytest (needs Postgres)
