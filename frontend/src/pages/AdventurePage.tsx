@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
+import { AdventureFieldChips, AdventureFieldInputs } from "../components/AdventureFields";
 import { RewardsPanel } from "../components/Ledger";
 import { SessionWorldPanel } from "../components/SessionWorld";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { AdventureStateBadge, Empty, ErrorText, Portrait, SignupBadge } from "../components/ui";
 import { api } from "../lib/api";
-import { useAction, useAdventure, useCharacters, useHubs, useLeads, useMapView, useMaps, useMe, useMembers } from "../lib/queries";
+import { useAction, useAdventure, useAdventureFields, useCharacters, useHubs, useLeads, useMapView, useMaps, useMe, useMembers } from "../lib/queries";
 import { relative, sessionTime } from "../lib/time";
-import type { Adventure, Campaign, PrereqKind, Signup } from "../lib/types";
+import type { Adventure, AttrValue, Campaign, PrereqKind, Signup } from "../lib/types";
 
 export default function AdventurePage() {
   const c = useOutletContext<Campaign>();
@@ -18,6 +19,7 @@ export default function AdventurePage() {
 
 function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
   const q = useAdventure(id);
+  const fields = useAdventureFields(campaign.id).data ?? [];
   const [editing, setEditing] = useState(false);
   if (q.isError) return <div className="p-8">Adventure not found.</div>;
   if (!q.data) return <div className="p-8 text-ink-500">Loading…</div>;
@@ -54,6 +56,7 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
           )}
           {a.start_hex_label && <span>Starts at {a.start_hex_label}</span>}
           {a.destination && <span>Heading for {a.destination}</span>}
+          <AdventureFieldChips defs={fields} values={a.attributes ?? {}} />
           {a.tags.map((t) => (
             <span key={t} className="badge bg-parchment-200">
               {t}
@@ -345,6 +348,8 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
   const mapView = useMapView(mapId, false).data;
   const hexes = (mapView?.cells ?? []).filter((x) => x.label).sort((x, y) => x.label.localeCompare(y.label));
   const allChars = useCharacters(campaign.id, { status: "active" }, log).data ?? [];
+  const fieldDefs = useAdventureFields(campaign.id).data ?? [];
+  const [attrs, setAttrs] = useState<Record<string, AttrValue | null>>(existing?.attributes ?? {});
   const [f, setF] = useState({
     title: existing?.title ?? "",
     summary: existing?.summary ?? "",
@@ -381,6 +386,8 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
       hub_id: f.hub_id || null,
       prerequisites: prereqs,
       tags: f.tags.split(",").map((t) => t.trim()).filter(Boolean),
+      // On edit send nulls so cleared fields are removed; on create leave empty ones out.
+      attributes: existing ? attrs : Object.fromEntries(Object.entries(attrs).filter(([, v]) => v !== null)),
       dm_id: campaign.my_role === "admin" ? f.dm_id : undefined,
     };
     if (existing) return api.patch<Adventure>(`/adventures/${existing.id}`, body);
@@ -457,6 +464,7 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
             hexes={hexes}
           />
         )}
+        <AdventureFieldInputs defs={fieldDefs} values={attrs} onChange={setAttrs} />
         <label className={`block ${field}`}>
           <span className={lbl}>Pitch</span>
           <textarea className="input min-h-28 font-serif" value={f.summary} onChange={set("summary")} />

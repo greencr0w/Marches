@@ -104,3 +104,39 @@ def test_batch_paint_and_undo(world):
     assert dm.get(f"/api/maps/{mid}").json()["cells"] == []
     assert p1.post(f"/api/maps/{mid}/cells/batch", json={"set": stroke}).status_code == 403
     assert dm.post(f"/api/maps/{mid}/cells/batch", json={"set": [{"q": 999, "r": 999}]}).status_code == 422
+
+
+def test_marker_symbols_set_kind_and_size(world):
+    dm, p1, mp = world["dm"], world["p1"], world["map"]
+    r = dm.post(f"/api/maps/{mp}/markers", json={"q": 3, "r": 3, "label": "Greyhaven", "symbol": "city",
+                                                 "visibility": "revealed"})
+    assert r.status_code == 201
+    city = r.json()
+    # The symbol decides the kind, whatever kind was sent.
+    assert (city["kind"], city["symbol"]) == ("settlement", "city")
+    cave = dm.post(f"/api/maps/{mp}/markers", json={"q": 4, "r": 3, "label": "Wolf cave", "kind": "landmark",
+                                                    "symbol": "den"}).json()
+    assert (cave["kind"], cave["symbol"]) == ("dungeon", "den")
+    assert dm.post(f"/api/maps/{mp}/markers", json={"q": 4, "r": 4, "label": "X", "symbol": "volcano"}).status_code == 422
+
+    # Re-symbolling changes the kind; changing only the kind drops a symbol of another kind.
+    m = dm.patch(f"/api/markers/{city['id']}", json={"symbol": "hamlet"}).json()
+    assert (m["kind"], m["symbol"]) == ("settlement", "hamlet")
+    m = dm.patch(f"/api/markers/{city['id']}", json={"kind": "settlement"}).json()
+    assert m["symbol"] == "hamlet"
+    m = dm.patch(f"/api/markers/{city['id']}", json={"kind": "landmark"}).json()
+    assert (m["kind"], m["symbol"]) == ("landmark", None)
+    m = dm.patch(f"/api/markers/{city['id']}", json={"symbol": None, "kind": "poi"}).json()
+    assert (m["kind"], m["symbol"]) == ("poi", None)
+
+    # The party keeps its campfire.
+    party = dm.post(f"/api/maps/{mp}/markers", json={"q": 5, "r": 5, "label": "Party", "kind": "party",
+                                                     "symbol": "camp"}).json()
+    assert (party["kind"], party["symbol"]) == ("party", None)
+
+    # Players get the symbol with the marker once it is revealed.
+    put(dm, world, 3, 3, tile="hills")
+    dm.post(f"/api/maps/{mp}/reveal", json={"cells": [{"q": 3, "r": 3}]})
+    dm.patch(f"/api/markers/{city['id']}", json={"symbol": "capital"})
+    seen = {mk["label"]: mk for mk in p1.get(f"/api/maps/{mp}").json()["markers"]}
+    assert seen["Greyhaven"]["symbol"] == "capital"

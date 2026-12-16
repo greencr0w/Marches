@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 LocalDT = str  # "YYYY-MM-DDTHH:MM" in the campaign's time zone
 
@@ -39,6 +39,7 @@ class AdventureIn(BaseModel):
     destination: str = Field(default="", max_length=160)
     vtt_url: str = Field(default="", max_length=500)
     tags: list[str] = Field(default_factory=list, max_length=20)
+    attributes: dict[str, Any] = Field(default_factory=dict, max_length=50)  # typed campaign fields
     signup_mode: Literal["auto", "approval"] | None = None  # None = campaign default
     dm_id: uuid.UUID | None = None  # admins may assign another DM
     # Publishing: "draft" keeps it hidden, "now" opens signups, "schedule" opens at publish_at_local.
@@ -80,6 +81,7 @@ class AdventurePatch(BaseModel):
     destination: str | None = Field(default=None, max_length=160)
     vtt_url: str | None = Field(default=None, max_length=500)
     tags: list[str] | None = Field(default=None, max_length=20)
+    attributes: dict[str, Any] | None = Field(default=None, max_length=50)  # merged; null/"" clears a field
     signup_mode: Literal["auto", "approval"] | None = None
     dm_id: uuid.UUID | None = None
     hub_id: uuid.UUID | None = None
@@ -169,6 +171,7 @@ class AdventureOut(BaseModel):
     destination: str
     vtt_url: str
     tags: list[str]
+    attributes: dict[str, Any] = Field(default_factory=dict)  # DM-only fields left out for players
     status: str
     state: str  # draft, scheduled, open, full, completed, cancelled
     publish_at: datetime | None
@@ -204,3 +207,43 @@ class AvailabilityOut(BaseModel):
     mine: list[int]
     heatmap: list[int]  # 168 counts
     respondents: int
+
+
+class AdventureAttributeDefIn(BaseModel):
+    key: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
+    label: str = Field(min_length=1, max_length=80)
+    kind: Literal["text", "number", "select", "boolean"] = "text"
+    options: list[str] = Field(default_factory=list, max_length=50)
+    min_value: int | None = None
+    max_value: int | None = None
+    required: bool = False
+    dm_only: bool = False
+    filterable: bool = True
+    position: int = 0
+
+
+class AdventureAttributeDefPatch(BaseModel):
+    label: str | None = Field(default=None, min_length=1, max_length=80)
+    options: list[str] | None = Field(default=None, max_length=50)
+    min_value: int | None = None
+    max_value: int | None = None
+    required: bool | None = None
+    dm_only: bool | None = None
+    filterable: bool | None = None
+    position: int | None = None
+
+
+class AdventureAttributeDefOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    key: str
+    label: str
+    kind: str
+    options: list[str]
+    min_value: int | None
+    max_value: int | None
+    required: bool
+    dm_only: bool
+    filterable: bool
+    position: int
