@@ -29,6 +29,7 @@ Useful reads:
 | Characters, levels and XP | `GET /api/campaigns/{id}/characters` |
 | Balances of every character | `GET /api/campaigns/{id}/balances` |
 | Adventures (`when=upcoming\|past\|all`) | `GET /api/campaigns/{id}/adventures` |
+| Statistics | `GET /api/campaigns/{id}/stats` |
 | Wiki pages / one page | `GET /api/campaigns/{id}/wiki`, `GET /api/wiki/{page id}` |
 | Chronicle | `GET /api/campaigns/{id}/journal` |
 | Catch-up digest | `GET /api/campaigns/{id}/catchup?since=2026-01-01T00:00:00Z` |
