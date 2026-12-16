@@ -1,6 +1,7 @@
 import { useOutletContext } from "react-router-dom";
 import { AdventureFieldEditor } from "../components/AdventureFields";
 import { AttributeEditor, CampaignSettings } from "../components/CampaignSettings";
+import { ImportPanel } from "../components/ImportPanel";
 import { DiscordSettings } from "../components/DiscordSettings";
 import { CurrencyEditor } from "../components/Ledger";
 import { ErrorText, RoleBadge } from "../components/ui";
@@ -68,6 +69,7 @@ export default function MembersPage() {
       {isAdmin && <CampaignSettings key={c.id + c.timezone} c={c} />}
       {isAdmin && <AttributeEditor cid={c.id} />}
       {isAdmin && <AdventureFieldEditor cid={c.id} />}
+      {isAdmin && <ImportPanel cid={c.id} />}
       {isAdmin && <CurrencyEditor cid={c.id} />}
       {isAdmin && <DiscordSettings cid={c.id} />}
 
