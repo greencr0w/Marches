@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
+import { AdventureFieldChips, AdventureFieldFilters, fieldFilters } from "../components/AdventureFields";
 import { AdventureStateBadge, Empty, SignupBadge } from "../components/ui";
-import { type AdventureFilter, useAdventures, useMembers } from "../lib/queries";
+import { type AdventureFilter, useAdventureFields, useAdventures, useMembers } from "../lib/queries";
 import { sessionTime } from "../lib/time";
 import type { Adventure, Campaign } from "../lib/types";
 
@@ -9,7 +10,9 @@ export default function AdventuresPage() {
   const c = useOutletContext<Campaign>();
   const isDm = c.my_role !== "player";
   const [f, setF] = useState<AdventureFilter>({ when: "upcoming" });
-  const advs = useAdventures(c.id, f);
+  const [ff, setFf] = useState<Record<string, string>>({});
+  const fields = useAdventureFields(c.id).data ?? [];
+  const advs = useAdventures(c.id, { ...f, attr: fieldFilters(fields, ff) });
   const dms = (useMembers(c.id).data ?? []).filter((m) => m.role !== "player");
   const tags = [...new Set((advs.data ?? []).flatMap((a) => a.tags))].sort();
 
@@ -55,6 +58,7 @@ export default function AdventuresPage() {
             ))}
           </select>
         )}
+        <AdventureFieldFilters defs={fields} value={ff} onChange={setFf} />
       </div>
       {advs.isSuccess && advs.data.length === 0 && (
         <Empty>{f.when === "upcoming" ? "No adventures scheduled. Nag a DM!" : "No past adventures yet."}</Empty>
@@ -69,6 +73,7 @@ export default function AdventuresPage() {
 }
 
 export function AdventureCard({ a, cid }: { a: Adventure; cid: string }) {
+  const fields = useAdventureFields(cid).data ?? [];
   return (
     <Link to={`/c/${cid}/adventures/${a.id}`} className="card block hover:border-moss-600">
       <div className="flex flex-wrap items-baseline gap-2">
@@ -95,6 +100,7 @@ export function AdventureCard({ a, cid }: { a: Adventure; cid: string }) {
             {a.destination}
           </span>
         )}
+        <AdventureFieldChips defs={fields} values={a.attributes ?? {}} />
         {a.tags.map((t) => (
           <span key={t} className="badge bg-parchment-200">
             {t}

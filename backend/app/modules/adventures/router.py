@@ -1,7 +1,8 @@
 import uuid
 from datetime import timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, or_, select, type_coerce
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -12,6 +13,7 @@ from app.core.audit import audit
 from app.core.db import utcnow
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
 from app.core.events import publish
+from app.modules.adventures.attributes import apply_filters, check_values, defs_for, visible_values
 from app.modules.adventures.models import (
     ACTIVE_SIGNUP,
     Adventure,
@@ -171,6 +173,7 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
     gates = evaluate(db, advs)
     hub_ids = {a.hub_id for a in advs if a.hub_id}
     hub_names = {h.id: h.name for h in db.scalars(select(Hub).where(Hub.id.in_(hub_ids)))} if hub_ids else {}
+    field_defs = defs_for(db, m.campaign.id)
     out = []
     for a in advs:
         c = n[a.id]
@@ -187,7 +190,8 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
             duration_minutes=a.duration_minutes, min_players=a.min_players, max_players=a.max_players,
             level_min=a.level_min, level_max=a.level_max, start_hex_id=a.start_hex_id,
             start_hex_label=hexes.get(a.start_hex_id) if a.start_hex_id else None, destination=a.destination,
-            vtt_url=a.vtt_url if (m.is_dm or my) else "", tags=a.tags or [], status=a.status,
+            vtt_url=a.vtt_url if (m.is_dm or my) else "", tags=a.tags or [],
+            attributes=visible_values(a.attributes, field_defs, m.is_dm), status=a.status,
             state=state(a, c.get("confirmed", 0)), publish_at=a.publish_at, signup_mode=a.signup_mode,
             cancelled_reason=a.cancelled_reason, confirmed=c.get("confirmed", 0),
             waitlisted=c.get("waitlisted", 0), pending=c.get("pending", 0),
@@ -217,6 +221,7 @@ def list_adventures(
     campaign_id: uuid.UUID, user: CurrentUser, db: DB, when: str = "upcoming", dm_id: uuid.UUID | None = None,
     tag: str | None = None, level: int | None = None, state_filter: str | None = None, q: str | None = None,
     limit: int = 100, hub_id: uuid.UUID | None = None,
+    attr: Annotated[list[str] | None, Query(description="Typed field filters: key:value, key:>=n or key:<=n")] = None,
 ) -> list[AdventureOut]:
     m = get_membership(db, campaign_id, user)
     publish_due(db, campaign_id)
@@ -246,6 +251,8 @@ def list_adventures(
         stmt = stmt.where(Adventure.title.ilike(f"%{q.strip()[:80]}%"))
     if tag:
         stmt = stmt.where(type_coerce(Adventure.tags, JSONB).contains([tag]))
+    if attr:
+        stmt = apply_filters(stmt, attr, defs_for(db, campaign_id), m.is_dm)
     if state_filter:
         stmt = _where_state(stmt, state_filter, now)
     limit = min(max(limit, 1), 300)
@@ -308,9 +315,10 @@ def create_adventure(campaign_id: uuid.UUID, body: AdventureIn, user: CurrentUse
     prereqs = validate_prereqs(db, campaign_id, [p.model_dump() for p in body.prerequisites])
     tz = m.campaign.timezone
     data = body.model_dump(exclude={"starts_at_local", "publish", "publish_at_local", "dm_id", "signup_mode",
-                                    "prerequisites"})
+                                    "prerequisites", "attributes"})
+    attrs = check_values(db, campaign_id, body.attributes, creating=True)
     adv = Adventure(
-        campaign_id=campaign_id, dm_id=dm_id, **data, prerequisites=prereqs,
+        campaign_id=campaign_id, dm_id=dm_id, **data, prerequisites=prereqs, attributes=attrs,
         starts_at=parse_local(body.starts_at_local, tz) if body.starts_at_local else None,
         signup_mode=body.signup_mode or ("approval" if m.campaign.signup_requires_approval else "auto"),
         status=AdventureStatus.draft.value,
@@ -344,6 +352,9 @@ def update_adventure(adv_id: uuid.UUID, body: AdventurePatch, user: CurrentUser,
         changes["prerequisites"] = validate_prereqs(db, adv.campaign_id, changes["prerequisites"] or [])
     if changes.get("gate_override") is None:
         changes.pop("gate_override", None)
+    if "attributes" in changes:
+        changes["attributes"] = check_values(db, adv.campaign_id, changes["attributes"] or {},
+                                             existing=adv.attributes)
     old_start = adv.starts_at
     if "starts_at_local" in changes:
         local = changes.pop("starts_at_local")
@@ -440,7 +451,8 @@ def clone_adventure(adv_id: uuid.UUID, user: CurrentUser, db: DB) -> AdventureOu
         campaign_id=src.campaign_id, dm_id=user.id, title=src.title, summary=src.summary,
         duration_minutes=src.duration_minutes, min_players=src.min_players, max_players=src.max_players,
         level_min=src.level_min, level_max=src.level_max, start_hex_id=src.start_hex_id,
-        destination=src.destination, vtt_url=src.vtt_url, tags=list(src.tags or []), signup_mode=src.signup_mode,
+        destination=src.destination, vtt_url=src.vtt_url, tags=list(src.tags or []),
+        attributes=dict(src.attributes or {}), signup_mode=src.signup_mode,
         status=AdventureStatus.draft.value, cloned_from_id=src.id, hub_id=src.hub_id,
         prerequisites=list(src.prerequisites or []), gate_override=src.gate_override,
     )
@@ -472,8 +484,10 @@ def log_past_session(campaign_id: uuid.UUID, body: LogIn, user: CurrentUser, db:
     _check_hub(db, campaign_id, body.hub_id)
     prereqs = validate_prereqs(db, campaign_id, [p.model_dump() for p in body.prerequisites])
     data = body.model_dump(exclude={"starts_at_local", "publish", "publish_at_local", "dm_id", "signup_mode",
-                                    "character_ids", "prerequisites"})
-    adv = Adventure(campaign_id=campaign_id, dm_id=body.dm_id or user.id, **data, starts_at=start,
+                                    "character_ids", "prerequisites", "attributes"})
+    # Past sessions skip "required" so old logs don't need a value nobody recorded.
+    attrs = check_values(db, campaign_id, body.attributes)
+    adv = Adventure(campaign_id=campaign_id, dm_id=body.dm_id or user.id, **data, starts_at=start, attributes=attrs,
                     prerequisites=prereqs, status=AdventureStatus.completed.value, completed_at=start,
                     published_at=start, announced_at=start)
     db.add(adv)
