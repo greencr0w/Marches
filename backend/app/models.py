@@ -4,7 +4,12 @@ from app.core.audit import AuditLog  # noqa: F401
 from app.modules.adventures.models import Adventure, AdventureAttributeDef, Availability, Signup  # noqa: F401
 from app.modules.campaigns.models import Campaign, CampaignMember  # noqa: F401
 from app.modules.catchup.models import CatchupMark  # noqa: F401
-from app.modules.characters.models import Character, CharacterAttributeDef, CharacterSheetImport  # noqa: F401
+from app.modules.characters.models import (  # noqa: F401
+    Character,
+    CharacterAttributeDef,
+    CharacterRoll,
+    CharacterSheetImport,
+)
 from app.modules.discord.models import DiscordOutbox  # noqa: F401
 from app.modules.economy.models import (  # noqa: F401
     EconomyTxn,

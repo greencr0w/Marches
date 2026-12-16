@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.modules.campaigns.models import Role
+from app.modules.characters import dice
 
 
 class CampaignIn(BaseModel):
@@ -26,6 +27,15 @@ class CampaignPatch(BaseModel):
     progression: Literal["xp", "milestone"] | None = None
     signup_requires_approval: bool | None = None
     waitlist_policy: Literal["fifo", "fewest_recent"] | None = None
+    stat_roll_formula: str | None = Field(default=None, max_length=40)
+    hp_rolls: bool | None = None
+
+    @field_validator("stat_roll_formula")
+    @classmethod
+    def _formula(cls, v: str | None) -> str | None:
+        if v is None or not v.strip():
+            return "" if v is not None else None
+        return str(dice.parse(v))
 
     @field_validator("timezone")
     @classmethod
@@ -54,6 +64,8 @@ class CampaignOut(BaseModel):
     progression: str
     signup_requires_approval: bool
     waitlist_policy: str
+    stat_roll_formula: str
+    hp_rolls: bool
 
 
 class JoinIn(BaseModel):

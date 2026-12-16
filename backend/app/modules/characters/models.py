@@ -3,10 +3,10 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.db import Base, IdMixin, JSONType, TimestampMixin
+from app.core.db import Base, IdMixin, JSONType, TimestampMixin, utcnow
 
 
 class CharacterStatus(enum.StrEnum):
@@ -127,3 +127,34 @@ class CharacterAttributeDef(IdMixin, TimestampMixin, Base):
     required: Mapped[bool] = mapped_column(Boolean, default=False)
     player_editable: Mapped[bool] = mapped_column(Boolean, default=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class RollKind(enum.StrEnum):
+    stats = "stats"  # ability scores, rolled once per character
+    hp = "hp"  # hit points for one level, rolled once per level from level 2
+
+
+class CharacterRoll(IdMixin, Base):
+    """A roll made in Marches, so the table can trust it. Never edited: a DM can void one, which lets
+    the player roll again, and the voided roll stays on record."""
+
+    __tablename__ = "character_rolls"
+    __table_args__ = (
+        Index("uq_character_rolls_live", "character_id", "kind", "level", unique=True,
+              postgresql_where=text("voided_at IS NULL")),
+    )
+
+    campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
+    character_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("characters.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    kind: Mapped[str] = mapped_column(String(10))
+    level: Mapped[int] = mapped_column(Integer, default=0)  # 0 for stats
+    formula: Mapped[str] = mapped_column(String(40))
+    # stats: {"sets": [{"dice": [6, 5, 4, 2], "kept": [6, 5, 4], "total": 15}, ...]}
+    # hp: {"class": "Fighter", "die": 10, "roll": 7, "bonus": 2}
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    total: Mapped[int] = mapped_column(Integer)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    voided_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    void_reason: Mapped[str] = mapped_column(String(300), default="")

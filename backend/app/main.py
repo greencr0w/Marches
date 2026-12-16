@@ -16,6 +16,7 @@ from app.modules.adventures.attributes import router as adventure_fields_router
 from app.modules.adventures.router import router as adventures_router
 from app.modules.campaigns.router import router as campaigns_router
 from app.modules.catchup.router import router as catchup_router
+from app.modules.characters.rolls import router as rolls_router
 from app.modules.characters.router import router as characters_router
 from app.modules.characters.sheets import router as sheets_router
 from app.modules.discord.router import bot as bot_router
@@ -98,7 +99,7 @@ def rulesets() -> list[dict]:
 
 
 for r in (
-    auth_router, campaigns_router, characters_router, sheets_router, adventures_router, adventure_fields_router,
+    auth_router, campaigns_router, characters_router, rolls_router, sheets_router, adventures_router, adventure_fields_router,
     maps_router, sketches_router,
     journal_router, media_router, notifications_router, ledger_router, economy_router, shops_router, trades_router,
     discord_router, bot_router, hubs_router, outcomes_router, wiki_router, catchup_router, export_router,

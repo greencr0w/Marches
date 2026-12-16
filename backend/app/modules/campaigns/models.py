@@ -42,6 +42,10 @@ class Campaign(IdMixin, TimestampMixin, Base):
     default_starting_gold: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # xp = level comes from XP; milestone = level comes from levels the DM hands out (ledger "lvl").
     progression: Mapped[str] = mapped_column(String(10), default="xp", server_default="xp")
+    # Dice formula for rolling ability scores in Marches (rolled six times); empty turns stat rolling off.
+    stat_roll_formula: Mapped[str] = mapped_column(String(40), default="4d6kh3", server_default="4d6kh3")
+    # Players roll hit points for each new level in Marches (posted to Discord when it is linked).
+    hp_rolls: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
     # Adventure rules
     signup_requires_approval: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
@@ -49,7 +53,7 @@ class Campaign(IdMixin, TimestampMixin, Base):
     waitlist_policy: Mapped[str] = mapped_column(String(20), default="fifo", server_default="fifo")
 
     # Discord settings (ids as strings): guild_id, adventure_forum_id, character_forum_id,
-    # rewards_channel_id, recap_channel_id, ping_role_id, events (bool), role_map {role: discord role id}.
+    # rewards_channel_id, recap_channel_id, rolls_channel_id, ping_role_id, events (bool), role_map {role: discord role id}.
     discord: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
 
     members: Mapped[list["CampaignMember"]] = relationship(back_populates="campaign", cascade="all, delete-orphan")
