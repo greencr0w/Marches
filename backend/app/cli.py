@@ -2,6 +2,7 @@
 
     docker compose exec -it marches-api python -m app.cli create-admin admin
     docker compose exec -it marches-api python -m app.cli set-password admin
+    printf '%s\n' "$PW" | python -m app.cli create-admin admin --password-stdin --if-missing   # idempotent
 """
 
 import argparse
@@ -33,9 +34,12 @@ def _local_user(db, username: str) -> User | None:
     return db.scalar(select(User).where(User.username == username, User.password_hash.is_not(None)))
 
 
-def create_admin(username: str, from_stdin: bool) -> None:
+def create_admin(username: str, from_stdin: bool, if_missing: bool = False) -> None:
     db = next(get_db())
     if _local_user(db, username):
+        if if_missing:
+            print(f"Local account '{username}' already exists; left unchanged.")
+            return
         sys.exit(f"A local account named '{username}' already exists. Use set-password to change it.")
     user = User(username=username, display_name=username, is_superuser=True,
                 password_hash=hash_password(_read_password(from_stdin)))
@@ -77,13 +81,19 @@ def main(argv: list[str] | None = None) -> None:
         sp = sub.add_parser(name, help=help_)
         sp.add_argument("username")
         sp.add_argument("--password-stdin", action="store_true", help="read the password from stdin")
+        if name == "create-admin":
+            sp.add_argument("--if-missing", action="store_true",
+                            help="do nothing (exit 0) if the account exists, e.g. in a one-shot compose service")
     hb = sub.add_parser("check-heartbeat", help="exit non-zero if a background job hasn't run recently")
     hb.add_argument("name", choices=["publish_due", "reminders", "currency_resets", "discord_bot"])
     args = ap.parse_args(argv)
     if args.cmd == "check-heartbeat":
         check_heartbeat(args.name)
         return
-    {"create-admin": create_admin, "set-password": set_password}[args.cmd](args.username, args.password_stdin)
+    if args.cmd == "create-admin":
+        create_admin(args.username, args.password_stdin, args.if_missing)
+    else:
+        set_password(args.username, args.password_stdin)
 
 
 if __name__ == "__main__":
