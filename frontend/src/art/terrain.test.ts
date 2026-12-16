@@ -89,7 +89,7 @@ for (const theme of THEMES)
 
 describe("painted tile art", () => {
   const rivers = [
-    ...read("../../../backend/migrations/versions/20261216_0022_river_tiles.py").matchAll(/\("(river-[a-z-]+)", "[^"]+", "#[0-9a-f]{6}"\)/g),
+    ...read("../../../backend/migrations/versions/20261216_0023_river_tiles.py").matchAll(/\("(river-[a-z-]+)", "[^"]+", "#[0-9a-f]{6}"\)/g),
   ].map(([, key]) => key);
 
   it("covers every built-in tile, rivers included, and nothing else", () => {

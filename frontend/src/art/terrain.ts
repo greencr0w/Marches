@@ -40,7 +40,7 @@ export const TILE_ART: Record<string, TerrainArt> = {
   town: { icon: "tower-flag", hatch: "cross" },
   ruins: { icon: "castle-ruins", hatch: "cross" },
   dungeon: { icon: "dungeon-gate", hatch: "cross" },
-  // River tiles (migration 0022): painted art below; this is only the fallback.
+  // River tiles (migration 0023): painted art below; this is only the fallback.
   "river-plains": { icon: "waves", hatch: "grass" },
   "river-forest": { icon: "waves", hatch: "dots" },
   "river-hills": { icon: "waves", hatch: "arcs" },
