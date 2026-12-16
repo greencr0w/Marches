@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { GameIconSvg, MapPatternDefs, terrainFill } from "../art/MapArt";
+import { MARKER_SYMBOLS, type MarkerSymbolId, SYMBOL_GROUPS, markerLook } from "../art/markers";
 import { terrainArt } from "../art/terrain";
 import HexMap, { type HexMapControls } from "../components/HexMap";
 import PictureMap from "../components/PictureMap";
@@ -954,7 +955,7 @@ function PinList({ markers, onPick }: { markers: Marker[]; onPick: (id: string) 
           .map((m) => (
             <li key={m.id}>
               <button className="text-left hover:text-moss-700" onClick={() => onPick(m.id)}>
-                {m.label} <span className="text-xs text-ink-500">({MARKER_KIND[m.kind]}{m.visibility !== "revealed" ? `, ${VIS_LABEL[m.visibility].toLowerCase()}` : ""})</span>
+                {m.label} <span className="text-xs text-ink-500">({markerLook(m).label}{m.visibility !== "revealed" ? `, ${VIS_LABEL[m.visibility].toLowerCase()}` : ""})</span>
               </button>
             </li>
           ))}
@@ -963,13 +964,62 @@ function PinList({ markers, onPick }: { markers: Marker[]; onPick: (id: string) 
   );
 }
 
-const MARKER_KIND: Record<Marker["kind"], string> = {
-  poi: "Point of interest",
-  settlement: "Settlement",
-  dungeon: "Dungeon",
-  landmark: "Landmark",
-  party: "Party",
-};
+/** Pick what a marker is: a grid of symbols grouped as settlements (largest first),
+ *  dungeons and lairs, landmarks and the rest, plus the party. */
+function SymbolPicker(props: { kind: Marker["kind"]; symbol: string | null; onPick: (kind: Marker["kind"], symbol: string | null) => void }) {
+  const { kind, symbol, onPick } = props;
+  const entries = Object.entries(MARKER_SYMBOLS) as [MarkerSymbolId, (typeof MARKER_SYMBOLS)[MarkerSymbolId]][];
+  const current = markerLook({ kind, symbol });
+  // Open while nothing is picked yet; folds away once a symbol is chosen.
+  const [open, setOpen] = useState(!symbol && kind !== "party");
+  const btn = (on: boolean) =>
+    `flex h-9 w-9 items-center justify-center rounded border bg-parchment-50 text-ink-900 ${on ? "border-blood-600 ring-2 ring-blood-600" : "border-ink-700/20 hover:border-ink-700/60"}`;
+  return (
+    <details className="rounded border border-ink-700/20 px-2 py-1" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="flex cursor-pointer items-center gap-2 text-sm">
+        <GameIconSvg name={current.icon} className="h-5 w-5" />
+        <span>{current.label}</span>
+        <span className="ml-auto text-xs text-ink-500">Change symbol</span>
+      </summary>
+      <div className="mt-1 space-y-2" role="radiogroup" aria-label="Marker symbol">
+        {SYMBOL_GROUPS.map((g) => (
+          <div key={g.kind}>
+            <div className="mb-0.5 text-xs font-semibold text-ink-500 uppercase">{g.label}</div>
+            <div className="flex flex-wrap gap-1">
+              {entries
+                .filter(([, s]) => s.kind === g.kind)
+                .map(([id, s]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={symbol === id}
+                    aria-label={s.label}
+                    title={s.label}
+                    className={btn(symbol === id)}
+                    onClick={() => {
+                      onPick(s.kind, id);
+                      setOpen(false);
+                    }}
+                  >
+                    <GameIconSvg name={s.icon} style={{ width: `${Math.round(14 + 8 * s.scale)}px`, height: `${Math.round(14 + 8 * s.scale)}px` }} />
+                  </button>
+                ))}
+              {g.kind === "poi" && (
+                <button type="button" role="radio" aria-checked={kind === "party"} aria-label="The party" title="The party (moved after each session)" className={btn(kind === "party")} onClick={() => {
+                    onPick("party", null);
+                    setOpen(false);
+                  }}>
+                  <GameIconSvg name="campfire" className="h-5 w-5" />
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
 
 /** One marker or pin: what it is, where it leads, and (for DMs) its controls. */
 function MarkerRow(props: {
@@ -991,7 +1041,7 @@ function MarkerRow(props: {
     <div className="space-y-1">
       <div className="flex items-center gap-2">
         <span className="flex-1">
-          <span className="font-medium">{m.label}</span> <span className="text-ink-500">({MARKER_KIND[m.kind].toLowerCase()})</span>
+          <span className="font-medium">{m.label}</span> <span className="text-ink-500">({markerLook(m).label.toLowerCase()})</span>
         </span>
         {dm && (
           <>
@@ -1053,6 +1103,7 @@ function MarkerForm(props: {
   const { cid, map, maps, marker, at, onDone } = props;
   const [label, setLabel] = useState(marker?.label ?? "");
   const [kind, setKind] = useState<Marker["kind"]>(marker?.kind ?? "poi");
+  const [symbol, setSymbol] = useState<string | null>(marker?.symbol ?? null);
   const [vis, setVis] = useState<Visibility>(marker?.visibility ?? "unknown");
   const [description, setDescription] = useState(marker?.description ?? "");
   const [linkMap, setLinkMap] = useState(marker?.link_map_id ?? "");
@@ -1061,7 +1112,7 @@ function MarkerForm(props: {
   const entries = useJournal(cid);
   const pages = useWikiPages(cid);
   const body = {
-    label, kind, visibility: vis, description,
+    label, kind, symbol, visibility: vis, description,
     link_map_id: linkMap || null, link_entry_id: linkEntry || null, link_page_id: linkPage || null,
   };
   const save = useAction(
@@ -1072,14 +1123,15 @@ function MarkerForm(props: {
     <div className="space-y-1 rounded border border-ink-700/20 p-2 text-sm">
       <div className="text-xs font-semibold text-ink-500 uppercase">{marker ? "Edit marker" : map.kind === "image" ? "New pin" : "Add point of interest"}</div>
       <input className="input" aria-label="Marker name" placeholder="Name" value={label} onChange={(e) => setLabel(e.target.value)} />
+      <SymbolPicker
+        kind={kind}
+        symbol={symbol}
+        onPick={(k, sym) => {
+          setKind(k);
+          setSymbol(sym);
+        }}
+      />
       <div className="flex gap-1">
-        <select className="input" aria-label="Marker kind" value={kind} onChange={(e) => setKind(e.target.value as Marker["kind"])}>
-          {(Object.keys(MARKER_KIND) as Marker["kind"][]).map((k) => (
-            <option key={k} value={k}>
-              {MARKER_KIND[k]}
-            </option>
-          ))}
-        </select>
         <select className="input" aria-label="Who can see the marker" value={vis} onChange={(e) => setVis(e.target.value as Visibility)}>
           {(Object.keys(VIS_LABEL) as Visibility[]).map((k) => (
             <option key={k} value={k}>

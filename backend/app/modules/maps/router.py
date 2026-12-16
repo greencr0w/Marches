@@ -30,6 +30,7 @@ from app.modules.maps.schemas import (
     TileOut,
     TilePatch,
 )
+from app.modules.maps.symbols import SYMBOL_KIND
 from app.modules.media.models import MediaFile
 from app.modules.media.router import image_size
 
@@ -328,7 +329,7 @@ def _markers_out(db: Session, markers: list[MapMarker], mem: Membership, dm: boo
         entries = dict(db.execute(q).all())
     out = []
     for mk in markers:
-        o = MarkerOut(id=mk.id, q=mk.q, r=mk.r, x=mk.x, y=mk.y, kind=mk.kind, label=mk.label,
+        o = MarkerOut(id=mk.id, q=mk.q, r=mk.r, x=mk.x, y=mk.y, kind=mk.kind, symbol=mk.symbol, label=mk.label,
                       description=mk.description, visibility=mk.visibility)
         if mk.link_map_id in maps:
             o.link_map_id, o.link_map_name = mk.link_map_id, maps[mk.link_map_id]
@@ -342,6 +343,11 @@ def _markers_out(db: Session, markers: list[MapMarker], mem: Membership, dm: boo
 
 def _place_marker(db: Session, hm: HexMap, mk: MapMarker) -> None:
     """Check where a marker sits and what it links to."""
+    if mk.symbol is not None:
+        if mk.kind == "party":
+            mk.symbol = None  # the party always shows its campfire
+        else:
+            mk.kind = SYMBOL_KIND[mk.symbol]
     if hm.kind == "image":
         if mk.x is None or mk.y is None:
             raise HTTPException(422, "A pin on a picture map needs x and y")
@@ -392,8 +398,8 @@ def markers_linking_to(campaign_id: uuid.UUID, page: uuid.UUID, user: CurrentUse
         q = q.where(HexMap.visible_to_players.is_(True), MapMarker.visibility == Visibility.revealed.value,
                     or_(HexMap.kind == "image", revealed_hex))
     return [
-        MarkerPlace(id=mk.id, label=mk.label, kind=mk.kind, map_id=hm.id, map_name=hm.name, map_kind=hm.kind,
-                    q=mk.q, r=mk.r)
+        MarkerPlace(id=mk.id, label=mk.label, kind=mk.kind, symbol=mk.symbol, map_id=hm.id, map_name=hm.name,
+                    map_kind=hm.kind, q=mk.q, r=mk.r)
         for mk, hm in db.execute(q).all()
     ]
 
@@ -426,6 +432,8 @@ def _load_marker(db: Session, marker_id: uuid.UUID, user) -> tuple[MapMarker, He
 def update_marker(marker_id: uuid.UUID, body: MarkerPatch, user: CurrentUser, db: DB) -> MarkerOut:
     mk, hm, m = _load_marker(db, marker_id, user)
     changes = body.model_dump(exclude_unset=True)
+    if "kind" in changes and "symbol" not in changes and mk.symbol and SYMBOL_KIND[mk.symbol] != changes["kind"]:
+        changes["symbol"] = None  # a new kind with no symbol: drop the old kind's symbol
     for k, v in changes.items():
         setattr(mk, k, v)
     _place_marker(db, hm, mk)

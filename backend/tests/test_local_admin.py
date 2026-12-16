@@ -135,3 +135,25 @@ def test_cli_runs_standalone(engine):
         input=PW + "\n", capture_output=True, text=True, cwd=backend, env=os.environ.copy(), timeout=60, check=False,
     )
     assert r.returncode == 0, r.stderr
+
+
+def test_create_admin_if_missing_is_idempotent(engine, monkeypatch):
+    """The one-shot compose service runs this on every deploy: it must not fail or reset the password."""
+    create_admin(monkeypatch)
+    with pytest.raises(SystemExit):
+        create_admin(monkeypatch, pw="a different password")
+    monkeypatch.setattr(sys, "stdin", io.StringIO("a different password\n"))
+    cli.main(["create-admin", "admin", "--password-stdin", "--if-missing"])
+    assert login(browser()).status_code == 200
+
+
+def test_quickstart_doc_matches_bot_invite_permissions():
+    """docs/compose-quickstart.md spells out the bot invite link; keep its permissions number current."""
+    from pathlib import Path
+
+    from app.modules.discord.router import BOT_PERMISSIONS
+
+    doc = Path(__file__).resolve().parents[2] / "docs" / "compose-quickstart.md"
+    if not doc.exists():  # backend-only checkout (e.g. the image)
+        pytest.skip("docs not present")
+    assert f"scope=bot+applications.commands&permissions={BOT_PERMISSIONS}" in doc.read_text()

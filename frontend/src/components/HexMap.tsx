@@ -1,6 +1,7 @@
 import { memo, type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { MapArtDefs, terrainFill } from "../art/MapArt";
-import { MARKER_ART, terrainArt } from "../art/terrain";
+import { terrainArt } from "../art/terrain";
+import { MarkerBadge } from "./MarkerBadge";
 import { mediaUrl } from "../lib/api";
 import { download, fileStem, fitSize, standaloneSvg, svgToPng } from "../lib/exportSvg";
 import {
@@ -467,19 +468,8 @@ export default function HexMap(props: Props) {
           const [x, y] = toPixel(m, SIZE, o);
           return (
             <g key={m.id} transform={`translate(${x},${y - SIZE * 0.15})`} pointerEvents="none">
-              <circle
-                r={m.kind === "party" ? 14 : 12}
-                style={{ fill: "var(--th-s50)", stroke: m.visibility !== "revealed" ? SELECT : m.kind === "party" ? "var(--th-a700)" : INK }}
-                strokeWidth={m.kind === "party" ? 3 : 1.5}
-              />
-              <use
-                href={`#gi-${MARKER_ART[m.kind]}`}
-                x={-9}
-                y={-9}
-                width={18}
-                height={18}
-                style={{ fill: m.visibility === "revealed" ? INK : SELECT }}
-              />
+              <title>{m.label}</title>
+              <MarkerBadge m={m} r={15} ink={INK} hidden={m.visibility !== "revealed"} hiddenInk={SELECT} />
             </g>
           );
         })}

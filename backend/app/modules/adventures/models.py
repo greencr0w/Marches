@@ -1,6 +1,7 @@
 import enum
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -45,6 +46,8 @@ class Adventure(IdMixin, TimestampMixin, Base):
     destination: Mapped[str] = mapped_column(String(160), default="")
     vtt_url: Mapped[str] = mapped_column(String(500), default="")
     tags: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    # Values for the campaign's typed adventure fields ({key: value}); see AdventureAttributeDef.
+    attributes: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, server_default="{}")
     status: Mapped[str] = mapped_column(String(20), default=AdventureStatus.draft.value, index=True)
     publish_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -96,3 +99,29 @@ class Availability(IdMixin, TimestampMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     # Each entry is weekday*24 + hour (0 = Monday 00:00 ... 167 = Sunday 23:00).
     slots: Mapped[list[int]] = mapped_column(JSONType, default=list)
+
+
+class AdventureAttributeDef(IdMixin, TimestampMixin, Base):
+    """A campaign-defined adventure field, e.g. "Danger level" (number 1-5) or "Region" (choice).
+
+    Unlike free-form tags these are typed, so players can filter by them ("danger 3 or less")
+    and DMs get a proper input instead of remembering spellings.
+    """
+
+    __tablename__ = "adventure_attribute_defs"
+    __table_args__ = (UniqueConstraint("campaign_id", "key", name="uq_adventure_attribute_defs_campaign_key"),)
+
+    campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(40))
+    label: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(10), default="text")  # text | number | select | boolean
+    options: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    # Bounds for number fields (None = unbounded), e.g. danger 1-5.
+    min_value: Mapped[int | None] = mapped_column(Integer)
+    max_value: Mapped[int | None] = mapped_column(Integer)
+    required: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Hidden from players (e.g. "Prep notes", "Secret faction") but still filterable by DMs.
+    dm_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Offered as a filter on the adventures board.
+    filterable: Mapped[bool] = mapped_column(Boolean, default=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
