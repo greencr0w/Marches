@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { contrast } from "../theme/contrast";
 import { THEMES } from "../theme/palettes";
 import { GAME_ICONS, ICON_AUTHORS } from "./gameIcons.generated";
-import { CATEGORY_ART, MAP_WASH, MARKER_ART, TERRAIN_SHADE, TILE_ART, terrainArt } from "./terrain";
+import { CATEGORY_ART, MAP_WASH, MARKER_ART, TERRAIN_SHADE, TILE_ART, TILE_IMAGES, terrainArt } from "./terrain";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 
@@ -63,9 +63,9 @@ describe("terrain art", () => {
 
   it("keeps custom glyphs and falls back to the category's art", () => {
     const custom = { campaign_id: "c1", key: "forest", category: "Forest" };
-    expect(terrainArt({ ...custom, glyph: "" })).toEqual({ hatch: "dots", icon: "pine-tree", count: 1 });
-    expect(terrainArt({ ...custom, glyph: "☘" })).toEqual({ hatch: "dots", icon: null, count: 1 });
-    expect(terrainArt({ ...custom, category: "Moon", glyph: "" })).toEqual({ hatch: null, icon: null, count: 1 });
+    expect(terrainArt({ ...custom, glyph: "" })).toEqual({ hatch: "dots", icon: "pine-tree", count: 1, image: null });
+    expect(terrainArt({ ...custom, glyph: "☘" })).toEqual({ hatch: "dots", icon: null, count: 1, image: null });
+    expect(terrainArt({ ...custom, category: "Moon", glyph: "" })).toEqual({ hatch: null, icon: null, count: 1, image: null });
   });
 
   it("matches the --map-wash values in index.css", () => {
@@ -86,3 +86,21 @@ for (const theme of THEMES)
       }
     });
   }
+
+describe("painted tile art", () => {
+  const rivers = [
+    ...read("../../../backend/migrations/versions/20261216_0022_river_tiles.py").matchAll(/\("(river-[a-z-]+)", "[^"]+", "#[0-9a-f]{6}"\)/g),
+  ].map(([, key]) => key);
+
+  it("covers every built-in tile, rivers included, and nothing else", () => {
+    expect(rivers).toHaveLength(10);
+    const keys = [...SEED.map((t) => t.key), ...rivers].sort();
+    expect(Object.keys(TILE_IMAGES).sort()).toEqual(keys);
+    for (const k of rivers) expect(TILE_ART[k], k).toBeDefined();
+  });
+
+  it("replaces the woodcut art on built-in tiles only", () => {
+    expect(terrainArt({ campaign_id: null, key: "forest", category: "Forest", glyph: "♣" })).toMatchObject({ image: TILE_IMAGES.forest, icon: null, hatch: null });
+    expect(terrainArt({ campaign_id: "c1", key: "forest", category: "Forest", glyph: "" }).image).toBeNull();
+  });
+});

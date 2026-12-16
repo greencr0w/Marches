@@ -1218,7 +1218,7 @@ function TileSwatch({ tile: t }: { tile: Tile }) {
   const art = t.image_id ? null : terrainArt(t);
   return (
     <span
-      className="relative flex h-9 items-center justify-center text-ink-900"
+      className="relative flex h-9 items-center justify-center overflow-hidden text-ink-900"
       style={{ background: terrainFill(t.color) }}
     >
       {art?.hatch && (
@@ -1228,6 +1228,8 @@ function TileSwatch({ tile: t }: { tile: Tile }) {
       )}
       {t.image_id ? (
         <img src={`/api/media/${t.image_id}`} alt="" className="h-full w-full object-cover" />
+      ) : art?.image ? (
+        <img src={art.image} alt="" className="relative h-full w-full scale-[1.7] object-cover" />
       ) : art?.icon ? (
         <GameIconSvg name={art.icon} className="relative h-6 w-6 opacity-90" />
       ) : (

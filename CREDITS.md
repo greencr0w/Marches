@@ -28,6 +28,9 @@ bundled through `@fontsource/im-fell-english`.
 
 ## Textures
 
+The painted hex tiles (`frontend/src/art/tiles/`, one per built-in terrain and river tile)
+were made for Marches by the project owner.
+
 The paper grain (`frontend/src/art/paper.png`, `grain.png`) and the engraved terrain
 hatching (`frontend/src/art/MapArt.tsx`) were made for Marches.
 

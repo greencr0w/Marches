@@ -1,6 +1,6 @@
 import { memo, type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { MapArtDefs, terrainFill } from "../art/MapArt";
-import { MARKER_ART, terrainArt } from "../art/terrain";
+import { MARKER_ART, TILE_IMAGE_HEX, terrainArt } from "../art/terrain";
 import { mediaUrl } from "../lib/api";
 import { download, fileStem, fitSize, standaloneSvg, svgToPng } from "../lib/exportSvg";
 import {
@@ -555,6 +555,8 @@ const CellLayer = memo(function CellLayer(p: {
   return (
     <g pointerEvents="none">
       {p.cells.map((c) => {
+        // Painted tiles are pointy-top; a flat-top map zooms them in until they cover the hex.
+        const imgHalf = (SIZE / TILE_IMAGE_HEX) * (p.o === "flat" ? 2 / Math.sqrt(3) : 1) * 1.02;
         const [x, y] = toPixel(c, SIZE, p.o);
         const t = c.tile_id ? p.tiles.get(c.tile_id) : undefined;
         const dmOnly = p.dmView && c.visibility === "dm_only";
@@ -575,6 +577,16 @@ const CellLayer = memo(function CellLayer(p: {
                   preserveAspectRatio="xMidYMid slice"
                 />
               )}
+              {art?.image && p.glyphs && (
+                <image
+                  href={art.image}
+                  x={-imgHalf}
+                  y={-imgHalf}
+                  width={imgHalf * 2}
+                  height={imgHalf * 2}
+                  clipPath="url(#hexclip)"
+                />
+              )}
             </g>
             {art?.icon &&
               p.glyphs &&
@@ -590,12 +602,12 @@ const CellLayer = memo(function CellLayer(p: {
                   opacity={0.88}
                 />
               ))}
-            {t?.glyph && !t.image_id && !art?.icon && p.glyphs && (
+            {t?.glyph && !t.image_id && !art?.icon && !art?.image && p.glyphs && (
               <text textAnchor="middle" dominantBaseline="central" fontSize={SIZE * 0.6} style={{ fill: INK }} opacity={0.7}>
                 {t.glyph}
               </text>
             )}
-            {!t?.image_id && p.glyphs && <polygon points={p.rim} fill="none" stroke={RIM} strokeWidth={5} />}
+            {!t?.image_id && !art?.image && p.glyphs && <polygon points={p.rim} fill="none" stroke={RIM} strokeWidth={5} />}
             {p.dmView && c.visibility === "unknown" && <polygon points={p.points} fill="url(#fogged)" />}
             <polygon
               points={p.points}
