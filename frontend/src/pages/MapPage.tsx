@@ -12,10 +12,15 @@ import { type Axial, axialToOffset, floodFill, key, line, offsetToAxial, parseHe
 import { useAction, useJournal, useMapView, useMaps, useSketches, useTiles, useWikiPages } from "../lib/queries";
 import type { Campaign, Cell, MapSummary, MapView, Marker, Sketch, Tile, Visibility } from "../lib/types";
 
-type Mode = "paint" | "fill" | "select";
+type Mode = "paint" | "fill" | "place" | "select";
 const VIS_LABEL: Record<Visibility, string> = { unknown: "Fogged", revealed: "Revealed", dm_only: "DM only" };
 const ERASER = "__erase__";
 const UNDO_DEPTH = 50;
+
+/** Built-in tiles that are really places (village, town, ruins, dungeon entrance). They still
+ *  draw on hexes already painted with them, but the palette leaves them out: a place goes on
+ *  top of any terrain as a marker, with the Places tool. */
+export const isPlaceTile = (t: Pick<Tile, "campaign_id" | "category">) => t.campaign_id === null && t.category === "Special";
 
 /** One hex before or after an edit; null = no tile there. */
 type HexState = { q: number; r: number; cell: Cell | null };
@@ -52,6 +57,7 @@ export default function MapPage() {
   const [tileId, setTileId] = useState<string | null>(null);
   const [rotation, setRotation] = useState(0);
   const [paintVis, setPaintVis] = useState<Visibility>("unknown");
+  const [placeSymbol, setPlaceSymbol] = useState<MarkerSymbolId | null>(null);
   const [showCoords, setShowCoords] = useState(false);
   const mapControls = useRef<HexMapControls>(null);
 
@@ -196,6 +202,16 @@ export default function MapPage() {
     [["map", mapId]],
   );
 
+  const addPlace = useAction(
+    (a: Axial & { symbol: MarkerSymbolId }) => {
+      const s = MARKER_SYMBOLS[a.symbol];
+      // A place on an explored hex is as visible as the hex; elsewhere it starts as places do.
+      const vis = cellAt(a.q, a.r)?.visibility ?? paintVis;
+      return api.post<Marker>(`/maps/${mapId}/markers`, { q: a.q, r: a.r, kind: s.kind, symbol: a.symbol, label: s.label, visibility: vis });
+    },
+    [["map", mapId]],
+  );
+
   const dmView = !!view.data?.is_dm_view;
   const onHexClick = (a: Axial, { shift }: { shift: boolean }) => {
     const k = key(a.q, a.r);
@@ -214,6 +230,10 @@ export default function MapPage() {
         const path = last ? line(last, a).slice(1) : [a];
         return { ...d, points: [...d.points, ...path] };
       });
+      return;
+    }
+    if (dmView && mode === "place" && placeSymbol) {
+      addPlace.mutate({ ...a, symbol: placeSymbol }, { onSuccess: () => setSelected(new Set([k])) });
       return;
     }
     if (dmView && mode === "fill" && tileId && view.data) {
@@ -396,7 +416,7 @@ export default function MapPage() {
             >
               Eraser
             </button>
-            {tiles.data.map((t) => (
+            {tiles.data.filter((t) => !isPlaceTile(t)).map((t) => (
               <button
                 key={t.id}
                 title={t.name}
@@ -432,19 +452,21 @@ export default function MapPage() {
         )}
         {dmView && (
           <>
-            <div className="grid grid-cols-3 gap-1" role="group" aria-label="Map tool">
-              {(["paint", "fill", "select"] as Mode[]).map((m) => (
+            <div className="grid grid-cols-4 gap-1" role="group" aria-label="Map tool">
+              {(["paint", "fill", "place", "select"] as Mode[]).map((m) => (
                 <button
                   key={m}
                   aria-pressed={mode === m}
                   className={`btn justify-center ${mode === m ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`}
                   onClick={() => setMode(m)}
                 >
-                  {{ paint: "Paint", fill: "Fill", select: "Reveal" }[m]}
+                  {{ paint: "Paint", fill: "Fill", place: "Places", select: "Reveal" }[m]}
                 </button>
               ))}
             </div>
-            {mode !== "select" ? (
+            {mode === "place" ? (
+              <PlacePanel symbol={placeSymbol} setSymbol={setPlaceSymbol} paintVis={paintVis} setPaintVis={setPaintVis} />
+            ) : mode !== "select" ? (
               <PaintPanel
                 tiles={tiles.data}
                 tileId={tileId}
@@ -473,7 +495,7 @@ export default function MapPage() {
                 <p className="text-xs text-ink-500">DM-only hexes are never revealed in bulk.</p>
               </div>
             )}
-            <ErrorText error={saveError ?? reveal.error} />
+            <ErrorText error={saveError ?? reveal.error ?? addPlace.error} />
           </>
         )}
 
@@ -968,12 +990,9 @@ function PinList({ markers, onPick }: { markers: Marker[]; onPick: (id: string) 
  *  dungeons and lairs, landmarks and the rest, plus the party. */
 function SymbolPicker(props: { kind: Marker["kind"]; symbol: string | null; onPick: (kind: Marker["kind"], symbol: string | null) => void }) {
   const { kind, symbol, onPick } = props;
-  const entries = Object.entries(MARKER_SYMBOLS) as [MarkerSymbolId, (typeof MARKER_SYMBOLS)[MarkerSymbolId]][];
   const current = markerLook({ kind, symbol });
   // Open while nothing is picked yet; folds away once a symbol is chosen.
   const [open, setOpen] = useState(!symbol && kind !== "party");
-  const btn = (on: boolean) =>
-    `flex h-9 w-9 items-center justify-center rounded border bg-parchment-50 text-ink-900 ${on ? "border-blood-600 ring-2 ring-blood-600" : "border-ink-700/20 hover:border-ink-700/60"}`;
   return (
     <details className="rounded border border-ink-700/20 px-2 py-1" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="flex cursor-pointer items-center gap-2 text-sm">
@@ -981,43 +1000,94 @@ function SymbolPicker(props: { kind: Marker["kind"]; symbol: string | null; onPi
         <span>{current.label}</span>
         <span className="ml-auto text-xs text-ink-500">Change symbol</span>
       </summary>
-      <div className="mt-1 space-y-2" role="radiogroup" aria-label="Marker symbol">
-        {SYMBOL_GROUPS.map((g) => (
-          <div key={g.kind}>
-            <div className="mb-0.5 text-xs font-semibold text-ink-500 uppercase">{g.label}</div>
-            <div className="flex flex-wrap gap-1">
-              {entries
-                .filter(([, s]) => s.kind === g.kind)
-                .map(([id, s]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={symbol === id}
-                    aria-label={s.label}
-                    title={s.label}
-                    className={btn(symbol === id)}
-                    onClick={() => {
-                      onPick(s.kind, id);
-                      setOpen(false);
-                    }}
-                  >
-                    <GameIconSvg name={s.icon} style={{ width: `${Math.round(14 + 8 * s.scale)}px`, height: `${Math.round(14 + 8 * s.scale)}px` }} />
-                  </button>
-                ))}
-              {g.kind === "poi" && (
-                <button type="button" role="radio" aria-checked={kind === "party"} aria-label="The party" title="The party (moved after each session)" className={btn(kind === "party")} onClick={() => {
-                    onPick("party", null);
-                    setOpen(false);
-                  }}>
-                  <GameIconSvg name="campfire" className="h-5 w-5" />
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
+      <SymbolGrid
+        kind={kind}
+        symbol={symbol}
+        party
+        onPick={(k, sym) => {
+          onPick(k, sym);
+          setOpen(false);
+        }}
+      />
     </details>
+  );
+}
+
+/** The marker symbols as a grid of buttons, grouped like SYMBOL_GROUPS. */
+function SymbolGrid(props: { kind?: Marker["kind"]; symbol: string | null; party?: boolean; onPick: (kind: Marker["kind"], symbol: MarkerSymbolId | null) => void }) {
+  const { kind, symbol, party, onPick } = props;
+  const entries = Object.entries(MARKER_SYMBOLS) as [MarkerSymbolId, (typeof MARKER_SYMBOLS)[MarkerSymbolId]][];
+  const btn = (on: boolean) =>
+    `flex h-9 w-9 items-center justify-center rounded border bg-parchment-50 text-ink-900 ${on ? "border-blood-600 ring-2 ring-blood-600" : "border-ink-700/20 hover:border-ink-700/60"}`;
+  return (
+    <div className="mt-1 space-y-2" role="radiogroup" aria-label="Marker symbol">
+      {SYMBOL_GROUPS.map((g) => (
+        <div key={g.kind}>
+          <div className="mb-0.5 text-xs font-semibold text-ink-500 uppercase">{g.label}</div>
+          <div className="flex flex-wrap gap-1">
+            {entries
+              .filter(([, s]) => s.kind === g.kind)
+              .map(([id, s]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={symbol === id}
+                  aria-label={s.label}
+                  title={s.label}
+                  className={btn(symbol === id)}
+                  onClick={() => onPick(s.kind, id)}
+                >
+                  <GameIconSvg name={s.icon} style={{ width: `${Math.round(14 + 8 * s.scale)}px`, height: `${Math.round(14 + 8 * s.scale)}px` }} />
+                </button>
+              ))}
+            {party && g.kind === "poi" && (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={kind === "party"}
+                aria-label="The party"
+                title="The party (moved after each session)"
+                className={btn(kind === "party")}
+                onClick={() => onPick("party", null)}
+              >
+                <GameIconSvg name="campfire" className="h-5 w-5" />
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The Places tool: pick a town, dungeon, cave or landmark, then click hexes to put one on
+ *  top of whatever terrain is there. Each click adds a marker named after the symbol. */
+function PlacePanel(props: {
+  symbol: MarkerSymbolId | null;
+  setSymbol: (s: MarkerSymbolId | null) => void;
+  paintVis: Visibility;
+  setPaintVis: (v: Visibility) => void;
+}) {
+  return (
+    <div className="space-y-3 text-sm">
+      <div>
+        <div className="mb-1 text-xs font-semibold text-ink-500 uppercase">Places on unpainted hexes start</div>
+        <select className="input" value={props.paintVis} onChange={(e) => props.setPaintVis(e.target.value as Visibility)}>
+          {(Object.keys(VIS_LABEL) as Visibility[]).map((k) => (
+            <option key={k} value={k}>
+              {VIS_LABEL[k]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <SymbolGrid symbol={props.symbol} onPick={(_, id) => props.setSymbol(id === props.symbol ? null : id)} />
+      <p className="text-xs text-ink-500">
+        {props.symbol
+          ? "Click a hex to put it there. It takes the hex's visibility; click it afterwards to rename it or add links."
+          : "Pick a place, then click hexes to put it on top of the terrain."}
+      </p>
+    </div>
   );
 }
 
@@ -1198,7 +1268,7 @@ function PaintPanel(props: {
 }) {
   const groups = useMemo(() => {
     const g = new Map<string, Tile[]>();
-    for (const t of props.tiles) g.set(t.category, [...(g.get(t.category) ?? []), t]);
+    for (const t of props.tiles) if (!isPlaceTile(t)) g.set(t.category, [...(g.get(t.category) ?? []), t]);
     return [...g.entries()];
   }, [props.tiles]);
 
@@ -1255,6 +1325,7 @@ function PaintPanel(props: {
           </div>
         </div>
       ))}
+      <p className="text-xs text-ink-500">Towns, dungeons, ruins and other places go on top of the terrain: use the Places tool.</p>
       <CustomTileForm cid={props.cid} />
       {!props.tileId && (
         <p className="text-xs text-ink-500">

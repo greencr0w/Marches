@@ -42,6 +42,17 @@ test("DM and player main flows", async ({ browser }) => {
   const painted = (await api<{ cells: { q: number; r: number }[] }>(dmCtx, "GET", `/maps/${mapId}`)).cells;
   expect(painted.length).toBeGreaterThanOrEqual(3);
 
+  // ---- DM: places sit on top of terrain; the palette has no town or dungeon tiles ------------
+  await expect(dm.locator("aside").getByTitle("Village", { exact: true })).toHaveCount(0);
+  await dm.getByRole("button", { name: "Places", exact: true }).click();
+  await dm.getByRole("radio", { name: "Cave", exact: true }).click();
+  const placed = dm.waitForResponse((r) => r.url().endsWith(`/maps/${mapId}/markers`) && r.request().method() === "POST");
+  await dm.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const cave = (await (await placed).json()) as { id: string; symbol: string; kind: string; label: string };
+  expect(cave).toMatchObject({ symbol: "cave", kind: "dungeon", label: "Cave" });
+  await api(dmCtx, "DELETE", `/markers/${cave.id}`);
+  await dm.getByRole("button", { name: "Paint", exact: true }).click();
+
   await dm.getByRole("button", { name: "Undo" }).click();
   await expect.poll(async () => (await api<{ cells: unknown[] }>(dmCtx, "GET", `/maps/${mapId}`)).cells.length).toBe(0);
   await api(dmCtx, "POST", `/maps/${mapId}/cells/batch`, {
