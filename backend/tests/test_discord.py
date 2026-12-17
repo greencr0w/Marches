@@ -196,7 +196,7 @@ def test_reminders(linked, engine):
 def test_opt_in_new_adventure_alerts(linked):
     p2, cid = linked["p2"], linked["cid"]
     s = p2.put(f"/api/campaigns/{cid}/my-settings", json={"notify_new_adventures": True, "discord_dms": False}).json()
-    assert s == {"notify_new_adventures": True, "discord_dms": False, "has_discord": True}
+    assert s == {"notify_new_adventures": True, "discord_dms": False, "has_discord": True, "discord_enabled": False}
     create(linked, level_min=1, level_max=4, title="Low road")
     create(linked, level_min=5, level_max=10, title="High road")
     texts = [n["text"] for n in p2.get("/api/notifications").json() if n["kind"] == "adventure.new"]

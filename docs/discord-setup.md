@@ -90,5 +90,12 @@ When everything passes, link the real server the same way.
 - **Slash commands are missing.** Without `DISCORD_GUILD_ID`, Discord can take up to an hour to show
   them. Also check the bot was invited with the `applications.commands` scope (the link in Marches
   includes it).
-- **"Sign in to Marches with Discord once first".** A Discord account is only linked to Marches after
-  that person has signed in on the website once.
+- **"Marches doesn't know your Discord account yet".** A Discord account is only linked to Marches
+  after that person signs in on the website with Discord, or, for an account that signs in with a
+  password (such as the site admin), chooses **Link Discord** in the My notifications card on the
+  campaign dashboard.
+- **Commands say the server "isn't linked".** The Server ID in the campaign's Discord settings must be
+  the id of the server you type the command in. `/marches status` shows that id. The bot's log lists
+  every server it is in and whether a campaign is linked to it.
+- **No `/marches` commands, or "The application did not respond".** Check the bot's log right after
+  it starts: it says where the commands were registered, or why Discord refused.

@@ -39,7 +39,8 @@ def _bot_user(request: Request, db: Session) -> User | None:
     if user is None:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
-            f"Sign in to Marches with Discord once first: {get_settings().public_url}",
+            "Marches doesn't know your Discord account yet. Sign in at "
+            f"{get_settings().public_url} and choose Link Discord on the dashboard (or sign in with Discord).",
         )
     return user
 
