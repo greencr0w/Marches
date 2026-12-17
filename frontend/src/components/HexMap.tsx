@@ -38,6 +38,9 @@ const ICON_SPOTS = { 1: [[0, 0, 0.9]], 2: [[-10, -7, 0.66], [10, 7, 0.66]] } as 
 const MIN_PX_LABELS = 26;
 const MIN_PX_GLYPHS = 12;
 const MIN_PX_EMPTY_GRID = 7;
+// Tile pictures (painted built-in art, uploaded images) are the map's look, not detail,
+// so they stay on until hexes are tiny.
+const MIN_PX_PICTURES = 5;
 
 interface Props {
   map: MapSummary;
@@ -303,8 +306,13 @@ export default function HexMap(props: Props) {
   }, [dmView, cells, cellByKey]);
 
   const detail = exportBox
-    ? { labels: true, glyphs: true, grid: true }
-    : { labels: hexPx >= MIN_PX_LABELS, glyphs: hexPx >= MIN_PX_GLYPHS, grid: hexPx >= MIN_PX_EMPTY_GRID };
+    ? { labels: true, glyphs: true, grid: true, pictures: true }
+    : {
+        labels: hexPx >= MIN_PX_LABELS,
+        glyphs: hexPx >= MIN_PX_GLYPHS,
+        grid: hexPx >= MIN_PX_EMPTY_GRID,
+        pictures: hexPx >= MIN_PX_PICTURES,
+      };
   const inBox = (a: Axial) => {
     const [x, y] = toPixel(a, SIZE, o);
     const b = range.box;
@@ -439,6 +447,7 @@ export default function HexMap(props: Props) {
           o={o}
           labels={detail.labels}
           glyphs={detail.glyphs}
+          pictures={detail.pictures}
           coords={showCoords && detail.labels}
           label={coordLabel}
         />
@@ -539,6 +548,7 @@ const CellLayer = memo(function CellLayer(p: {
   o: MapSummary["orientation"];
   labels: boolean;
   glyphs: boolean;
+  pictures: boolean;
   coords: boolean;
   label: (a: Axial) => string;
 }) {
@@ -556,7 +566,7 @@ const CellLayer = memo(function CellLayer(p: {
             <g transform={`rotate(${c.rotation * 60})`}>
               <polygon points={p.points} style={{ fill: terrainFill(t?.color ?? "#cccccc") }} />
               {art?.hatch && p.glyphs && <polygon points={p.points} fill={`url(#hatch-${art.hatch})`} />}
-              {t?.image_id && p.glyphs && (
+              {t?.image_id && p.pictures && (
                 <image
                   href={mediaUrl(t.image_id)}
                   x={-SIZE}
@@ -567,7 +577,7 @@ const CellLayer = memo(function CellLayer(p: {
                   preserveAspectRatio="xMidYMid slice"
                 />
               )}
-              {art?.image && p.glyphs && (
+              {art?.image && p.pictures && (
                 <image
                   href={art.image}
                   x={-imgHalf}
