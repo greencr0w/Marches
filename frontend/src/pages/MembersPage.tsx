@@ -4,6 +4,7 @@ import { ApiKeys } from "../components/ApiKeys";
 import { AttributeEditor, CampaignSettings } from "../components/CampaignSettings";
 import { ImportPanel } from "../components/ImportPanel";
 import { DiscordSettings } from "../components/DiscordSettings";
+import { DeleteCampaign } from "../components/DeleteCampaign";
 import { CurrencyEditor } from "../components/Ledger";
 import { ErrorText, RoleBadge } from "../components/ui";
 import { api } from "../lib/api";
@@ -100,6 +101,8 @@ export default function MembersPage() {
           </div>
         </section>
       )}
+
+      {isAdmin && <DeleteCampaign c={c} />}
     </div>
   );
 }

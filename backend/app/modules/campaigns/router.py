@@ -1,4 +1,7 @@
+import logging
+import shutil
 import uuid
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
@@ -6,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 
 from app.core.audit import AuditLog, audit
+from app.core.config import get_settings
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
 from app.core.events import publish, publish_user
 from app.modules.adventures.service import withdraw_member
@@ -23,10 +27,12 @@ from app.modules.discord.outbox import enqueue
 from app.modules.discord.roles import apply_pending
 from app.modules.ledger.service import ensure_system_currencies
 from app.modules.maps.models import HexMap
+from app.modules.media.models import MediaFile
 from app.modules.notifications.service import flush_events
 from app.rulesets import get_ruleset
 
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
+log = logging.getLogger(__name__)
 
 
 def _out(m: Membership) -> CampaignOut:
@@ -126,6 +132,44 @@ def update_campaign(campaign_id: uuid.UUID, body: CampaignPatch, user: CurrentUs
     audit(db, "campaign.update", actor_id=user.id, campaign_id=campaign_id, fields=sorted(changes))
     db.commit()
     return _out(m)
+
+
+@router.delete("/{campaign_id}", status_code=204)
+def delete_campaign(campaign_id: uuid.UUID, user: CurrentUser, db: DB, confirm: str = "") -> None:
+    """Delete a campaign and everything in it. Cannot be undone.
+
+    The caller must send the campaign's exact name as ?confirm=, so a stray request can't wipe a campaign.
+    """
+    m = get_membership(db, campaign_id, user)
+    require(m, Role.admin)
+    if getattr(user, "api_key_campaign_id", None) is not None:
+        raise HTTPException(403, "API keys can't delete a campaign")
+    c = m.campaign
+    if confirm.strip() != c.name.strip():
+        raise HTTPException(400, "Type the campaign's name to confirm")
+    member_ids = list(db.scalars(select(CampaignMember.user_id).where(CampaignMember.campaign_id == campaign_id)))
+    paths = list(db.scalars(select(MediaFile.path).where(MediaFile.campaign_id == campaign_id)))
+    name = c.name
+    # Every campaign-scoped table references campaigns with ON DELETE CASCADE, so one row delete clears it all
+    # (including this campaign's audit log, hence the log line below).
+    db.delete(c)
+    db.commit()
+    log.warning("campaign deleted: id=%s name=%r by user=%s", campaign_id, name, user.id)
+    _remove_files(campaign_id, paths)
+    for uid in member_ids:
+        publish_user(uid, "membership.changed", campaign_id=campaign_id)
+
+
+def _remove_files(campaign_id: uuid.UUID, paths: list[str]) -> None:
+    root = Path(get_settings().storage_path).resolve()
+    for rel in paths:
+        p = (root / rel).resolve()
+        if p.is_relative_to(root):
+            p.unlink(missing_ok=True)
+    # Uploads live in <kind>s/<campaign_id>/; drop those folders once empty of our files.
+    for d in root.glob(f"*/{campaign_id}"):
+        if d.is_dir() and d.resolve().is_relative_to(root):
+            shutil.rmtree(d, ignore_errors=True)
 
 
 @router.post("/{campaign_id}/join-code", response_model=CampaignOut)
