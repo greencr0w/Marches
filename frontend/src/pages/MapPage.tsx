@@ -4,6 +4,7 @@ import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { GameIconSvg, MapPatternDefs, terrainFill } from "../art/MapArt";
 import { MARKER_SYMBOLS, type MarkerSymbolId, SYMBOL_GROUPS, markerLook } from "../art/markers";
 import { terrainArt } from "../art/terrain";
+import { TileFeaturesSvg } from "../art/TileFeatures";
 import HexMap, { type HexMapControls } from "../components/HexMap";
 import PictureMap from "../components/PictureMap";
 import { ErrorText } from "../components/ui";
@@ -1286,6 +1287,11 @@ function TileSwatch({ tile: t }: { tile: Tile }) {
         <GameIconSvg name={art.icon} className="relative h-6 w-6 opacity-90" />
       ) : (
         <span className="relative text-base">{t.glyph}</span>
+      )}
+      {art?.features && (
+        <svg className="absolute inset-0 h-full w-full" viewBox="-34 -22 68 44" preserveAspectRatio="xMidYMid slice" aria-hidden>
+          <TileFeaturesSvg f={art.features} size={40} o="pointy" />
+        </svg>
       )}
     </span>
   );

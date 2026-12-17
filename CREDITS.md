@@ -13,13 +13,22 @@ recoloured at runtime to match the active theme.
 - **Lorc** (https://lorcblog.blogspot.com): wheat, dead-wood, pine-tree, oak, peaks,
   mountaintop, waves, big-wave, snowflake-2, stone-tower, compass, scroll-unfurled,
   campfire, treasure-map, anchor, wolf-head, dragon-head, spider-web, egg-clutch, coffin,
-  maze, tower-fall, skull-crossed-bones, portal, crossed-swords, crystal-cluster
+  maze, tower-fall, skull-crossed-bones, portal, crossed-swords, crystal-cluster, fairy,
+  crystal-growth, evil-tree, flower-twirl, desert-skull, crystal-shine, wave-crest,
+  stalagtite, mushroom-gills, hanging-spider, broken-skull, burning-embers, ghost, mountains,
+  volcano, frozen-block, fountain, beech, meteor-impact, castle, trade, axe-in-stump,
+  wizard-staff, magic-swirl, fizzing-flask, magic-gate, locked-fortress
 - **Delapouite** (https://delapouite.com): high-grass, hills, stone-pile, smoking-volcano,
   swamp, reed, cactus, desert, village, tower-flag, castle-ruins, dungeon-gate, position-
   marker, medieval-gate, house, wood-cabin, barn, watchtower, fishing-boat, tipi, camping-
   tent, cave-entrance, goblin-head, ogre, mine-wagon, graveyard, ancient-ruins, evil-tower,
   ship-wreck, church, temple-gate, obelisk, dolmen, totem, stone-bridge, lighthouse,
-  windmill, well, oasis, tavern-sign, mushrooms, mushroom-house, direction-sign, chest
+  windmill, well, oasis, tavern-sign, mushrooms, mushroom-house, direction-sign, chest,
+  palm-tree, jungle, tree-roots, bamboo, vines, mushrooms-cluster, falling-rocks, stone-stack,
+  sea-cliff, coral, ice-cubes, underground-cave, waterfall, hole, steam, hill-fort,
+  military-fort, camel, gold-mine, spell-book, observatory, crystal-shrine, greek-temple,
+  byzantin-temple, viking-church, saint-basil-cathedral, circle-forest, star-altar,
+  grave-flowers, crypt-entrance, orc-head, warlock-hood, spooky-house, broken-wall, air-balloon
 
 To add an icon, list it with its author in `frontend/scripts/build-icons.mjs`, run
 `npm run icons`, and add it here.

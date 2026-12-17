@@ -5,7 +5,8 @@ import { contrast } from "../theme/contrast";
 import { THEMES } from "../theme/palettes";
 import { GAME_ICONS, ICON_AUTHORS } from "./gameIcons.generated";
 import { MARKER_ART, MARKER_SYMBOLS } from "./markers";
-import { CATEGORY_ART, MAP_WASH, TERRAIN_SHADE, TILE_ART, TILE_IMAGES, terrainArt } from "./terrain";
+import { edgeAngle, seaPath } from "./TileFeatures";
+import { CATEGORY_ART, MAP_WASH, TERRAIN_SHADE, TILE_ART, TILE_IMAGES, type TileFeatures, terrainArt } from "./terrain";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 
@@ -13,6 +14,12 @@ const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.met
 const SEED = [
   ...read("../../../backend/migrations/versions/20261214_0002_seed_builtin_tiles.py").matchAll(
     /\("([a-z-]+)", "[^"]+", "(\w+)", "(#[0-9a-f]{6})", "[^"]*"\)/g,
+  ),
+].map(([, key, category, color]) => ({ key, category, color }));
+// Tiles added in migration 0029: (key, name, category, colour).
+const MORE = [
+  ...read("../../../backend/migrations/versions/20261217_0029_more_builtin_tiles.py").matchAll(
+    /\("([a-z0-9-]+)", "[^"]+", "(\w+)", "(#[0-9a-f]{6})"\)/g,
   ),
 ].map(([, key, category, color]) => ({ key, category, color }));
 
@@ -50,23 +57,24 @@ const mix = (a: string, b: string, p: number) => {
 describe("terrain art", () => {
   it("covers every built-in tile and category", () => {
     expect(SEED.length).toBeGreaterThan(20);
-    for (const t of SEED) {
+    expect(MORE).toHaveLength(61);
+    for (const t of [...SEED, ...MORE]) {
       expect(TILE_ART[t.key], t.key).toBeDefined();
       expect(CATEGORY_ART[t.category], t.category).toBeDefined();
     }
   });
 
   it("only uses bundled icons, each with a credited author", () => {
-    const used = [...Object.values(TILE_ART), ...Object.values(CATEGORY_ART)].map((a) => a.icon);
+    const used = [...Object.values(TILE_ART), ...Object.values(CATEGORY_ART)].flatMap((a) => (a.icon ? [a.icon] : []));
     for (const icon of [...used, ...Object.values(MARKER_ART), ...Object.values(MARKER_SYMBOLS).map((s) => s.icon)]) expect(GAME_ICONS[icon], icon).toBeDefined();
     for (const icon of Object.keys(GAME_ICONS)) expect(ICON_AUTHORS[icon as keyof typeof GAME_ICONS]).toBeTruthy();
   });
 
   it("keeps custom glyphs and falls back to the category's art", () => {
     const custom = { campaign_id: "c1", key: "forest", category: "Forest" };
-    expect(terrainArt({ ...custom, glyph: "" })).toEqual({ hatch: "dots", icon: "pine-tree", count: 1, image: null });
-    expect(terrainArt({ ...custom, glyph: "☘" })).toEqual({ hatch: "dots", icon: null, count: 1, image: null });
-    expect(terrainArt({ ...custom, category: "Moon", glyph: "" })).toEqual({ hatch: null, icon: null, count: 1, image: null });
+    expect(terrainArt({ ...custom, glyph: "" })).toEqual({ hatch: "dots", icon: "pine-tree", count: 1, image: null, features: null });
+    expect(terrainArt({ ...custom, glyph: "☘" })).toEqual({ hatch: "dots", icon: null, count: 1, image: null, features: null });
+    expect(terrainArt({ ...custom, category: "Moon", glyph: "" })).toEqual({ hatch: null, icon: null, count: 1, image: null, features: null });
   });
 
   it("matches the --map-wash values in index.css", () => {
@@ -81,7 +89,7 @@ for (const theme of THEMES)
   for (const mode of ["light", "dark"] as const) {
     const p = theme[mode];
     it(`${theme.name} ${mode}: terrain icons are legible`, () => {
-      for (const t of SEED) {
+      for (const t of [...SEED, ...MORE]) {
         const fill = mix(mix(t.color, TERRAIN_SHADE, 0.7), p.mapBg, MAP_WASH[mode]);
         expect(contrast(p.t900, fill), `${t.key} fill ${fill}`).toBeGreaterThanOrEqual(3);
       }
@@ -96,6 +104,7 @@ describe("painted tile art", () => {
   it("covers every built-in tile, rivers included, and nothing else", () => {
     expect(rivers).toHaveLength(10);
     const keys = [...SEED.map((t) => t.key), ...rivers].sort();
+    // Tiles from migration 0029 have no painted art yet: they use the woodcut and drawn features.
     expect(Object.keys(TILE_IMAGES).sort()).toEqual(keys);
     for (const k of rivers) expect(TILE_ART[k], k).toBeDefined();
   });
@@ -103,5 +112,46 @@ describe("painted tile art", () => {
   it("replaces the woodcut art on built-in tiles only", () => {
     expect(terrainArt({ campaign_id: null, key: "forest", category: "Forest", glyph: "♣" })).toMatchObject({ image: TILE_IMAGES.forest, icon: null, hatch: null });
     expect(terrainArt({ campaign_id: "c1", key: "forest", category: "Forest", glyph: "" }).image).toBeNull();
+  });
+});
+
+describe("edge-matched features", () => {
+  const sides = (f: TileFeatures | undefined) => [...(f?.river ?? []), ...(f?.road ?? []), ...(f?.chasm ?? []), ...(f?.sea ?? []), ...(f?.cliff ?? [])];
+
+  it("sit on painted ground that exists", () => {
+    for (const [k, a] of Object.entries(TILE_ART)) if (a.base) expect(TILE_IMAGES[a.base], k).toBeDefined();
+  });
+
+  it("only use real edges, once each per feature", () => {
+    for (const [k, a] of Object.entries(TILE_ART)) {
+      for (const e of sides(a.features)) expect([0, 1, 2, 3, 4, 5], k).toContain(e);
+      for (const list of [a.features?.river, a.features?.road, a.features?.sea]) if (list) expect(new Set(list).size, k).toBe(list.length);
+    }
+  });
+
+  it("gives the river tiles the shapes their names promise", () => {
+    const r = (k: string) => TILE_ART[k].features?.river;
+    expect(r("river-straight")).toEqual([0, 3]);
+    expect(r("river-bend-gentle")).toEqual([0, 2]);
+    expect(r("river-bend-sharp")).toEqual([0, 1]);
+    expect(r("river-junction-3")).toHaveLength(3);
+    expect(r("river-junction-4")).toHaveLength(4);
+    expect(r("river-source")).toHaveLength(1);
+    expect(r("river-ending")).toHaveLength(1);
+  });
+
+  it("puts a sea edge's water on the hex side next door", () => {
+    // The shoreline path starts and ends on the corners either side of the sea edges.
+    const d = seaPath([0], 40, "pointy");
+    const nums = d.match(/-?\d+\.\d+/g)!.map(Number);
+    const [x0, y0] = nums;
+    expect(Math.hypot(x0, y0)).toBeCloseTo(40, 1);
+    expect(Math.atan2(y0, x0) * (180 / Math.PI)).toBeCloseTo(-30, 1);
+    expect(edgeAngle(0, "flat")).toBe(30);
+  });
+
+  it("is only drawn for built-in tiles", () => {
+    expect(terrainArt({ campaign_id: null, key: "river-straight", category: "River", glyph: "" })).toMatchObject({ features: { river: [0, 3] }, image: TILE_IMAGES.plains, icon: null });
+    expect(terrainArt({ campaign_id: "c1", key: "river-straight", category: "River", glyph: "" }).features).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 import { memo, type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { MapArtDefs, terrainFill } from "../art/MapArt";
 import { TILE_IMAGE_HEX, terrainArt } from "../art/terrain";
+import { TileFeaturesSvg } from "../art/TileFeatures";
 import { MarkerBadge } from "./MarkerBadge";
 import { mediaUrl } from "../lib/api";
 import { download, fileStem, fitSize, standaloneSvg, svgToPng } from "../lib/exportSvg";
@@ -563,7 +564,9 @@ const CellLayer = memo(function CellLayer(p: {
         const art = t && !t.image_id ? terrainArt(t) : null;
         return (
           <g key={`${c.q},${c.r}`} transform={`translate(${x},${y})`}>
-            <g transform={`rotate(${c.rotation * 60})`}>
+            {/* Tiles with drawn features keep their ground upright (painted light stays
+                consistent) and turn only the features. */}
+            <g transform={art?.features ? undefined : `rotate(${c.rotation * 60})`}>
               <polygon points={p.points} style={{ fill: terrainFill(t?.color ?? "#cccccc") }} />
               {art?.hatch && p.glyphs && <polygon points={p.points} fill={`url(#hatch-${art.hatch})`} />}
               {t?.image_id && p.pictures && (
@@ -586,6 +589,13 @@ const CellLayer = memo(function CellLayer(p: {
                   height={imgHalf * 2}
                   clipPath="url(#hexclip)"
                 />
+              )}
+              {art?.features && (
+                <g clipPath="url(#hexclip)">
+                  <g transform={`rotate(${c.rotation * 60})`}>
+                    <TileFeaturesSvg f={art.features} size={SIZE} o={p.o} />
+                  </g>
+                </g>
               )}
             </g>
             {art?.icon &&
