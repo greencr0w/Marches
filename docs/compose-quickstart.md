@@ -6,8 +6,8 @@ Two ways, both checked by CI:
   Portainer: paste a file and an environment block. No scripts and no `docker compose exec`.
 - **[Install script](#1-get-the-deploy-folder)** on a plain Docker host.
 
-The commands below start a fresh Marches install and create a local site admin called **Fred**
-with the password **`CHANGEMEpls!`**. That password is a placeholder: change it straight after
+The commands below start a fresh Marches install and create a local site admin called **greencrow**
+with the password **`ChangeMePlease`**. That password is a placeholder: change it straight after
 your first sign-in (see the end of this page).
 
 CI runs the checked blocks on this page on every pull request that touches the app or `deploy/`,
@@ -37,8 +37,8 @@ PROXY_NETWORK=swag_default
 POSTGRES_PASSWORD=replace-with-openssl-rand-hex-24
 SECRET_KEY=replace-with-openssl-rand-hex-64
 BOT_API_TOKEN=replace-with-openssl-rand-hex-32
-MARCHES_ADMIN_USER=Fred
-MARCHES_ADMIN_PASSWORD=CHANGEMEpls!
+MARCHES_ADMIN_USER=greencrow
+MARCHES_ADMIN_PASSWORD=ChangeMePlease
 DISCORD_CLIENT_ID=
 DISCORD_CLIENT_SECRET=
 DISCORD_BOT_TOKEN=
@@ -58,8 +58,8 @@ DISCORD_GUILD_ID=
   `docker inspect swag --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}'`.
 - The Discord values can stay empty at first. Marches then runs with the admin sign-in only. See
   [Discord settings](#discord-settings) below.
-- The one-shot `marches-admin` service creates Fred on the first deploy and then exits (Komodo
-  shows it as exited, which is expected). Later deploys leave Fred alone, so a password you change
+- The one-shot `marches-admin` service creates greencrow on the first deploy and then exits (Komodo
+  shows it as exited, which is expected). Later deploys leave greencrow alone, so a password you change
   in Marches stays changed.
 - Uploads live in the `storage` volume. Daily backups go to `./backups` next to the compose file.
 
@@ -72,13 +72,13 @@ block as above (`MARCHES_VERSION` is then only the tag given to the local images
 It is the same stack, except that the backend, frontend and bot have `build:` and
 `pull_policy: build`, so Komodo's `docker compose pull` skips them instead of failing with "pull
 access denied", and every deploy rebuilds from the cloned commit. No ghcr account is needed. It
-has the same one-shot `marches-admin` service that creates Fred. CI builds and starts this file on
+has the same one-shot `marches-admin` service that creates greencrow. CI builds and starts this file on
 every pull request too, and fails if it drifts from `compose.single.yml`.
 
 **SWAG**: copy [`deploy/swag/marches.subdomain.conf`](../deploy/swag/marches.subdomain.conf) into
 SWAG's `nginx/proxy-confs/` folder (its `server_name marches.*` matches `marches.horan-hive.co.uk`),
 make sure the certificate covers that subdomain, and reload SWAG. Then open the site, choose
-**Administrator sign-in** and sign in as Fred.
+**Administrator sign-in** and sign in as greencrow.
 
 ## Discord settings
 
@@ -148,15 +148,15 @@ export MARCHES_VERSION=edge MARCHES_DOMAIN=marches.example.com PROXY=caddy
 # Writes .env with random secrets, pulls images, migrates the database, starts every service.
 ./install.sh --yes
 
-# Create the local site admin "Fred" (no Discord needed). Do this before anyone signs in.
-printf '%s\n' 'CHANGEMEpls!' | docker compose exec -T marches-api python -m app.cli create-admin Fred --password-stdin
+# Create the local site admin "greencrow" (no Discord needed). Do this before anyone signs in.
+printf '%s\n' 'ChangeMePlease' | docker compose exec -T marches-api python -m app.cli create-admin greencrow --password-stdin
 
 # Every service should show "healthy".
 docker compose ps
 ```
 <!-- quickstart:check:end -->
 
-Then open `https://<MARCHES_DOMAIN>`, choose **Administrator sign-in**, and sign in as `Fred`.
+Then open `https://<MARCHES_DOMAIN>`, choose **Administrator sign-in**, and sign in as `greencrow`.
 
 ## Already installed?
 
@@ -170,11 +170,11 @@ docker compose down                # stop (data stays in volumes, storage/ and b
 
 To move to a newer build, run `./update.sh <tag>` (for example `./update.sh edge` to pull the latest `main`). It backs up the database first.
 
-## Change Fred's password
+## Change the admin password
 
 ```sh
-docker compose exec -it marches-api python -m app.cli set-password Fred
+docker compose exec -it marches-api python -m app.cli set-password greencrow
 ```
 
-Or, without a prompt: `printf '%s\n' 'new-password-here' | docker compose exec -T marches-api python -m app.cli set-password Fred --password-stdin`.
-Passwords need at least 12 characters. Changing it signs Fred out everywhere.
+Or, without a prompt: `printf '%s\n' 'new-password-here' | docker compose exec -T marches-api python -m app.cli set-password greencrow --password-stdin`.
+Passwords need at least 12 characters. Changing it signs greencrow out everywhere.

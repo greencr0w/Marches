@@ -1,6 +1,6 @@
 # Keeps docs/compose-quickstart.md true against a real Docker Compose stack, both ways it describes:
 #   install.sh + create-admin, and deploy/compose.single.yml + its environment block (Komodo style).
-# Each creates the site admin "Fred" and must then sign in as Fred.
+# Each creates the site admin "greencrow" and must then sign in as greencrow.
 #   Pull requests:          images built from the PR, so a change that breaks the doc fails here.
 #   After Images on main:   the images just published to ghcr (sha-<commit>, the same build as :edge).
 #   Weekly + by hand:       :edge, to catch drift in the third-party images (Postgres, Redis, Caddy).

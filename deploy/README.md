@@ -33,7 +33,7 @@ Non-interactive (CI, Ansible, cloud-init). Add `SKIP_PULL=1` to use images alrea
 
 ```sh
 MARCHES_VERSION=edge MARCHES_DOMAIN=marches.example.com PROXY=caddy ./install.sh --yes
-printf '%s\n' 'CHANGEMEpls!' | docker compose exec -T marches-api python -m app.cli create-admin Fred --password-stdin
+printf '%s\n' 'ChangeMePlease' | docker compose exec -T marches-api python -m app.cli create-admin greencrow --password-stdin
 ```
 
 ## Proxy modes

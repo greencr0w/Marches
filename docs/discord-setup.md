@@ -40,6 +40,14 @@ keeps campaign roles in step, posts adventures to a forum, sends DMs with button
 4. Back in Marches, paste the server id, forum and channel ids and the three role ids, and save.
    The bot syncs everyone's roles within a minute.
 
+### Making a Discord player a DM
+
+Everyone who signs in with Discord and joins with the invite code starts as a **player**. To make
+someone a DM, a campaign admin opens **Administration** and picks **DM** next to their name in the Members list.
+A DM can run adventures, review characters and award loot, but can't change campaign settings,
+Discord settings or other people's roles; those stay with admins. Roles go one way: Marches sets
+the Discord role, so giving someone the DM role in Discord by hand doesn't make them a DM here.
+
 ## 4. Smoke test (do this on a throwaway server first)
 
 Make a test server and a second Discord account, link a test campaign to it, and check each line:
