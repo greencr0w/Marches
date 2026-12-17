@@ -207,6 +207,15 @@ export function SheetReportPanel({ report }: { report: SheetReport }) {
   );
 }
 
+/** Read pasted sheet JSON. Copying the whole page in a browser's JSON viewer can bring text from around
+ * it (Chrome's "Pretty-print" box, Firefox's tab names), so read from the first "{" to the last "}". */
+export function parseSheetJson(text: string): Record<string, unknown> {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new SyntaxError("no JSON object");
+  return JSON.parse(text.slice(start, end + 1));
+}
+
 /** Read a D&D Beyond sheet by link (or pasted JSON) and hand the result to the character form. */
 export function SheetImportBox({ campaign, onImported }: { campaign: Campaign; onImported: (i: SheetImport) => void }) {
   const ddb = useSheetProviders().data?.find((p) => p.key === "dndbeyond");
@@ -220,7 +229,7 @@ export function SheetImportBox({ campaign, onImported }: { campaign: Campaign; o
     if (mode === "link" && linkOk) body = { provider: "dndbeyond", url: url.trim() };
     else {
       try {
-        body = { provider: "dndbeyond", data: JSON.parse(paste) };
+        body = { provider: "dndbeyond", data: parseSheetJson(paste) };
       } catch {
         throw new Error("That isn't valid JSON. Copy the whole page.");
       }
@@ -331,7 +340,7 @@ export function SheetRefresh({ ch }: { ch: Character }) {
     let body: Record<string, unknown> = {};
     if (usePaste) {
       try {
-        body = { data: JSON.parse(paste) };
+        body = { data: parseSheetJson(paste) };
       } catch {
         throw new Error("That isn't valid JSON. Copy the whole page.");
       }

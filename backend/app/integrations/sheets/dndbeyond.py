@@ -12,6 +12,7 @@ others). Check them against a real sheet when the endpoint changes.
 """
 
 import json
+import logging
 import re
 from datetime import datetime
 from typing import Any
@@ -33,7 +34,9 @@ from app.integrations.sheets.base import (
 
 MAX_BYTES = 5 * 1024 * 1024
 TIMEOUT = httpx.Timeout(10.0, connect=5.0)
-USER_AGENT = "Marches/0.1 (self-hosted campaign tool; imports one public character on request)"
+USER_AGENT = "Mozilla/5.0 (compatible; Marches/0.1; self-hosted campaign tool; imports one public character on request)"
+HEADERS = {"User-Agent": USER_AGENT, "Accept": "application/json, text/plain, */*", "Accept-Language": "en"}
+MAX_REDIRECTS = 3
 
 ABILITY_IDS = {1: "str", 2: "dex", 3: "con", 4: "int", 5: "wis", 6: "cha"}
 ABILITY_SUBTYPES = {
@@ -48,6 +51,7 @@ _LINK = re.compile(
     re.IGNORECASE,
 )
 _BARE_ID = re.compile(r"^\d{1,12}$")
+log = logging.getLogger(__name__)
 _AVATAR_HOSTS = ("dndbeyond.com", "media-waterdeep.cursecdn.com")
 
 
@@ -111,48 +115,86 @@ class DndBeyond(SheetProvider):
             raise SheetImportError("bad_link", "Not a D&D Beyond character id", status=400)
         url = s.ddb_character_api.rstrip("/") + "/" + external_id
         try:
-            with httpx.Client(timeout=TIMEOUT, follow_redirects=False, headers={
-                "User-Agent": USER_AGENT, "Accept": "application/json",
-            }) as client, client.stream("GET", url) as r:
-                if r.status_code in (401, 403):
-                    raise SheetImportError(
-                        "not_public", "D&D Beyond won't share this sheet. In D&D Beyond open the character, choose "
-                        "Manage > Character Settings, set Character Privacy to Public, then try again.",
-                    )
-                if r.status_code == 404:
-                    raise SheetImportError("not_found", "D&D Beyond has no character with that id.")
-                if r.status_code == 429 or r.status_code >= 500:
-                    raise SheetImportError(
-                        "unavailable", "D&D Beyond isn't answering right now. Try again later, or paste the "
-                        "sheet's JSON instead.", status=502,
-                    )
-                if r.status_code != 200:
-                    raise SheetImportError("unavailable", f"D&D Beyond answered {r.status_code}.", status=502)
+            with httpx.Client(timeout=TIMEOUT, follow_redirects=False, headers=HEADERS) as client:
+                status, body, ctype = self._get(client, url)
+        except SheetImportError:
+            raise
+        except httpx.HTTPError as exc:
+            log.warning("D&D Beyond fetch for %s failed: %r", external_id, exc)
+            raise SheetImportError(
+                "unavailable", "Couldn't reach D&D Beyond from this server. Try again later, or paste the sheet's "
+                "JSON instead.", status=502,
+            ) from None
+        payload: Any = None
+        try:
+            payload = json.loads(bytes(body))
+        except ValueError:
+            pass
+        if status != 200:
+            log.warning("D&D Beyond answered %s for character %s (%s): %r", status, external_id, ctype,
+                        bytes(body[:300]))
+        if status in (401, 403):
+            if isinstance(payload, dict):
+                # The character service's own refusal: the sheet isn't Public.
+                raise SheetImportError(
+                    "not_public", "D&D Beyond won't share this sheet. In D&D Beyond open the character, choose "
+                    "Manage > Character Settings, set Character Privacy to Public, then try again.",
+                )
+            # A web page, not the service's JSON: a firewall or bot check in front of it.
+            raise SheetImportError(
+                "blocked", "D&D Beyond is blocking requests from this server. Paste the sheet's JSON instead.",
+                status=502,
+            )
+        if status == 404:
+            raise SheetImportError("not_found", "D&D Beyond has no character with that id.")
+        if status == 429 or status >= 500:
+            raise SheetImportError(
+                "unavailable", "D&D Beyond isn't answering right now. Try again later, or paste the "
+                "sheet's JSON instead.", status=502,
+            )
+        if status != 200:
+            raise SheetImportError("unavailable", f"D&D Beyond answered {status}. Paste the sheet's JSON instead.",
+                                   status=502)
+        if payload is None:
+            # A bot-check page or an outage page instead of JSON.
+            raise SheetImportError(
+                "blocked", "D&D Beyond sent a web page instead of the character. Paste the sheet's JSON instead.",
+                status=502,
+            )
+        return self.unwrap(payload)
+
+    def _get(self, client: httpx.Client, url: str) -> tuple[int, bytearray, str]:
+        """GET with a size cap, following at most a few redirects, and only to D&D Beyond's own hosts."""
+        for _ in range(MAX_REDIRECTS + 1):
+            with client.stream("GET", url) as r:
+                if r.is_redirect and r.headers.get("location"):
+                    nxt = str(r.url.join(r.headers["location"]))
+                    p = urlsplit(nxt)
+                    host = (p.hostname or "").lower()
+                    if p.scheme != "https" or not (host == "dndbeyond.com" or host.endswith(".dndbeyond.com")):
+                        log.warning("D&D Beyond redirected to an unexpected place: %s", nxt[:200])
+                        raise SheetImportError("unavailable", "D&D Beyond sent the request somewhere unexpected. "
+                                               "Paste the sheet's JSON instead.", status=502)
+                    url = nxt
+                    continue
                 body = bytearray()
                 for chunk in r.iter_bytes():
                     body.extend(chunk)
                     if len(body) > MAX_BYTES:
                         raise SheetImportError("too_large", "That sheet is too large to import.", status=502)
-        except httpx.HTTPError:
-            raise SheetImportError(
-                "unavailable", "Couldn't reach D&D Beyond. Try again later, or paste the sheet's JSON instead.",
-                status=502,
-            ) from None
-        try:
-            payload = json.loads(bytes(body))
-        except ValueError:
-            # A bot-check page or an outage page instead of JSON.
-            raise SheetImportError(
-                "blocked", "D&D Beyond sent a web page instead of the character. Paste the sheet's JSON instead.",
-                status=502,
-            ) from None
-        return self.unwrap(payload)
+                return r.status_code, body, r.headers.get("content-type", "")
+        raise SheetImportError("unavailable", "D&D Beyond redirected too many times. Paste the sheet's JSON instead.",
+                               status=502)
 
     def unwrap(self, payload: Any) -> dict[str, Any]:
         """Accept the service's envelope ({"success": true, "data": {...}}) or the bare character."""
         if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
             if payload.get("success") is False:
-                raise SheetImportError("not_public", _s(payload.get("message"), 300) or "D&D Beyond refused the request.")
+                # D&D Beyond's refusal for a sheet that isn't Public ("Unauthorized Access Attempt").
+                raise SheetImportError(
+                    "not_public", "D&D Beyond won't share this sheet. In D&D Beyond open the character, choose "
+                    "Manage > Character Settings, set Character Privacy to Public, then try again.",
+                )
             payload = payload["data"]
         if not isinstance(payload, dict) or not _s(payload.get("name")):
             raise SheetImportError("bad_data", "That doesn't look like a D&D Beyond character.")

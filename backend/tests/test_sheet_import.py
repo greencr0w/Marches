@@ -140,6 +140,12 @@ def test_fetch_builds_the_url_from_the_id_and_unwraps(monkeypatch):
 
 @pytest.mark.parametrize("response,code", [
     (httpx.Response(403, json={"success": False}), "not_public"),
+    # What D&D Beyond really sends for a sheet that isn't Public.
+    (httpx.Response(403, json={"id": None, "success": False, "message": "An unexpected error has occurred",
+                               "data": {"serverMessage": "Unauthorized Access Attempt."}}), "not_public"),
+    # A firewall's page is not the same thing as a private sheet.
+    (httpx.Response(403, text="<html>Access denied</html>"), "blocked"),
+    (httpx.Response(302, headers={"location": "https://evil.example/x"}), "unavailable"),
     (httpx.Response(404), "not_found"),
     (httpx.Response(429), "unavailable"),
     (httpx.Response(200, text="<html>Just a moment...</html>"), "blocked"),
@@ -151,6 +157,23 @@ def test_fetch_failures(monkeypatch, response, code):
     with pytest.raises(SheetImportError) as e:
         DDB.fetch("1")
     assert e.value.code == code
+
+
+def test_fetch_follows_redirects_within_dndbeyond(monkeypatch):
+    def handler(r):
+        if r.url.path.endswith("/v5/character/7"):
+            return httpx.Response(301, headers={"location": "/character/v6/character/7"})
+        return httpx.Response(200, json={**FIXTURE, "id": 7, "pagination": None})
+    seen = fake_transport(monkeypatch, handler)
+    assert DDB.fetch("7")["name"] == "Brannoc Stoutheart"
+    assert seen[-1] == "https://character-service.dndbeyond.com/character/v6/character/7"
+
+
+def test_pasted_refusal_says_to_make_the_sheet_public():
+    with pytest.raises(SheetImportError) as e:
+        DDB.unwrap({"success": False, "message": "An unexpected error has occurred",
+                    "data": {"serverMessage": "Unauthorized Access Attempt."}})
+    assert e.value.code == "not_public" and "Public" in e.value.message
 
 
 # ---- API ----------------------------------------------------------------------------------------
@@ -253,6 +276,19 @@ def test_fetch_failure_is_recorded(world, monkeypatch, engine):
     with engine.connect() as conn:
         row = conn.execute(text("SELECT status, error FROM character_sheet_imports")).one()
     assert row.status == "failed" and row.error.startswith("not_public")
+
+
+def test_unexpected_parse_error_is_recorded_not_a_500(world, monkeypatch, engine, ddb):
+    def boom(self, raw, fetched_at):
+        raise KeyError("surprise")
+
+    monkeypatch.setattr(DndBeyond, "parse", boom)
+    r = imp(world["p1"], world, url="https://www.dndbeyond.com/characters/4")
+    assert r.status_code == 502 and "pasting" in r.json()["detail"].lower()
+    from sqlalchemy import text
+    with engine.connect() as conn:
+        row = conn.execute(text("SELECT status, error FROM character_sheet_imports")).one()
+    assert row.status == "failed" and row.error.startswith("internal")
 
 
 def test_link_import_can_be_switched_off(world, monkeypatch):
