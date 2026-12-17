@@ -38,3 +38,10 @@ def test_role_changes_only_touch_managed_roles():
 def test_balance_lines_order():
     curs = [{"key": "xp", "name": "Experience"}, {"key": "gp", "name": "Gold"}]
     assert balance_lines({"gp": 1500, "xp": 300}, curs) == ["**XP**: 300", "**Gold**: 1,500"]
+
+
+def test_role_diff():
+    from render import role_diff
+
+    assert role_diff({1, 2}, {2, 3}) == (["3"], ["1"])
+    assert role_diff({1}, {1}) == ([], [])

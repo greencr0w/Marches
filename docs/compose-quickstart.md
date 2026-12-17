@@ -93,7 +93,7 @@ campaign. Players see this name on the sign-in screen and on the bot.
 | Installation | Install Link | **None** (needed before Public Bot can be turned off) |
 | Bot | Reset Token | into `DISCORD_BOT_TOKEN` |
 | Bot | Public Bot | **Off**, so only you can add it to servers |
-| Bot | Privileged Gateway Intents | **all off** (Presence, Server Members, Message Content): Marches doesn't use them |
+| Bot | Privileged Gateway Intents | **Server Members Intent on** (lets a DM role given in Discord make someone a DM in Marches); Presence and Message Content off |
 | Discord app | User Settings, Advanced, Developer Mode | **On**, so you can right-click and Copy ID |
 | | Your server's id (right-click the server icon, Copy Server ID) | into `DISCORD_GUILD_ID`, so slash commands appear at once |
 

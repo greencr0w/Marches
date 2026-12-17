@@ -20,6 +20,7 @@ from app.modules.campaigns.schemas import (
     MemberPatch,
 )
 from app.modules.discord.outbox import enqueue
+from app.modules.discord.roles import apply_pending
 from app.modules.ledger.service import ensure_system_currencies
 from app.modules.maps.models import HexMap
 from app.modules.notifications.service import flush_events
@@ -99,9 +100,10 @@ def join_campaign(body: JoinIn, user: CurrentUser, db: DB) -> CampaignOut:
     )
     if added is not None:
         audit(db, "member.join", actor_id=user.id, campaign_id=c.id, target_type="user", target_id=user.id)
+        apply_pending(db, c, user)  # a DM role they were given in Discord before joining
         enqueue(db, c.id, "member", user.id)
         db.commit()
-        role = Role.player
+        role = Role(db.scalar(select(CampaignMember.role).filter_by(campaign_id=c.id, user_id=user.id)))
     else:
         db.rollback()
         existing = db.scalar(select(CampaignMember).filter_by(campaign_id=c.id, user_id=user.id))
