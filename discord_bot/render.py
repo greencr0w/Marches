@@ -54,6 +54,11 @@ def role_changes(current: set[int], add: list[str], remove: list[str]) -> tuple[
     return want - current, drop & current
 
 
+def role_diff(before: set[int], after: set[int]) -> tuple[list[str], list[str]]:
+    """Role ids added and removed, as strings for the API."""
+    return sorted(str(r) for r in after - before), sorted(str(r) for r in before - after)
+
+
 def balance_lines(balances: dict[str, int], currencies: list[dict]) -> list[str]:
     names = {c["key"]: ("XP" if c["key"] == "xp" else c["name"]) for c in currencies}
     order = [c["key"] for c in currencies] + sorted(set(balances) - {c["key"] for c in currencies})

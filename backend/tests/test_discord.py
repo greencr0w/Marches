@@ -270,3 +270,49 @@ def test_hidden_biography_stays_out_of_discord(world):
     world["p1"].patch(f"/api/characters/{c['id']}", json={"hidden_sections": ["biography"]})
     item = bot.outbox()["items"][0]
     assert "Runaway princess" not in item["content"]
+
+
+def _role_change(linked, did, added=(), removed=()):
+    r = linked["bot"].post(f"/api/bot/guilds/{GUILD}/role-change",
+                           json={"discord_id": did, "added": list(added), "removed": list(removed)})
+    assert r.status_code == 200, r.text
+    return r.json()["result"]
+
+
+def _role_of(linked, who):
+    members = linked["admin"].get(f"/api/campaigns/{linked['cid']}/members").json()
+    return next(m["role"] for m in members if m["user_id"] == linked[who].user["id"])
+
+
+def test_dm_role_given_in_discord(linked):
+    assert _role_change(linked, linked["p1_did"], added=[PING]) == "ignored"
+    assert _role_change(linked, linked["p1_did"], added=[ROLES["dm"]]) == "changed"
+    assert _role_of(linked, "p1") == "dm"
+    # The bot then syncs the player role too, and its own change comes back as a no-op.
+    assert any(i["action"] == "roles" and i["discord_id"] == linked["p1_did"] for i in linked["bot"].outbox()["items"])
+    assert _role_change(linked, linked["p1_did"], added=[ROLES["dm"]]) == "unchanged"
+    assert _role_change(linked, linked["p1_did"], removed=[ROLES["dm"]]) == "changed"
+    assert _role_of(linked, "p1") == "player"
+
+
+def test_discord_never_grants_or_removes_admin(linked, engine):
+    assert _role_change(linked, linked["p1_did"], added=[ROLES["admin"]]) == "ignored"
+    assert _role_of(linked, "p1") == "player"
+    link_discord(engine, linked["admin"], "900000000000000009")
+    assert _role_change(linked, "900000000000000009", removed=[ROLES["dm"]]) == "unchanged"
+    assert _role_change(linked, "900000000000000009", added=[ROLES["dm"]]) == "unchanged"
+    assert _role_of(linked, "admin") == "admin"
+
+
+def test_dm_role_before_joining_applies_on_join(linked, make_user, engine):
+    did = "900000000000000077"
+    assert _role_change(linked, did, added=[ROLES["dm"]]) == "pending"
+    # Saving Discord settings keeps the pending grant.
+    s = linked["admin"].get(f"/api/campaigns/{linked['cid']}/discord").json()
+    linked["admin"].put(f"/api/campaigns/{linked['cid']}/discord",
+                        json={k: v for k, v in s.items() if k not in ("bot_enabled", "invite_url")})
+    newbie = make_user("newbie")
+    link_discord(engine, newbie, did)
+    code = linked["admin"].get(f"/api/campaigns/{linked['cid']}").json()["join_code"]
+    r = newbie.post("/api/campaigns/join", json={"code": code})
+    assert r.status_code == 200 and r.json()["my_role"] == "dm", r.text

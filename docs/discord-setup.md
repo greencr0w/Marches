@@ -14,7 +14,9 @@ keeps campaign roles in step, posts adventures to a forum, sends DMs with button
    - Under **Redirects**, add `https://<your Marches domain>/api/auth/discord/callback` exactly.
 3. **Bot** page:
    - Choose **Reset Token**, copy it into `DISCORD_BOT_TOKEN`.
-   - Leave every **Privileged Gateway Intent** off. Marches doesn't need them.
+   - Under **Privileged Gateway Intents**, switch on **Server Members Intent** only. It lets a DM
+     role given by hand in Discord reach Marches. Leave Presence and Message Content off. Without it
+     the bot still runs, but DM roles only go from Marches to Discord.
    - Turn **Public Bot** off, so only you can add it to servers. Discord refuses this while the
      **Installation** page's **Install Link** is set, so set that to **None** first.
 4. In Discord itself, turn on **Developer Mode** (User Settings → Advanced) so you can right-click
@@ -39,6 +41,24 @@ keeps campaign roles in step, posts adventures to a forum, sends DMs with button
    roles. Discord only lets a bot assign roles below its own; this is the most common setup mistake.
 4. Back in Marches, paste the server id, forum and channel ids and the three role ids, and save.
    The bot syncs everyone's roles within a minute.
+
+### Making a Discord player a DM
+
+Everyone who signs in with Discord and joins with the invite code starts as a **player**. There are
+two ways to make someone a DM:
+
+- In Marches, a campaign admin opens **Administration** and picks **DM** next to their name in the
+  Members list. The bot then gives them the Discord DM role.
+- In Discord, give them the DM role you linked in Marches above. Marches makes them a DM within seconds.
+  Taking the role away makes them a player again. If they haven't joined the campaign yet, Marches
+  remembers and makes them a DM when they join. This needs **Server Members Intent** (Bot page, above) and
+  the bot running when the role changes; a change made while the bot is down is undone at the next
+  role sync.
+
+A DM can run adventures, review characters and award loot, but can't change campaign settings,
+Discord settings or other people's roles; those stay with admins. Admin is only ever given in
+Marches: the Discord admin role is set by Marches but never read back, and a campaign admin's role
+isn't changed from Discord.
 
 ## 4. Smoke test (do this on a throwaway server first)
 

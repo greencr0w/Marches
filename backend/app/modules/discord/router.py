@@ -16,6 +16,7 @@ from app.core.audit import audit
 from app.core.config import get_settings
 from app.core.db import utcnow
 from app.core.deps import DB, CurrentUser, get_membership, require
+from app.core.events import publish_user
 from app.core.heartbeat import beat
 from app.core.security import bot_token_ok
 from app.modules.adventures.models import Adventure, Signup, SignupStatus
@@ -23,6 +24,7 @@ from app.modules.campaigns.models import Campaign, CampaignMember, Role
 from app.modules.characters.models import Character
 from app.modules.discord.models import DiscordOutbox
 from app.modules.discord.outbox import cfg, enqueue
+from app.modules.discord.roles import PENDING, campaign_for_guild, discord_role_change
 from app.modules.discord.service import member_payload, payload, url
 from app.modules.notifications.models import Notification
 from app.modules.users.models import User
@@ -97,7 +99,8 @@ def put_discord_settings(campaign_id: uuid.UUID, body: DiscordSettings, user: Cu
         for other in db.scalars(select(Campaign).where(Campaign.id != campaign_id)):
             if cfg(other).get("guild_id") == body.guild_id:
                 raise HTTPException(409, f"That Discord server is already linked to “{other.name}”")
-    m.campaign.discord = body.model_dump()
+    # Keep DM roles given in Discord to people who haven't joined yet (see discord/roles.py).
+    m.campaign.discord = {**body.model_dump(), PENDING: cfg(m.campaign).get(PENDING) or []}
     audit(db, "campaign.discord", actor_id=user.id, campaign_id=campaign_id, guild=body.guild_id)
     enqueue(db, campaign_id, "sync")
     db.commit()
@@ -262,6 +265,26 @@ def bot_members(campaign_id: uuid.UUID, db: DB) -> list[dict]:
     users = db.scalars(select(User).join(CampaignMember, CampaignMember.user_id == User.id).where(
         CampaignMember.campaign_id == campaign_id, User.discord_id.is_not(None)))
     return [p for u in users if (p := member_payload(db, camp, u)).get("action") == "roles"]
+
+
+class RoleChangeIn(BaseModel):
+    discord_id: str = Field(pattern=r"^\d{15,22}$")
+    added: list[str] = Field(default_factory=list, max_length=250)
+    removed: list[str] = Field(default_factory=list, max_length=250)
+
+
+@bot.post("/guilds/{guild_id}/role-change")
+def bot_role_change(guild_id: str, body: RoleChangeIn, db: DB) -> dict:
+    """Someone's roles changed in Discord: the DM role given or taken by hand updates Marches."""
+    camp = campaign_for_guild(db, guild_id)
+    if camp is None:
+        return {"result": "ignored"}
+    result = discord_role_change(db, camp, body.discord_id, body.added, body.removed)
+    db.commit()
+    if result == "changed":
+        user = db.scalar(select(User).where(User.discord_id == body.discord_id))
+        publish_user(user.id, "membership.changed", campaign_id=camp.id)
+    return {"result": result}
 
 
 @bot.get("/campaigns/{campaign_id}/signups")

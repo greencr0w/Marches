@@ -23,7 +23,7 @@ import httpx
 from discord import app_commands
 from discord.ext import tasks
 
-from render import api_error, balance_lines, build_view, parse_custom_id, role_changes
+from render import api_error, balance_lines, build_view, parse_custom_id, role_changes, role_diff
 
 log = logging.getLogger("marches.bot")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -65,8 +65,12 @@ class Marches:
 
 
 class MarchesBot(discord.Client):
-    def __init__(self) -> None:
-        super().__init__(intents=discord.Intents.default())
+    def __init__(self, members: bool = True) -> None:
+        # The members intent lets the bot see roles given by hand in Discord (on_member_update).
+        # It is privileged: "Server Members Intent" must be switched on in the Developer Portal.
+        intents = discord.Intents.default()
+        intents.members = members
+        super().__init__(intents=intents)
         self.tree = app_commands.CommandTree(self)
         self.api = Marches()
         self.public_url = ""
@@ -253,6 +257,20 @@ class MarchesBot(discord.Client):
                 await self.sync_roles(campaign_id)
             except ApiError as e:
                 log.warning("Role sync failed: %s", e.message)
+
+    async def on_member_update(self, before: discord.Member, after: discord.Member) -> None:
+        """A role given or taken in Discord: Marches turns the DM role into its own DM role."""
+        added, removed = role_diff({r.id for r in before.roles}, {r.id for r in after.roles})
+        if not (added or removed) or after.guild.id not in self.guild_campaign:
+            return
+        try:
+            res = await self.api.call("POST", f"/bot/guilds/{after.guild.id}/role-change",
+                                      json={"discord_id": str(after.id), "added": added, "removed": removed})
+        except ApiError as e:
+            log.warning("Could not send role change for %s: %s", after.id, e.message)
+            return
+        if res and res.get("result") in ("changed", "pending"):
+            log.info("Discord role change for %s: %s", after.id, res["result"])
 
     # ---- buttons -------------------------------------------------------------
 
@@ -471,7 +489,12 @@ def main() -> None:
         while True:
             touch_heartbeat()
             time.sleep(60)
-    MarchesBot().run(TOKEN, log_handler=None)
+    try:
+        MarchesBot().run(TOKEN, log_handler=None)
+    except discord.PrivilegedIntentsRequired:
+        log.warning("Server Members Intent is off in the Discord Developer Portal, so DM roles given in "
+                    "Discord won't reach Marches. Starting without it.")
+        MarchesBot(members=False).run(TOKEN, log_handler=None)
 
 
 if __name__ == "__main__":
