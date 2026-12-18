@@ -128,8 +128,9 @@ def _copy_portrait(db: Session, provider, url: str, campaign_id: uuid.UUID, user
                 if len(body) > PORTRAIT_MAX:
                     return None
         return save_image_bytes(db, campaign_id, user_id, bytes(body), "portrait").id
-    except (httpx.HTTPError, HTTPException) as exc:
-        log.info("portrait copy skipped: %s", exc)
+    except Exception as exc:  # noqa: BLE001  a portrait that won't copy shouldn't sink the import
+        log.info("portrait copy skipped: %r", exc)
+        db.rollback()
         return None
 
 
@@ -161,6 +162,19 @@ def read_sheet(
         ))
         db.commit()
         raise HTTPException(e.status, e.message) from None
+    except Exception:
+        # Anything unexpected (a sheet shape the parser has never seen): keep the reason in the log and
+        # the import history, and give the player something to do instead of a bare server error.
+        log.exception("sheet import from %s failed", provider_key)
+        db.rollback()
+        db.add(CharacterSheetImport(
+            campaign_id=campaign_id, character_id=character_id, user_id=user_id, provider=provider_key[:30],
+            method=method, status=SheetImportStatus.failed.value, error="internal: unexpected error reading the sheet",
+        ))
+        db.commit()
+        raise HTTPException(
+            502, "Marches couldn't read that sheet. The server log has the details; pasting the sheet's JSON may work.",
+        ) from None
     snap = parsed.snapshot
     if ext_id and snap.external_id != ext_id:
         # The response is for a different character than the link: trust the link's id.
