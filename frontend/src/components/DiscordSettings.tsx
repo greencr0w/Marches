@@ -33,7 +33,14 @@ interface MySettings {
   notify_new_adventures: boolean;
   discord_dms: boolean;
   has_discord: boolean;
+  discord_enabled: boolean;
 }
+
+const LINK_RESULT: Record<string, string> = {
+  linked: "Your Discord account is linked. The bot's commands and buttons now know who you are.",
+  taken: "That Discord account already belongs to another Marches account with campaigns or characters. Ask an admin to sort it out.",
+  expired: "That took too long or you were signed out. Try again.",
+};
 
 const FIELDS: [keyof Settings, string, string][] = [
   ["guild_id", "Server ID", "Right-click the server icon → Copy Server ID"],
@@ -135,6 +142,7 @@ export function MyNotificationSettings({ cid }: { cid: string }) {
   const key = ["my-settings", cid];
   const q = useQuery({ queryKey: key, queryFn: () => api.get<MySettings>(`/campaigns/${cid}/my-settings`) });
   const save = useAction((body: Partial<MySettings>) => api.put(`/campaigns/${cid}/my-settings`, body), [key]);
+  const [linkResult] = useState(() => new URLSearchParams(location.search).get("discord"));
   if (!q.data) return null;
   return (
     <section className="card space-y-2 text-sm">
@@ -147,6 +155,15 @@ export function MyNotificationSettings({ cid }: { cid: string }) {
         />
         Tell me when an adventure opens that one of my characters can join
       </label>
+      {linkResult && LINK_RESULT[linkResult] && <p className="text-moss-700">{LINK_RESULT[linkResult]}</p>}
+      {!q.data.has_discord && q.data.discord_enabled && (
+        <p>
+          <a className="btn" href={`/api/auth/discord/link?next=${encodeURIComponent(location.pathname)}`}>
+            Link Discord
+          </a>{" "}
+          <span className="text-ink-500">so the Discord bot's commands, buttons and DMs work for you.</span>
+        </p>
+      )}
       {q.data.has_discord && (
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={q.data.discord_dms} onChange={(e) => save.mutate({ discord_dms: e.target.checked })} />

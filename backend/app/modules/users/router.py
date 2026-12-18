@@ -82,12 +82,8 @@ def _avatar(d: dict) -> str | None:
     return None
 
 
-@router.get("/discord/login")
-def discord_login() -> RedirectResponse:
+def _discord_redirect(state_value: str, nonce: str) -> RedirectResponse:
     s = get_settings()
-    if not s.discord_client_id:
-        raise HTTPException(404, "Discord sign-in is not configured")
-    nonce = secrets.token_urlsafe(24)
     params = {
         "client_id": s.discord_client_id,
         "redirect_uri": s.discord_redirect_uri,
@@ -97,9 +93,34 @@ def discord_login() -> RedirectResponse:
     }
     resp = RedirectResponse(f"{DISCORD_AUTHORIZE}?{urlencode(params)}", status_code=302)
     resp.set_cookie(
-        STATE_COOKIE, sign_state(nonce), max_age=600, httponly=True, secure=s.secure_cookies, samesite="lax"
+        STATE_COOKIE, sign_state(state_value), max_age=600, httponly=True, secure=s.secure_cookies, samesite="lax"
     )
     return resp
+
+
+@router.get("/discord/login")
+def discord_login() -> RedirectResponse:
+    if not get_settings().discord_client_id:
+        raise HTTPException(404, "Discord sign-in is not configured")
+    nonce = secrets.token_urlsafe(24)
+    return _discord_redirect(nonce, nonce)
+
+
+def _safe_next(path: str) -> str:
+    """Only a path on this site, so the link flow can't be used to bounce people elsewhere."""
+    if not path.startswith("/") or path.startswith("//") or "\\" in path or "|" in path:
+        return "/"
+    return path
+
+
+@router.get("/discord/link")
+def discord_link(user: CurrentUser, next: str = "/") -> RedirectResponse:
+    """Attach a Discord account to the signed-in account (for example the password admin), so the
+    bot's slash commands, buttons and DMs know who they are."""
+    if not get_settings().discord_client_id:
+        raise HTTPException(404, "Discord sign-in is not configured")
+    nonce = secrets.token_urlsafe(24)
+    return _discord_redirect(f"{nonce}|link|{user.id}|{_safe_next(next)}", nonce)
 
 
 def _login_error(reason: str) -> RedirectResponse:
@@ -116,8 +137,9 @@ def discord_callback(
     s = get_settings()
     if error:
         return _login_error("cancelled" if error == "access_denied" else "discord")
-    expected = check_state(request.cookies.get(STATE_COOKIE, ""))
-    if not code or not state or expected is None or not secrets.compare_digest(expected, state):
+    signed = check_state(request.cookies.get(STATE_COOKIE, ""))
+    expected, _, link = (signed or "").partition("|")
+    if not code or not state or not expected or not secrets.compare_digest(expected, state):
         return _login_error("expired")
     try:
         with httpx.Client(timeout=10) as client:
@@ -139,6 +161,9 @@ def discord_callback(
     except (httpx.HTTPError, KeyError, ValueError):
         return _login_error("discord")
 
+    if link:
+        return _link_discord(request, db, link, d)
+
     user = db.scalar(select(User).where(User.discord_id == d["id"]))
     if user is None:
         user = User(discord_id=d["id"], username=d["username"], display_name=d.get("global_name") or d["username"])
@@ -154,6 +179,49 @@ def discord_callback(
     resp.delete_cookie(STATE_COOKIE)
     issue_session(resp, user.id, user.session_version)
     return resp
+
+
+def _owns_nothing(db: Session, user: User) -> bool:
+    """An account made by signing in with Discord that never joined a campaign or made a character:
+    safe to take its Discord id over when its owner links that Discord account to their real one."""
+    from app.modules.campaigns.models import CampaignMember
+    from app.modules.characters.models import Character
+
+    if user.password_hash is not None or user.is_superuser:
+        return False
+    if db.scalar(select(CampaignMember.id).where(CampaignMember.user_id == user.id).limit(1)) is not None:
+        return False
+    return db.scalar(select(Character.id).where(Character.owner_id == user.id).limit(1)) is None
+
+
+def _link_discord(request: Request, db: Session, link: str, d: dict) -> RedirectResponse:
+    """The second half of /discord/link: the Discord account goes onto the signed-in account."""
+    _, uid, nxt = (link.split("|", 2) + ["", ""])[:3]
+    target = get_settings().public_url.rstrip("/") + _safe_next(nxt)
+    sep = "&" if "?" in target else "?"
+
+    def done(result: str) -> RedirectResponse:
+        resp = RedirectResponse(f"{target}{sep}{urlencode({'discord': result})}", status_code=302)
+        resp.delete_cookie(STATE_COOKIE)
+        return resp
+
+    user = user_from_request(request, db)
+    if user is None or str(user.id) != uid:
+        return done("expired")
+    other = db.scalar(select(User).where(User.discord_id == d["id"]))
+    replaced = None
+    if other is not None and other.id != user.id:
+        if not _owns_nothing(db, other):
+            return done("taken")
+        other.discord_id = None  # an empty account left by an earlier "Sign in with Discord"
+        replaced = str(other.id)
+        db.flush()
+    user.discord_id = d["id"]
+    if not user.avatar_url:
+        user.avatar_url = _avatar(d)
+    audit(db, "user.discord.link", actor_id=user.id, target_type="user", target_id=user.id, replaced=replaced)
+    db.commit()
+    return done("linked")
 
 
 class DevLoginIn(BaseModel):

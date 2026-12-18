@@ -72,39 +72,114 @@ class MarchesBot(discord.Client):
         intents.members = members
         super().__init__(intents=intents)
         self.tree = app_commands.CommandTree(self)
+        self.tree.on_error = self.on_command_error
         self.api = Marches()
         self.public_url = ""
         self.guild_campaign: dict[int, str] = {}  # Discord server id -> campaign id
+        self.config_loaded_at = 0.0
 
     # ---- startup -------------------------------------------------------------
 
     async def setup_hook(self) -> None:
         self.tree.add_command(build_commands(self))
-        if GUILD_ID:
-            guild = discord.Object(id=int(GUILD_ID))
-            self.tree.copy_global_to(guild=guild)
-            await self.tree.sync(guild=guild)  # instant; global sync can take up to an hour
-        else:
-            await self.tree.sync()
+        # The loops start first, so a failed command sync doesn't stop posts, DMs and roles.
         self.refresh_config.start()
         self.outbox_loop.start()
         self.roles_loop.start()
+        await self.sync_commands()
+
+    async def sync_commands(self) -> None:
+        """Register /marches with Discord. Logged loudly, because a failure here means no commands."""
+        guild_id = GUILD_ID.strip()
+        if guild_id and not guild_id.isdigit():
+            log.error("DISCORD_GUILD_ID %r is not a server id (digits only); registering commands globally.", guild_id)
+            guild_id = ""
+        try:
+            if guild_id:
+                guild = discord.Object(id=int(guild_id))
+                self.tree.copy_global_to(guild=guild)
+                synced = await self.tree.sync(guild=guild)  # shows up at once
+                names = ", ".join(f"/{c.name}" for c in synced)
+                log.info("Slash commands registered in server %s: %s", guild_id, names)
+                # Drop any global copy from an earlier start without DISCORD_GUILD_ID, or Discord lists
+                # every command twice in that server.
+                self.tree.clear_commands(guild=None)
+                await self.tree.sync()
+            else:
+                synced = await self.tree.sync()
+                log.info("Slash commands registered globally: %s. New servers can take a while to show them; "
+                         "set DISCORD_GUILD_ID for instant registration.", ", ".join(f"/{c.name}" for c in synced))
+        except discord.Forbidden as e:
+            log.error("Discord refused to register slash commands (%s). The bot must be in server %s, invited "
+                      "with the applications.commands scope: re-invite it with the link on the campaign's "
+                      "Administration tab.", e.text or e, guild_id or "(global)")
+        except discord.HTTPException as e:
+            log.error("Could not register slash commands: %s", e)
 
     async def on_ready(self) -> None:
-        log.info("Signed in to Discord as %s", self.user)
+        log.info("Signed in to Discord as %s (application id %s)", self.user, self.application_id)
+        await self.report_servers()
 
-    @tasks.loop(minutes=5)
-    async def refresh_config(self) -> None:
+    async def report_servers(self) -> None:
+        """Say in the log which servers the bot is in and which of them Marches knows, since a mismatch
+        means every command answers "isn't linked"."""
+        await self.load_config()
+        for g in self.guilds:
+            cid = self.guild_campaign.get(g.id)
+            if cid:
+                log.info("In server %s (%s), linked to campaign %s", g.name, g.id, cid)
+            else:
+                log.warning("In server %s (%s), but no Marches campaign has this Server ID in its Discord settings",
+                            g.name, g.id)
+        mine = {g.id for g in self.guilds}
+        for gid in set(self.guild_campaign) - mine:
+            log.warning("Campaign %s is linked to server %s, but the bot isn't in that server: invite it",
+                        self.guild_campaign[gid], gid)
+        if GUILD_ID.strip().isdigit() and int(GUILD_ID) not in mine:
+            log.warning("DISCORD_GUILD_ID is %s, but the bot isn't in that server, so /marches won't show there",
+                        GUILD_ID)
+
+    async def load_config(self) -> bool:
         try:
             cfg = await self.api.call("GET", "/bot/config")
         except ApiError as e:
-            log.warning("Could not load config: %s", e.message)
-            return
+            if e.status == 404:
+                log.error("Marches refused the bot (404 on /bot/config): BOT_API_TOKEN differs between the "
+                          "marches-api and marches-discord-bot containers.")
+            else:
+                log.warning("Could not load config from %s: %s", API, e.message)
+            return False
+        first = not self.config_loaded_at
         self.public_url = cfg["public_url"]
         self.guild_campaign = {int(c["guild_id"]): c["id"] for c in cfg["campaigns"]}
+        self.config_loaded_at = time.monotonic()
+        if first:
+            log.info("Connected to Marches at %s; %d campaign(s) linked to a Discord server",
+                     API, len(self.guild_campaign))
+        return True
 
-    def campaign_for(self, interaction: discord.Interaction) -> str | None:
-        return self.guild_campaign.get(interaction.guild_id or 0)
+    @tasks.loop(minutes=5)
+    async def refresh_config(self) -> None:
+        await self.load_config()
+
+    async def campaign_for(self, interaction: discord.Interaction) -> str | None:
+        gid = interaction.guild_id or 0
+        if gid not in self.guild_campaign and time.monotonic() - self.config_loaded_at > 15:
+            await self.load_config()  # linked in Marches since the last refresh
+        return self.guild_campaign.get(gid)
+
+    async def on_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError) -> None:
+        """Without this a failing command only shows "The application did not respond"."""
+        name = interaction.command.qualified_name if interaction.command else "?"
+        log.exception("/%s failed for %s", name, interaction.user.id, exc_info=error)
+        msg = "Something went wrong with that command. The bot's log has the details."
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(msg, ephemeral=True)
+            else:
+                await interaction.response.send_message(msg, ephemeral=True)
+        except discord.HTTPException:
+            pass
 
     # ---- outbox --------------------------------------------------------------
 
@@ -347,15 +422,18 @@ def build_commands(bot: MarchesBot) -> app_commands.Group:
     group = app_commands.Group(name="marches", description="West Marches campaign tools", guild_only=True)
 
     async def need_campaign(interaction: discord.Interaction) -> str | None:
-        cid = bot.campaign_for(interaction)
+        """Defers first (Discord allows only 3 seconds for a first reply), then finds the campaign."""
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        cid = await bot.campaign_for(interaction)
         if cid is None:
-            await interaction.response.send_message(
-                "This server isn't linked to a Marches campaign yet. An admin can link it in the campaign settings.",
+            await interaction.followup.send(
+                f"This server (id {interaction.guild_id}) isn't linked to a Marches campaign yet. An admin can "
+                "paste that id as the Server ID in the campaign's Administration tab, Discord card.",
                 ephemeral=True)
         return cid
 
     async def adventure_choices(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
-        cid = bot.campaign_for(interaction)
+        cid = await bot.campaign_for(interaction)
         if not cid:
             return []
         try:
@@ -367,7 +445,7 @@ def build_commands(bot: MarchesBot) -> app_commands.Group:
                 if a["state"] in ("open", "full")][:25]
 
     async def my_signup_choices(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
-        cid = bot.campaign_for(interaction)
+        cid = await bot.campaign_for(interaction)
         if not cid:
             return []
         try:
@@ -379,7 +457,7 @@ def build_commands(bot: MarchesBot) -> app_commands.Group:
                 if current.lower() in r["title"].lower()][:25]
 
     async def my_character_choices(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
-        cid = bot.campaign_for(interaction)
+        cid = await bot.campaign_for(interaction)
         if not cid:
             return []
         try:
@@ -391,12 +469,16 @@ def build_commands(bot: MarchesBot) -> app_commands.Group:
 
     @group.command(name="status", description="Check that Marches is up")
     async def status(interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        cid = await bot.campaign_for(interaction)
         try:
             await bot.api.call("GET", "/health")
             msg = f"Marches is up. {bot.public_url}".strip()
         except ApiError:
             msg = "Marches isn't responding right now."
-        await interaction.response.send_message(msg, ephemeral=True)
+        msg += ("\nThis server is linked to a campaign." if cid else
+                f"\nThis server (id {interaction.guild_id}) isn't linked to a campaign yet.")
+        await interaction.followup.send(msg, ephemeral=True)
 
     @group.command(name="signup", description="Sign up for an adventure")
     @app_commands.describe(adventure="The adventure", character="Which character (if you have more than one)")
@@ -404,7 +486,6 @@ def build_commands(bot: MarchesBot) -> app_commands.Group:
     async def signup(interaction: discord.Interaction, adventure: str, character: str | None = None) -> None:
         if not await need_campaign(interaction):
             return
-        await interaction.response.defer(ephemeral=True, thinking=True)
         view = None
         try:
             if character:
@@ -420,7 +501,6 @@ def build_commands(bot: MarchesBot) -> app_commands.Group:
     async def withdraw(interaction: discord.Interaction, adventure: str) -> None:
         if not await need_campaign(interaction):
             return
-        await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             msg = await bot.withdraw(interaction.user.id, adventure)
         except ApiError as e:
@@ -432,7 +512,6 @@ def build_commands(bot: MarchesBot) -> app_commands.Group:
         cid = await need_campaign(interaction)
         if not cid:
             return
-        await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             chars = await bot.api.call("GET", f"/campaigns/{cid}/characters", as_user=interaction.user.id,
                                        params={"mine": "true"})
@@ -450,7 +529,6 @@ def build_commands(bot: MarchesBot) -> app_commands.Group:
         cid = await need_campaign(interaction)
         if not cid:
             return
-        await interaction.response.defer(ephemeral=True, thinking=True)
         uid = interaction.user.id
         try:
             if not character:

@@ -67,6 +67,7 @@ class MySettings(BaseModel):
     notify_new_adventures: bool
     discord_dms: bool
     has_discord: bool = False
+    discord_enabled: bool = False  # Discord sign-in is configured, so the account can be linked
 
 
 class MySettingsIn(BaseModel):
@@ -113,7 +114,8 @@ def my_settings(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> MySettings
     mem = db.scalar(select(CampaignMember).where(CampaignMember.campaign_id == campaign_id,
                                                   CampaignMember.user_id == user.id))
     return MySettings(notify_new_adventures=bool(mem and mem.notify_new_adventures), discord_dms=user.discord_dms,
-                      has_discord=user.discord_id is not None)
+                      has_discord=user.discord_id is not None,
+                      discord_enabled=bool(get_settings().discord_client_id and get_settings().discord_client_secret))
 
 
 @router.put("/campaigns/{campaign_id}/my-settings", response_model=MySettings)
