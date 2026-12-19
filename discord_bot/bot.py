@@ -324,7 +324,7 @@ class MarchesBot(discord.Client):
             try:
                 await self.apply_roles(p)
             except discord.HTTPException as e:
-                log.warning("Role sync for %s failed: %s", p["discord_id"], e)
+                log.warning("Role sync for member %s in server %s failed: %s", p["discord_id"], p.get("guild_id"), e)
 
     @tasks.loop(minutes=30)
     async def roles_loop(self) -> None:
