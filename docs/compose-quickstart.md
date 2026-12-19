@@ -18,7 +18,7 @@ page is updated, so what you read here matches `main`.
 
 | Tag | What it is |
 |---|---|
-| `edge` | The latest `main`, rebuilt on every merge. Use this until there is a release newer than 0.1.0. |
+| `edge` (also `main`) | The latest `main`, rebuilt on every merge. Use this until there is a release newer than 0.1.0. |
 | `sha-<commit>` | One exact `main` commit, e.g. `sha-1abdceb`. Use it to pin a server to a known build. |
 | `X.Y.Z` | A release (`vX.Y.Z` on GitHub). `0.1.0` predates many migrations and features on `main`. |
 
@@ -47,10 +47,11 @@ DISCORD_GUILD_ID=
 <!-- quickstart:single-env:end -->
 
 - Keep the `image:` lines as they are (`ghcr.io/greencr0w/marches-*:${MARCHES_VERSION}`). The tags
-  that exist are `edge`, `sha-<7-char commit>` and release numbers; there is no `main-<commit>` tag.
+  that exist are `edge` (or its alias `main`), `sha-<7-char commit>` and release numbers; there is no
+  `main-<commit>` tag.
 - While the ghcr packages are private, the server must be signed in to ghcr. In Komodo, add a
   registry account for `ghcr.io` (your GitHub user and a token with `read:packages`) and pick it as
-  the stack's image registry account. Otherwise pulls fail with "pull access denied".
+  the stack's image registry account. Otherwise pulls fail with "pull access denied" or "unauthorized".
 - Replace the three `replace-with-...` values with real random ones: `openssl rand -hex 24`,
   `openssl rand -hex 64` and `openssl rand -hex 32`. Don't change `POSTGRES_PASSWORD` after the
   first deploy: the database keeps the first one.
