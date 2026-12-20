@@ -43,6 +43,7 @@ from app.modules.adventures.service import (
     announce_open,
     check_conflict,
     confirmed_count,
+    copy_of,
     counts,
     fairness,
     fill_seats,
@@ -57,11 +58,15 @@ from app.modules.campaigns.models import CampaignMember, Role
 from app.modules.characters.models import Character, CharacterStatus
 from app.modules.characters.progress import levels
 from app.modules.discord.outbox import enqueue
+from app.modules.factions.service import rep_out, unmet_requirements, validate_reqs
 from app.modules.hubs.gating import evaluate, players_can_see, validate_prereqs, visible_ids
 from app.modules.hubs.models import Hub
 from app.modules.maps.models import HexCell, HexMap
 from app.modules.notifications.service import flush_events, notify
+from app.modules.safety.service import my_limits
 from app.modules.users.models import User
+from app.modules.worldcal import calendar as wc
+from app.modules.worldcal.router import advance_after_session
 
 router = APIRouter(tags=["adventures"])
 
@@ -174,6 +179,7 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
     hub_ids = {a.hub_id for a in advs if a.hub_id}
     hub_names = {h.id: h.name for h in db.scalars(select(Hub).where(Hub.id.in_(hub_ids)))} if hub_ids else {}
     field_defs = defs_for(db, m.campaign.id)
+    my_lines = {x.casefold() for x in my_limits(db, m.campaign.id, m.user.id).get("lines", [])}
     out = []
     for a in advs:
         c = n[a.id]
@@ -202,6 +208,10 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
             if m.is_dm else [],
             gate_override=a.gate_override if m.is_dm else False,
             visible_to_players=players_can_see(a, gates[a.id]),
+            series_id=a.series_id, content_notes=a.content_notes or [],
+            rep_requirements=rep_out(db, a.rep_requirements, m.is_dm),
+            world_day=a.world_day, world_date=wc.label(m.campaign.world_calendar, a.world_day),
+            my_line_matches=[n for n in (a.content_notes or []) if n.casefold() in my_lines],
         ))
     return out
 
@@ -220,7 +230,7 @@ def _commit(db: Session, adv: Adventure) -> None:
 def list_adventures(
     campaign_id: uuid.UUID, user: CurrentUser, db: DB, when: str = "upcoming", dm_id: uuid.UUID | None = None,
     tag: str | None = None, level: int | None = None, state_filter: str | None = None, q: str | None = None,
-    limit: int = 100, hub_id: uuid.UUID | None = None,
+    limit: int = 100, hub_id: uuid.UUID | None = None, avoid_my_lines: bool = False,
     attr: Annotated[list[str] | None, Query(description="Typed field filters: key:value, key:>=n or key:<=n")] = None,
 ) -> list[AdventureOut]:
     m = get_membership(db, campaign_id, user)
@@ -253,16 +263,19 @@ def list_adventures(
         stmt = stmt.where(type_coerce(Adventure.tags, JSONB).contains([tag]))
     if attr:
         stmt = apply_filters(stmt, attr, defs_for(db, campaign_id), m.is_dm)
+
     if state_filter:
         stmt = _where_state(stmt, state_filter, now)
     limit = min(max(limit, 1), 300)
-    if m.is_dm:
+    lines = {x.casefold() for x in my_limits(db, campaign_id, user.id).get("lines", [])} if avoid_my_lines else set()
+    if m.is_dm and not lines:
         advs = list(db.scalars(stmt.limit(limit)))
     else:
-        # Gating is evaluated in Python, so filter before applying the limit.
+        # Gating and lines are checked in Python, so filter before applying the limit.
         rows = list(db.scalars(stmt.limit(2000)))
-        seen = visible_ids(db, rows, user.id, False)
-        advs = [a for a in rows if a.id in seen][:limit]
+        seen = {a.id for a in rows} if m.is_dm else visible_ids(db, rows, user.id, False)
+        advs = [a for a in rows if a.id in seen
+                and not any(n.casefold() in lines for n in (a.content_notes or []))][:limit]
     return _out(db, m, advs)
 
 
@@ -315,7 +328,8 @@ def create_adventure(campaign_id: uuid.UUID, body: AdventureIn, user: CurrentUse
     prereqs = validate_prereqs(db, campaign_id, [p.model_dump() for p in body.prerequisites])
     tz = m.campaign.timezone
     data = body.model_dump(exclude={"starts_at_local", "publish", "publish_at_local", "dm_id", "signup_mode",
-                                    "prerequisites", "attributes"})
+                                    "prerequisites", "attributes", "rep_requirements"})
+    data["rep_requirements"] = validate_reqs(db, campaign_id, [r.model_dump() for r in body.rep_requirements])
     attrs = check_values(db, campaign_id, body.attributes, creating=True)
     adv = Adventure(
         campaign_id=campaign_id, dm_id=dm_id, **data, prerequisites=prereqs, attributes=attrs,
@@ -350,6 +364,8 @@ def update_adventure(adv_id: uuid.UUID, body: AdventurePatch, user: CurrentUser,
         _check_hub(db, adv.campaign_id, changes["hub_id"])
     if "prerequisites" in changes:
         changes["prerequisites"] = validate_prereqs(db, adv.campaign_id, changes["prerequisites"] or [])
+    if "rep_requirements" in changes:
+        changes["rep_requirements"] = validate_reqs(db, adv.campaign_id, changes["rep_requirements"] or [])
     if changes.get("gate_override") is None:
         changes.pop("gate_override", None)
     if "attributes" in changes:
@@ -437,6 +453,10 @@ def complete_adventure(adv_id: uuid.UUID, body: CompleteIn, user: CurrentUser, d
             s.status = SignupStatus.withdrawn.value
         s.decided_at = now
     adv.status, adv.completed_at = AdventureStatus.completed.value, now
+    cal = m.campaign.world_calendar
+    if adv.world_day is None:
+        adv.world_day = wc.today(cal, m.campaign.timezone, at=adv.starts_at if cal.get("pace") == "real" else None)
+    advance_after_session(m.campaign, body.world_days)
     audit(db, "adventure.complete", actor_id=user.id, campaign_id=adv.campaign_id, target_type="adventure",
           target_id=adv.id)
     _commit(db, adv)
@@ -447,15 +467,7 @@ def complete_adventure(adv_id: uuid.UUID, body: CompleteIn, user: CurrentUser, d
 def clone_adventure(adv_id: uuid.UUID, user: CurrentUser, db: DB) -> AdventureOut:
     src, m = _load(db, adv_id, user)
     require(m, Role.dm)
-    copy = Adventure(
-        campaign_id=src.campaign_id, dm_id=user.id, title=src.title, summary=src.summary,
-        duration_minutes=src.duration_minutes, min_players=src.min_players, max_players=src.max_players,
-        level_min=src.level_min, level_max=src.level_max, start_hex_id=src.start_hex_id,
-        destination=src.destination, vtt_url=src.vtt_url, tags=list(src.tags or []),
-        attributes=dict(src.attributes or {}), signup_mode=src.signup_mode,
-        status=AdventureStatus.draft.value, cloned_from_id=src.id, hub_id=src.hub_id,
-        prerequisites=list(src.prerequisites or []), gate_override=src.gate_override,
-    )
+    copy = copy_of(src, dm_id=user.id, status=AdventureStatus.draft.value)
     db.add(copy)
     db.flush()
     audit(db, "adventure.clone", actor_id=user.id, campaign_id=src.campaign_id, target_type="adventure",
@@ -484,12 +496,14 @@ def log_past_session(campaign_id: uuid.UUID, body: LogIn, user: CurrentUser, db:
     _check_hub(db, campaign_id, body.hub_id)
     prereqs = validate_prereqs(db, campaign_id, [p.model_dump() for p in body.prerequisites])
     data = body.model_dump(exclude={"starts_at_local", "publish", "publish_at_local", "dm_id", "signup_mode",
-                                    "character_ids", "prerequisites", "attributes"})
+                                    "character_ids", "prerequisites", "attributes", "rep_requirements"})
     # Past sessions skip "required" so old logs don't need a value nobody recorded.
     attrs = check_values(db, campaign_id, body.attributes)
     adv = Adventure(campaign_id=campaign_id, dm_id=body.dm_id or user.id, **data, starts_at=start, attributes=attrs,
                     prerequisites=prereqs, status=AdventureStatus.completed.value, completed_at=start,
-                    published_at=start, announced_at=start)
+                    published_at=start, announced_at=start,
+                    world_day=wc.today(m.campaign.world_calendar, m.campaign.timezone, at=start)
+                    if (m.campaign.world_calendar or {}).get("pace") == "real" else None)
     db.add(adv)
     db.flush()
     for c in chars:
@@ -523,6 +537,8 @@ def sign_up(adv_id: uuid.UUID, body: SignupIn, user: CurrentUser, db: DB) -> Adv
     if not adv.level_min <= level <= adv.level_max:
         raise HTTPException(409, f"This adventure is for levels {adv.level_min}-{adv.level_max}")
     check_conflict(db, adv, ch.id)
+    if unmet := unmet_requirements(db, adv.rep_requirements, ch.id):
+        raise HTTPException(409, f"{ch.name} needs " + " and ".join(unmet))
     s = Signup(adventure_id=adv.id, user_id=user.id, character_id=ch.id, note=body.note, queued_at=utcnow(),
                status=SignupStatus.pending.value)
     db.add(s)

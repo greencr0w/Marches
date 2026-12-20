@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 PageTypeT = Literal["npc", "place", "faction", "item", "lore", "folder", "timeline"]
-VisibilityT = Literal["draft", "dm", "players"]
+VisibilityT = Literal["draft", "dm", "players", "known"]
 
 
 def _clean_attrs(v: dict[str, str] | None) -> dict[str, str] | None:
@@ -38,6 +38,8 @@ class EventIn(BaseModel):
 
     id: uuid.UUID | None = None
     date: str = Field(default="", max_length=80)
+    # Optional exact date in the world calendar (a day number); the text date is shown if it's empty.
+    day: int | None = Field(default=None, ge=0)
     title: str = Field(min_length=1, max_length=160)
     text: str = Field(default="", max_length=5_000)
     dm_only: bool = False
@@ -51,6 +53,8 @@ class EventIn(BaseModel):
 class EventOut(BaseModel):
     id: uuid.UUID
     date: str
+    day: int | None = None
+    day_label: str | None = None
     title: str
     text: str  # with id tokens; render with the page's refs
     edit_text: str | None  # DMs only
@@ -69,6 +73,8 @@ class PageIn(BaseModel):
     parent_id: uuid.UUID | None = None
     hex_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
     events: list[EventIn] = Field(default_factory=list, max_length=500)
+    # Characters who know about a "known" page.
+    known_by: list[uuid.UUID] = Field(default_factory=list, max_length=200)
 
     _attrs = field_validator("attributes")(_clean_attrs)
     _title = field_validator("title")(_clean_title)
@@ -86,6 +92,7 @@ class PagePatch(BaseModel):
     parent_id: uuid.UUID | None = None
     hex_ids: list[uuid.UUID] | None = Field(default=None, max_length=50)
     events: list[EventIn] | None = Field(default=None, max_length=500)
+    known_by: list[uuid.UUID] | None = Field(default=None, max_length=200)
     # The revision the editor started from; a mismatch means someone else saved in between.
     base_revision: int | None = None
     note: str = Field(default="", max_length=200)
@@ -131,6 +138,9 @@ class PageOut(PageSummary):
     created_at: datetime
     unresolved: list[str]  # [[Titles]] that match no page yet (DMs only)
     can_edit: bool
+    # "known" pages: who knows. DMs get everyone; players only their own characters.
+    known_by: list[uuid.UUID] = []
+    known_by_names: list[str] = []
 
 
 class RevisionSummary(BaseModel):

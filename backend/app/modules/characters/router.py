@@ -27,6 +27,7 @@ from app.modules.characters.schemas import (
     CharacterIn,
     CharacterOut,
     CharacterPatch,
+    LocationIn,
     ReviewIn,
     StatusIn,
 )
@@ -59,6 +60,11 @@ def to_out(db: Session, m: Membership, chars: list[Character]) -> list[Character
     names = (
         {u.id: u.display_name for u in db.scalars(select(User).where(User.id.in_(owner_ids)))} if owner_ids else {}
     )
+    from app.modules.hubs.models import Hub
+
+    hub_ids = {c.location_hub_id for c in chars if c.location_hub_id}
+    hubs = {h.id: h for h in db.scalars(select(Hub).where(Hub.id.in_(hub_ids)))} if hub_ids else {}
+    hubs = {i: h.name for i, h in hubs.items() if m.is_dm or h.discovered_at is not None}
     out = []
     for c in chars:
         total = bal.get(c.id, {}).get(XP, c.starting_xp)
@@ -82,6 +88,8 @@ def to_out(db: Session, m: Membership, chars: list[Character]) -> list[Character
                 review_note=c.review_note if _can_edit(c, m) else "",
                 approved_at=c.approved_at, created_at=c.created_at, can_edit=_can_edit(c, m),
                 can_review=m.is_dm and c.status == CharacterStatus.pending.value,
+                location_hub_id=c.location_hub_id if c.location_hub_id in hubs else None,
+                location_hub_name=hubs.get(c.location_hub_id),
             )
         )
     return out
@@ -238,6 +246,30 @@ def create_character(campaign_id: uuid.UUID, body: CharacterIn, user: CurrentUse
     enqueue(db, campaign_id, "character", c.id)
     db.commit()
     publish(campaign_id, "characters.updated", character_id=c.id)
+    return to_out(db, m, [c])[0]
+
+
+@router.put("/characters/{char_id}/location", response_model=CharacterOut)
+def set_location(char_id: uuid.UUID, body: LocationIn, user: CurrentUser, db: DB) -> CharacterOut:
+    """Where the character is staying: the hub they ended their session in. Players choose from the
+    hubs they know; DMs from any."""
+    from app.modules.hubs.models import Hub
+
+    c = db.get(Character, char_id)
+    if c is None:
+        raise HTTPException(404, "Character not found")
+    m = get_membership(db, c.campaign_id, user)
+    if not _can_edit(c, m):
+        raise HTTPException(404, "Character not found")
+    if body.hub_id is not None:
+        h = db.get(Hub, body.hub_id)
+        if h is None or h.campaign_id != c.campaign_id or not (m.is_dm or h.discovered_at is not None):
+            raise HTTPException(422, "Unknown hub")
+    c.location_hub_id = body.hub_id
+    audit(db, "character.location", actor_id=user.id, campaign_id=c.campaign_id, target_type="character",
+          target_id=c.id, hub_id=str(body.hub_id) if body.hub_id else None)
+    db.commit()
+    publish(c.campaign_id, "characters.updated", character_id=c.id)
     return to_out(db, m, [c])[0]
 
 

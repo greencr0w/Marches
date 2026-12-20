@@ -14,7 +14,8 @@ from app.modules.characters.models import PUBLIC_STATUSES, Character
 from app.modules.maps.models import HexCell, HexMap, Visibility
 from app.modules.users.models import User
 from app.modules.wiki import links as wl
-from app.modules.wiki.models import PageVisibility, WikiLink, WikiPage, WikiRevision
+from app.modules.wiki.knowledge import known_by, known_to_me, set_known, tell
+from app.modules.wiki.models import PageVisibility, WikiLink, WikiPage, WikiPageKnowledge, WikiRevision
 from app.modules.wiki.schemas import (
     EventOut,
     GraphOut,
@@ -27,6 +28,7 @@ from app.modules.wiki.schemas import (
     RevisionOut,
     RevisionSummary,
 )
+from app.modules.worldcal import calendar as wc
 
 router = APIRouter(tags=["wiki"])
 
@@ -50,7 +52,9 @@ def visible_filter(m: Membership):
     own_draft = and_(WikiPage.visibility == PageVisibility.draft.value, WikiPage.author_id == m.user.id)
     if m.is_dm:
         return or_(WikiPage.visibility != PageVisibility.draft.value, own_draft)
-    return or_(WikiPage.visibility == PageVisibility.players.value, own_draft)
+    known = and_(WikiPage.visibility == PageVisibility.known.value,
+                 WikiPage.id.in_(known_to_me(WikiPageKnowledge, WikiPageKnowledge.page_id, m.user.id)))
+    return or_(WikiPage.visibility == PageVisibility.players.value, own_draft, known)
 
 
 def _visible_page_ids(db: Session, m: Membership, ids: set[uuid.UUID]) -> dict[uuid.UUID, WikiPage]:
@@ -151,7 +155,9 @@ def _out(db: Session, p: WikiPage, m: Membership) -> PageOut:
         edit_dm_notes=wl.to_edit(p.dm_notes, names) if m.is_dm else None,
         hex_ids=sorted(hexes, key=str),
         events=[
-            EventOut(id=e["id"], date=e.get("date", ""), title=e.get("title", ""), text=e.get("text", ""),
+            EventOut(id=e["id"], date=e.get("date", ""), day=e.get("day"),
+                     day_label=wc.label(m.campaign.world_calendar, e.get("day")),
+                     title=e.get("title", ""), text=e.get("text", ""),
                      edit_text=wl.to_edit(e.get("text", ""), names) if m.is_dm else None,
                      dm_only=bool(e.get("dm_only")))
             for e in (p.events or []) if m.is_dm or not e.get("dm_only")
@@ -160,7 +166,15 @@ def _out(db: Session, p: WikiPage, m: Membership) -> PageOut:
         children=[_summary(c) for c in children], revision=p.revision,
         author_name=users.get(p.author_id), updated_by_name=users.get(p.updated_by_id), created_at=p.created_at,
         unresolved=_unresolved(p) if m.is_dm else [], can_edit=m.is_dm,
+        **_known_out(db, p, m),
     )
+
+
+def _known_out(db: Session, p: WikiPage, m: Membership) -> dict:
+    chars = known_by(db, WikiPageKnowledge, WikiPageKnowledge.page_id, [p.id])[p.id]
+    if not m.is_dm:
+        chars = [c for c in chars if c.owner_id == m.user.id]
+    return {"known_by": [c.id for c in chars], "known_by_names": [c.name for c in chars]}
 
 
 def _unresolved(p: WikiPage) -> list[str]:
@@ -242,7 +256,8 @@ def _clean_events(events: list[dict]) -> list[dict]:
         if eid in seen:
             eid = str(uuid.uuid4())
         seen.add(eid)
-        out.append({"id": eid, "date": e.get("date", ""), "title": e.get("title", ""), "text": e.get("text", ""),
+        out.append({"id": eid, "date": e.get("date", ""), "day": e.get("day"), "title": e.get("title", ""),
+                    "text": e.get("text", ""),
                     "dm_only": bool(e.get("dm_only"))})
     return out
 
@@ -270,7 +285,7 @@ def _commit(db: Session) -> None:
 
 
 def _player_view(p: WikiPage, hex_ids: list) -> tuple | None:
-    if p.visibility != PageVisibility.players.value:
+    if p.visibility not in (PageVisibility.players.value, PageVisibility.known.value):
         return None
     fields = tuple(str(getattr(p, f)) for f in PLAYER_FIELDS if f not in ("hex_ids", "events"))
     return fields + (tuple(sorted(map(str, hex_ids))), str(player_events(p)))
@@ -279,6 +294,7 @@ def _player_view(p: WikiPage, hex_ids: list) -> tuple | None:
 def _save(db: Session, m: Membership, p: WikiPage, changes: dict, user: User, note: str, creating: bool) -> None:
     before = None if creating else _player_view(p, _hex_ids(db, p))
     hex_ids = changes.pop("hex_ids", None)
+    known = changes.pop("known_by", None)
     if "events" in changes:
         changes["events"] = _clean_events(changes["events"] or [])
     if "parent_id" in changes:
@@ -297,6 +313,10 @@ def _save(db: Session, m: Membership, p: WikiPage, changes: dict, user: User, no
         db.flush()
     p.updated_by_id = user.id
     _apply_links(db, m, p, hex_ids)
+    if known is not None:
+        added = set_known(db, WikiPageKnowledge, "page_id", p.id, p.campaign_id, known)
+        if p.visibility == PageVisibility.known.value and added:
+            tell(db, p.campaign_id, added, p.title, f"/c/{p.campaign_id}/wiki/{p.id}")
     db.flush()
     after = _player_view(p, _hex_ids(db, p))
     if after is not None and after != before:

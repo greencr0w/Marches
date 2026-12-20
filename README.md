@@ -59,9 +59,55 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   when a seat opens, first come first served or whoever has played least in the last 30 days.
   DMs see a fairness column (new player, last played, sessions this month), mark attendance when
   the adventure is done, and can check a weekly **availability heatmap**.
+  Every member gets a private **calendar address** (iCal) for Google, Apple or Outlook calendars, with
+  their own adventures or a whole campaign's, kept up to date as times change. DMs can make an adventure
+  **repeat** every one to four weeks (each copy opens for signups a set number of days ahead; dates can
+  be skipped) and ask players **which of a few times suits them** before posting a draft.
   Admins can add **typed adventure fields** (danger level, region...: number, choice, yes/no or
   text, optionally required or DM-only) and players filter the board by them. Players can
   **propose adventures** that others mark interest in and a DM claims and turns into a real one.
+- **Table safety**: admins set the campaign's lines and veils, how players pause or skip a scene, and
+  a list of **content notes** DMs put on adventures. Each member keeps private limits that only they and
+  the DMs see; adventures that touch one of your lines are marked and can be hidden from your list, and
+  the DM sees the party's limits (and any clash) on the adventure. Anyone can **raise a concern** with
+  the admins, anonymously (no author is stored) or with their name for a reply.
+- **World calendar**: admins describe the world's calendar (months of any length, festival days, week
+  days, an era such as "DR"), starting from a preset. Time passes one world day per real day, or only
+  when a DM moves it on (completing an adventure can add the days it took). The dashboard shows today's
+  in-world date, completed adventures and session summaries are dated in it, and timeline events in the
+  wiki can be pinned to a calendar date and sorted by it.
+- **Factions and reputation**: DMs track what guilds, temples and houses think of each character, with
+  named ranks (Hostile to Exalted by default, editable). Standing changes are kept as a history with
+  reasons, can be given to everyone who went on an adventure, and are told to the player. Adventures
+  can **require a standing** to sign up (checked again before a waitlisted player is promoted), and a
+  shop can **price by standing** with its faction. Hidden factions stay DM-only.
+- **Downtime and crafting**: DMs set up activities (training, carousing, research) and crafting
+  recipes with a coin cost, items used up, and items or coins they give. Players spend downtime from
+  the Market; activities either happen at once or wait for a DM, who can write what happened and add
+  something extra. Everything moves in one economy entry that a DM can reverse.
+- **Hub tradesmen** (instead of bastions): DMs put smiths, alchemists, sages, temples, tavern keepers
+  and others in their hubs, from ready-made sets of bastion-style services or their own. Each
+  character records which hub they are staying in (where they ended their last session), and can
+  only work with that hub's tradesmen. Activities can have a cooldown, such as once a week.
+- **Random tables** (DMs only): encounters, weather, rumours or anything else, rolled by weight. Entries
+  can roll dice (`{2d6} wolves`) and other tables (`[[Merchant wares]]`), and a table can have a chance
+  that nothing happens. Limit a table to some terrain or to the area round a hub, then "Roll for this
+  hex" on the map rolls the ones that fit. Every roll is logged, and a rolled rumour becomes a secret
+  rumour lead in one click.
+- **Travel planner**: "Plan a journey" on a hex map finds the quickest way between two hexes over the
+  land the viewer can see (players: only explored hexes), going round open water. It gives miles and
+  days at a slow, normal or fast pace, with forest and hills slower and roads quicker, and the arrival
+  date on the world calendar. DMs can roll encounters and weather for where each day ends.
+- **Handouts**: DMs write letters, maps and pictures on an adventure and give them to the party
+  (whoever is confirmed at the time), to chosen characters, or to everyone. Players see them only
+  once given out, on the adventure and their character page, and the picture can't be fetched before.
+- **Known only to some**: a wiki page or a map marker can be "Known to some characters". Only DMs and
+  the players of those characters see it (a known marker shows even on a fogged hex), links to it
+  read as plain text for everyone else, and players are told when a character learns of something.
+  DMs tick characters one by one or add everyone from an adventure.
+- **Wiki page templates**: start a new page from a template that sets its type, facts box and
+  skeleton text (with DM-only notes headings). Built-in templates for characters, places, factions,
+  items and session recaps; DMs save any page as a template of their own.
 - **Rewards ledger**: every change to XP, gold or a custom currency is an entry with a reason,
   an author and (for rewards) the adventure it came from. After a session the DM hands out rewards
   to everyone who attended in one form, with extras per character; levels follow from XP.
@@ -147,12 +193,32 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
    close-ups, links to the wiki, map export *(done)*
 5. **Hubs and world**: hub towns with their own DMs, quests, rumours, adventure gating, recording
    world changes after a session *(done)*
-6. **Economy and downtime**: item catalogue, inventories, loot, shops, trades *(done)*; crafting and
-   downtime activities *(not started)*
+6. **Economy and downtime**: item catalogue, inventories, loot, shops, trades, crafting and
+   downtime activities *(done)*
 7. **Integrations**: D&D Beyond sheet import *(done, untested against a real sheet)*; still to do:
    PDF sheet upload, scheduled sheet refresh, other sheet providers, optional AI summaries, more rulesets
 8. **Production release**: security review, load and restore tests, documentation *(in progress:
    Docker Compose quick start and CI are done)*
+
+9. **Running the table** *(in progress)*: calendar feeds (iCal) for each member, repeating
+   adventures, a vote to pick a session time; safety tools (lines and veils, players' private
+   limits, content notes on adventures) *(done)*
+10. **A living world**: a world calendar with an in-game date that moves on as sessions are played
+    *(done)*;
+    factions with reputation per character, usable for adventure requirements and shop prices *(done)*;
+    downtime activities and crafting *(done)*; hub tradesmen in place of bastions *(done)*
+11. **Exploring**: random tables for encounters, weather and rumours by terrain or region *(done)*; a travel
+    planner over revealed hexes *(done)*; handouts for one session's party *(done)*; wiki pages and pins known only
+    to the characters who found them *(done)*; wiki page templates *(done)*
+12. **Reach**: install as a phone app with push notifications, an optional email digest, an
+    onboarding checklist for admins and a "how this table works" page for new players
+13. **Optional extras**: an AI recap helper (draft recaps and wiki updates from notes or a
+    transcript, for a DM to approve), a Foundry VTT module, an MCP server for AI assistants, more
+    rulesets (D&D 2024, Daggerheart, Pathfinder 2e, Shadowdark), play-by-post threads, and a public
+    recruiting page per campaign
+
+Steps 9 to 13 come from a review of similar tools (Kanka, World Anvil, LegendKeeper, Sesh,
+Archivist, Hexroll and Foundry VTT bridges) in December 2026.
 
 The smaller gaps against other West Marches tools (typed adventure fields, westmarches.games
 import, map symbols, wiki timeline pages, stat and HP rolls, player-proposed adventures, statistics,

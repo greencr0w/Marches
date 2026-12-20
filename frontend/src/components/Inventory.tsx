@@ -18,6 +18,7 @@ const TXN: Record<Txn["kind"], string> = {
   purchase: "Bought",
   sale: "Sold",
   trade: "Trade",
+  downtime: "Downtime",
   reversal: "Reversal",
 };
 

@@ -40,8 +40,9 @@ from app.modules.ledger.models import Currency, LedgerEntry
 from app.modules.maps.hexgrid import distance
 from app.modules.maps.models import HexCell, HexMap, Visibility
 from app.modules.users.models import User
-from app.modules.wiki.models import PageVisibility, WikiLink, WikiPage
+from app.modules.wiki.models import WikiLink, WikiPage
 from app.modules.wiki.router import visible_filter as wiki_visible
+from app.modules.worldcal import calendar as wc
 
 router = APIRouter(tags=["catch-up"])
 
@@ -151,6 +152,7 @@ def _session_items(db: Session, m: Membership, advs: list[Adventure]) -> list[Se
         SessionItem(
             id=a.id, title=a.title, summary=_excerpt(a.summary, 400), dm_name=users.get(a.dm_id), starts_at=a.starts_at,
             completed_at=a.completed_at, party=party.get(a.id, []), recap_ids=recaps.get(a.id, []),
+            world_date=wc.label(m.campaign.world_calendar, a.world_day),
         )
         for a in advs
     ]
@@ -202,8 +204,7 @@ def _wiki(db, m, since, until, region: Region | None) -> list[WikiItem]:
         # Only changes players can see count, so a DM-notes edit never shows up as news.
         at = WikiPage.player_updated_at
         q = select(WikiPage).where(
-            WikiPage.campaign_id == m.campaign.id, WikiPage.visibility == PageVisibility.players.value,
-            at >= since, at < until,
+            WikiPage.campaign_id == m.campaign.id, wiki_visible(m), at >= since, at < until,
         )
     if region:
         link_q = select(WikiLink.page_id).where(WikiLink.target_type == "hex", WikiLink.target_id.in_(region.hex_ids))

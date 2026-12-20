@@ -164,6 +164,7 @@ class ShopIn(BaseModel):
     is_open: bool = True
     buys_items: bool = True
     sell_rate: int = Field(default=50, ge=0, le=100)
+    faction_id: uuid.UUID | None = None
 
 
 class ShopPatch(BaseModel):
@@ -175,6 +176,7 @@ class ShopPatch(BaseModel):
     is_open: bool | None = None
     buys_items: bool | None = None
     sell_rate: int | None = Field(default=None, ge=0, le=100)
+    faction_id: uuid.UUID | None = None
 
 
 class StockIn(BaseModel):
@@ -211,6 +213,7 @@ class ShopOut(BaseModel):
     is_open: bool
     buys_items: bool
     sell_rate: int
+    faction_id: uuid.UUID | None = None
     stock: list[StockOut] = Field(default_factory=list)
 
 

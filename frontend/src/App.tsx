@@ -20,6 +20,10 @@ const MapPage = lazy(() => import("./pages/MapPage"));
 const MarketPage = lazy(() => import("./pages/MarketPage"));
 const MembersPage = lazy(() => import("./pages/MembersPage"));
 const StatsPage = lazy(() => import("./pages/StatsPage"));
+const SafetyPage = lazy(() => import("./pages/SafetyPage"));
+const TablesPage = lazy(() => import("./pages/TablesPage"));
+const WorldCalendarPage = lazy(() => import("./pages/WorldCalendarPage"));
+const FactionsPage = lazy(() => import("./pages/FactionsPage"));
 const catchup = () => import("./pages/CatchupPages");
 const CatchupPage = lazy(() => catchup().then((m) => ({ default: m.CatchupPage })));
 const SessionSummaryPage = lazy(() => catchup().then((m) => ({ default: m.SessionSummaryPage })));
@@ -71,6 +75,15 @@ export default function App() {
         <Route path="characters/:charId" element={<CharacterPage />} />
         <Route path="journal" element={<JournalPage />} />
         <Route path="market" element={<MarketPage />} />
+        <Route
+          path="tables"
+          element={
+            <RequireDm>
+              <TablesPage />
+            </RequireDm>
+          }
+        />
+        <Route path="downtime" element={<Navigate to="../market?tab=downtime" replace />} />
         <Route path="wiki" element={<WikiIndex />} />
         <Route
           path="wiki/new"
@@ -100,6 +113,9 @@ export default function App() {
         />
         <Route path="stats" element={<StatsPage />} />
         <Route path="members" element={<MembersPage />} />
+        <Route path="safety" element={<SafetyPage />} />
+        <Route path="calendar" element={<WorldCalendarPage />} />
+        <Route path="factions" element={<FactionsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

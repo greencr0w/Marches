@@ -35,6 +35,7 @@ export function SessionCard({ s, cid }: { s: CatchupSession; cid: string }) {
       </h3>
       <p className="text-sm text-ink-500">
         {s.starts_at ? fmtDateTime(s.starts_at) : s.completed_at ? fmtDateTime(s.completed_at) : ""}
+        {s.world_date && ` · in the world ${s.world_date}`}
         {s.dm_name && ` · DM ${s.dm_name}`}
         {s.recap_ids.length > 0 && ` · ${plural(s.recap_ids.length, "recap")}`}
       </p>

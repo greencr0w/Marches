@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
+import { Downtime } from "../components/Downtime";
 import { MarketImport } from "../components/MarketImport";
 import { GrantForm, ItemBadges, TxnList, price } from "../components/Inventory";
 import { Shops } from "../components/Shops";
@@ -9,7 +10,7 @@ import { api } from "../lib/api";
 import { useAction, useCharacters, useCurrencies, useEconomyActivity, useItems, useLootTables } from "../lib/queries";
 import type { Campaign, Item, LootLine, LootRoll, LootTable } from "../lib/types";
 
-type Tab = "shops" | "trades" | "catalogue" | "loot" | "activity" | "import";
+type Tab = "shops" | "trades" | "downtime" | "catalogue" | "loot" | "activity" | "import";
 
 export default function MarketPage() {
   const c = useOutletContext<Campaign>();
@@ -17,7 +18,7 @@ export default function MarketPage() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get("tab") as Tab | null) ?? "shops";
   const setTab = (t: Tab) => setParams(t === "shops" ? {} : { tab: t }, { replace: true });
-  const tabs: [Tab, string][] = [["shops", "Shops"], ["trades", "Trades"], ["catalogue", "Item catalogue"], ...(isDm ? ([["loot", "Loot tables"], ["activity", "Activity"], ["import", "Import"]] as [Tab, string][]) : [])];
+  const tabs: [Tab, string][] = [["shops", "Shops"], ["trades", "Trades"], ["downtime", "Downtime"], ["catalogue", "Item catalogue"], ...(isDm ? ([["loot", "Loot tables"], ["activity", "Activity"], ["import", "Import"]] as [Tab, string][]) : [])];
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4">
       <div className="flex flex-wrap gap-2">
@@ -29,6 +30,7 @@ export default function MarketPage() {
       </div>
       {tab === "shops" && <Shops c={c} isDm={isDm} />}
       {tab === "trades" && <Trades c={c} isDm={isDm} />}
+      {tab === "downtime" && <Downtime c={c} isDm={isDm} />}
       {tab === "catalogue" && <Catalogue c={c} isDm={isDm} />}
       {tab === "loot" && isDm && <LootTables c={c} />}
       {tab === "activity" && isDm && <Activity c={c} />}

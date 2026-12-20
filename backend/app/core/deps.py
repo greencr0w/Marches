@@ -55,7 +55,7 @@ _REWARD_WRITES = (
 # Account-level routes an API key can't use: sign-in, the bot, the member's own alerts, and the list
 # of every campaign they belong to (a key is for one campaign), and managing keys.
 _KEY_BLOCKED = re.compile(
-    r"^/api/(auth|bot|notifications)(/|$)|^/api/campaigns/?$|^/api/campaigns/join$|/api-keys(/|$)"
+    r"^/api/(auth|bot|notifications)(/|$)|^/api/campaigns/?$|^/api/campaigns/join$|/api-keys(/|$)|^/api/me/calendar"
 )
 
 

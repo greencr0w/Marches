@@ -1,5 +1,7 @@
 export type Role = "player" | "dm" | "admin";
 export type Visibility = "unknown" | "revealed" | "dm_only";
+/** Markers can also be known only to some characters. */
+export type MarkerVisibility = Visibility | "known";
 
 export interface User {
   id: string;
@@ -105,7 +107,10 @@ export interface Marker {
   symbol: string | null;
   label: string;
   description: string;
-  visibility: Visibility;
+  visibility: MarkerVisibility;
+  /** "known" markers, for DMs: who knows where it is. */
+  known_by?: string[];
+  known_by_names?: string[];
   /** Links are null when the viewer couldn't open what they point at. */
   link_map_id: string | null;
   link_map_name: string | null;
@@ -188,6 +193,8 @@ export interface Character {
   can_edit: boolean;
   can_review: boolean;
   balances: Record<string, number> | null;
+  location_hub_id?: string | null;
+  location_hub_name?: string | null;
   sheet_provider: string;
   sheet_synced_at: string | null;
   sheet: SheetSnapshot | null;
@@ -388,6 +395,16 @@ export interface Adventure {
   prerequisites: Prereq[];
   gate_override: boolean;
   visible_to_players: boolean;
+  /** Set when the adventure belongs to a repeating series. */
+  series_id?: string | null;
+  content_notes: string[];
+  /** Standing needed to sign up. */
+  rep_requirements?: { faction_id: string; min: number; label: string }[];
+  world_day?: number | null;
+  /** The in-world date it happened on, in the campaign's world calendar. */
+  world_date?: string | null;
+  /** Content notes that match one of the viewer's own lines. */
+  my_line_matches: string[];
 }
 
 export type PrereqKind = "hex" | "hub" | "rumour" | "quest" | "quest_done";
@@ -491,7 +508,7 @@ export interface LedgerEntry {
   character_name: string;
   currency: string;
   amount: number;
-  kind: "reward" | "manual" | "correction" | "transfer" | "reset" | "purchase" | "sale" | "trade" | "loot";
+  kind: "reward" | "manual" | "correction" | "transfer" | "reset" | "purchase" | "sale" | "trade" | "loot" | "downtime";
   reason: string;
   author_name: string | null;
   adventure_id: string | null;
@@ -561,7 +578,7 @@ export interface InvEntry {
   author_name: string | null;
 }
 
-export type TxnKind = "grant" | "loot" | "remove" | "use" | "purchase" | "sale" | "trade" | "reversal";
+export type TxnKind = "grant" | "loot" | "remove" | "use" | "purchase" | "sale" | "trade" | "downtime" | "reversal";
 
 export interface Txn {
   id: string;
@@ -611,12 +628,15 @@ export type WikiPageType = "npc" | "place" | "faction" | "item" | "lore" | "fold
 export interface WikiEvent {
   id: string;
   date: string;
+  /** Exact day in the world calendar, if one was picked. */
+  day?: number | null;
+  day_label?: string | null;
   title: string;
   text: string;
   edit_text: string | null;
   dm_only: boolean;
 }
-export type WikiVisibility = "draft" | "dm" | "players";
+export type WikiVisibility = "draft" | "dm" | "players" | "known";
 
 export interface WikiSummary {
   id: string;
@@ -653,6 +673,9 @@ export interface WikiPage extends WikiSummary {
   created_at: string;
   unresolved: string[];
   can_edit: boolean;
+  /** "known" pages: who knows (players get only their own characters). */
+  known_by: string[];
+  known_by_names: string[];
 }
 
 export interface WikiRevisionSummary {
@@ -699,6 +722,8 @@ export interface Shop {
   is_open: boolean;
   buys_items: boolean;
   sell_rate: number;
+  /** Prices follow the buyer's standing with this faction. */
+  faction_id?: string | null;
   stock: StockLine[];
 }
 
@@ -753,6 +778,7 @@ export interface CatchupSession {
   completed_at: string | null;
   party: { character_id: string; name: string; player_name: string | null }[];
   recap_ids: string[];
+  world_date?: string | null;
 }
 
 export interface CatchupHex {
@@ -798,4 +824,249 @@ export interface SessionSummary extends CatchupSession {
 export interface Timeline {
   days: { day: string; sessions: CatchupSession[]; chronicle: CatchupChronicle[] }[];
   next_before: string | null;
+}
+
+export interface CalendarLinks {
+  url: string;
+  campaign_urls: Record<string, string>;
+}
+
+export interface AdventureSeries {
+  id: string;
+  campaign_id: string;
+  dm_id: string | null;
+  title: string;
+  latest_adventure_id: string | null;
+  every_weeks: number;
+  /** 0 = Monday */
+  weekday: number;
+  time_local: string;
+  timezone: string;
+  post_days_before: number;
+  until: string | null;
+  max_occurrences: number | null;
+  created_count: number;
+  skip_dates: string[];
+  paused: boolean;
+  ended: boolean;
+  /** Local start times still to come, e.g. 2026-12-24T19:30. */
+  next_local: string[];
+  can_manage: boolean;
+}
+
+export interface TimePollOption {
+  index: number;
+  at: string;
+  at_local: string;
+  votes: number;
+  voters: string[];
+  /** Members whose usual availability covers this hour. */
+  usually_free: number;
+}
+
+export interface TimePoll {
+  id: string;
+  campaign_id: string;
+  adventure_id: string;
+  title: string;
+  note: string;
+  timezone: string;
+  options: TimePollOption[];
+  closes_at: string | null;
+  voting_open: boolean;
+  status: "open" | "closed" | "cancelled";
+  chosen: number | null;
+  respondents: number;
+  my_choices: number[] | null;
+  can_manage: boolean;
+}
+
+export interface TableSafety {
+  lines: string[];
+  veils: string[];
+  tools: string;
+  content_notes: string[];
+}
+
+export interface MyLimits {
+  lines: string[];
+  veils: string[];
+  note: string;
+}
+
+export interface PartySafety {
+  members: { user_id: string; name: string; lines: string[]; veils: string[]; note: string }[];
+  conflicts: string[];
+}
+
+export interface SafetyReport {
+  id: string;
+  created_at: string;
+  adventure_id: string | null;
+  adventure_title: string | null;
+  author_name: string | null;
+  mine: boolean;
+  text: string;
+  status: "open" | "resolved";
+  response: string;
+  resolved_at: string | null;
+}
+
+export interface WorldCalendar {
+  configured: boolean;
+  months: { name: string; days: number }[];
+  weekdays: string[];
+  era: string;
+  first_weekday: number;
+  pace: "real" | "manual";
+  today_day: number | null;
+  today: { year: number; month: number; month_name: string; day: number; weekday: string } | null;
+  today_label: string | null;
+  presets: Record<string, { months: { name: string; days: number }[]; weekdays: string[]; era: string }>;
+  can_edit: boolean;
+  can_advance: boolean;
+}
+
+export interface FactionRank {
+  name: string;
+  min: number;
+  price_percent: number;
+}
+
+export interface Faction {
+  id: string;
+  name: string;
+  summary: string;
+  wiki_page_id: string | null;
+  visible: boolean;
+  ranks: FactionRank[];
+  standings: { character_id: string; character_name: string; owner_name: string | null; score: number; rank: string }[];
+}
+
+export interface CharacterReputation {
+  standings: { faction_id: string; faction_name: string; visible: boolean; score: number; rank: string; price_percent: number }[];
+  history: { id: string; created_at: string; faction_id: string; faction_name: string; amount: number; reason: string; adventure_id: string | null; author_name: string | null }[];
+}
+
+export interface DowntimeItemLine {
+  item_id: string;
+  name: string;
+  quantity: number;
+}
+
+export interface DowntimeActivity {
+  id: string;
+  name: string;
+  description: string;
+  kind: "activity" | "craft";
+  costs: Record<string, number>;
+  inputs: DowntimeItemLine[];
+  outputs: DowntimeItemLine[];
+  rewards: Record<string, number>;
+  needs_approval: boolean;
+  active: boolean;
+  tradesman_id: string | null;
+  tradesman_name: string | null;
+  trade: string | null;
+  hub_id: string | null;
+  hub_name: string | null;
+  cooldown_days: number;
+}
+
+export interface Tradesman {
+  id: string;
+  hub_id: string;
+  hub_name: string;
+  name: string;
+  trade: string;
+  description: string;
+  wiki_page_id: string | null;
+  active: boolean;
+}
+
+export interface TradesmanPreset {
+  key: string;
+  trade: string;
+  description: string;
+  activities: string[];
+}
+
+export interface DowntimeRequest {
+  id: string;
+  created_at: string;
+  activity_id: string | null;
+  activity_name: string;
+  character_id: string;
+  character_name: string;
+  player_name: string | null;
+  times: number;
+  note: string;
+  status: "pending" | "done" | "rejected" | "withdrawn";
+  result: string;
+  decided_at: string | null;
+  txn_summary: string | null;
+  can_decide: boolean;
+  can_withdraw: boolean;
+}
+
+export type RandomTableKind = "encounter" | "weather" | "rumour" | "other";
+
+export interface RandomTableEntry {
+  text: string;
+  weight: number;
+}
+
+export interface RandomTable {
+  id: string;
+  name: string;
+  kind: RandomTableKind;
+  description: string;
+  chance: number;
+  entries: RandomTableEntry[];
+  terrains: string[];
+  hub_id: string | null;
+  hub_name: string | null;
+  hub_radius: number;
+}
+
+export interface RandomRoll {
+  id: string;
+  created_at: string;
+  table_id: string | null;
+  table_name: string;
+  kind: RandomTableKind;
+  result: string;
+  map_id: string | null;
+  q: number | null;
+  r: number | null;
+  hex_label: string | null;
+  rolled_by: string | null;
+  lead_id: string | null;
+}
+
+export interface Handout {
+  id: string;
+  created_at: string;
+  title: string;
+  body: string;
+  image_id: string | null;
+  adventure_id: string | null;
+  adventure_title: string | null;
+  audience: "party" | "characters" | "everyone";
+  character_ids: string[];
+  character_names: string[];
+  released_at: string | null;
+  can_edit: boolean;
+}
+
+export interface WikiTemplate {
+  id: string;
+  name: string;
+  page_type: WikiPageType;
+  category: string;
+  attributes: Record<string, string>;
+  summary: string;
+  body: string;
+  dm_notes: string;
+  builtin: boolean;
 }

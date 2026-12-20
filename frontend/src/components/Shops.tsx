@@ -1,3 +1,4 @@
+import { useFactions } from "../pages/FactionsPage";
 import { useState } from "react";
 import { api } from "../lib/api";
 import { useSearchParams } from "react-router-dom";
@@ -114,6 +115,7 @@ function ShopCard({ c, s, as, isDm, curs }: { c: Campaign; s: Shop; as?: Charact
         </ul>
       )}
       {editing && <AddStock c={c} s={s} />}
+      {s.faction_id && <p className="text-xs text-ink-500">Prices here depend on your standing with this shop's faction.</p>}
       {s.buys_items && <p className="text-xs text-ink-500">Buys things back at {s.sell_rate}% of its own price, or of the listed value.</p>}
     </div>
   );
@@ -239,7 +241,9 @@ function ShopForm({ cid, shop, onDone }: { cid: string; shop?: Shop; onDone: () 
     is_open: shop?.is_open ?? true,
     buys_items: shop?.buys_items ?? true,
     sell_rate: shop?.sell_rate ?? 50,
+    faction_id: shop?.faction_id ?? null,
   });
+  const factions = useFactions(cid).data ?? [];
   const hubs = useHubs(cid).data ?? [];
   const inv = [["shops", cid]];
   const save = useAction(() => (shop ? api.patch(`/shops/${shop.id}`, f) : api.post(`/campaigns/${cid}/shops`, f)), inv);
@@ -274,6 +278,19 @@ function ShopForm({ cid, shop, onDone }: { cid: string; shop?: Shop; onDone: () 
           <input type="checkbox" checked={f.buys_items} onChange={(e) => setF({ ...f, buys_items: e.target.checked })} /> Buys items at
         </label>
         <input className="input w-16" type="number" min={0} max={100} aria-label="Buy-back percentage" value={f.sell_rate} disabled={!f.buys_items} onChange={(e) => setF({ ...f, sell_rate: +e.target.value })} />%
+        {factions.length > 0 && (
+          <label className="flex items-center gap-1">
+            Prices follow standing with
+            <select className="input" value={f.faction_id ?? ""} onChange={(e) => setF({ ...f, faction_id: e.target.value || null })}>
+              <option value="">no one</option>
+              {factions.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
         <button className="btn btn-primary" disabled={!f.name.trim() || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onDone })}>
