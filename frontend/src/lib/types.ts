@@ -193,6 +193,8 @@ export interface Character {
   can_edit: boolean;
   can_review: boolean;
   balances: Record<string, number> | null;
+  location_hub_id?: string | null;
+  location_hub_name?: string | null;
   sheet_provider: string;
   sheet_synced_at: string | null;
   sheet: SheetSnapshot | null;
@@ -963,6 +965,30 @@ export interface DowntimeActivity {
   rewards: Record<string, number>;
   needs_approval: boolean;
   active: boolean;
+  tradesman_id: string | null;
+  tradesman_name: string | null;
+  trade: string | null;
+  hub_id: string | null;
+  hub_name: string | null;
+  cooldown_days: number;
+}
+
+export interface Tradesman {
+  id: string;
+  hub_id: string;
+  hub_name: string;
+  name: string;
+  trade: string;
+  description: string;
+  wiki_page_id: string | null;
+  active: boolean;
+}
+
+export interface TradesmanPreset {
+  key: string;
+  trade: string;
+  description: string;
+  activities: string[];
 }
 
 export interface DowntimeRequest {

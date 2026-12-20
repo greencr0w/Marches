@@ -72,6 +72,9 @@ class Character(IdMixin, TimestampMixin, Base):
     # Forum thread in the campaign's character channel, for approval talk (set by the Discord bot).
     discord_thread_id: Mapped[str | None] = mapped_column(String(32))
     status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The hub the character is staying in between adventures (where they ended their last session).
+    # Downtime with a hub's tradesmen needs the character to be there.
+    location_hub_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("hubs.id", ondelete="SET NULL"))
 
 
 Index("ix_characters_sheet_source", Character.campaign_id, Character.sheet_provider, Character.sheet_external_id)

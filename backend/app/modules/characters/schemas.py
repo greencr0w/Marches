@@ -99,6 +99,13 @@ class CharacterOut(BaseModel):
     created_at: datetime
     can_edit: bool
     can_review: bool
+    # Where the character is staying between adventures. The hub's name only if the viewer knows the hub.
+    location_hub_id: uuid.UUID | None = None
+    location_hub_name: str | None = None
+
+
+class LocationIn(BaseModel):
+    hub_id: uuid.UUID | None
 
 
 class AttributeDefIn(BaseModel):

@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../lib/api";
-import { useAction, useCharacters, useCurrencies, useItems } from "../lib/queries";
+import { useAction, useCharacters, useCurrencies, useHubs, useItems } from "../lib/queries";
 import { fmtDateTime } from "../lib/time";
-import type { Campaign, Currency, DowntimeActivity, DowntimeItemLine, DowntimeRequest } from "../lib/types";
+import type { Campaign, Character, Currency, DowntimeActivity, DowntimeItemLine, DowntimeRequest, Tradesman, TradesmanPreset } from "../lib/types";
 import { price } from "./Inventory";
 import { Empty, ErrorText } from "./ui";
 
@@ -15,6 +15,9 @@ const useActivities = (cid: string, all: boolean) =>
 
 const useRequests = (cid: string) =>
   useQuery({ queryKey: ["downtime", "requests", cid], queryFn: () => api.get<DowntimeRequest[]>(`/campaigns/${cid}/downtime`) });
+
+const useTradesmen = (cid: string) =>
+  useQuery({ queryKey: ["downtime", "tradesmen", cid], queryFn: () => api.get<Tradesman[]>(`/campaigns/${cid}/tradesmen`) });
 
 // Spending changes balances and inventories, which live under "characters".
 const INV = [["downtime"], ["characters"]];
@@ -52,6 +55,8 @@ export function Downtime({ c, isDm }: { c: Campaign; isDm: boolean }) {
         Between adventures, characters can train, carouse, research or craft. Costs come off their coin and inventory, and what they get goes straight
         on, all in one entry a DM can undo.
       </p>
+      {!isDm && <Staying c={c} />}
+      {isDm && <TradesmenAdmin c={c} />}
       {isDm && pending.length > 0 && (
         <section className="card space-y-2">
           <h2 className="font-display text-lg">Waiting for you ({pending.length})</h2>
@@ -71,11 +76,36 @@ export function Downtime({ c, isDm }: { c: Campaign; isDm: boolean }) {
         </div>
         {editing && <ActivityEditor c={c} act={editing === "new" ? undefined : editing} onDone={() => setEditing(null)} />}
         {shown.length === 0 && !editing && <Empty>{isDm ? "No activities yet. Add training, carousing or a crafting recipe." : "Your DM hasn't added any downtime activities yet."}</Empty>}
-        <div className="grid gap-2 md:grid-cols-2">
-          {shown.map((a) => (
-            <ActivityCard key={a.id} c={c} a={a} curs={curs} isDm={isDm} onEdit={() => setEditing(a)} />
-          ))}
-        </div>
+        {shown.some((a) => !a.tradesman_id) && (
+          <>
+            {shown.some((a) => a.tradesman_id) && <h3 className="text-sm font-semibold text-ink-500 uppercase">Anywhere</h3>}
+            <div className="grid gap-2 md:grid-cols-2">
+              {shown
+                .filter((a) => !a.tradesman_id)
+                .map((a) => (
+                  <ActivityCard key={a.id} c={c} a={a} curs={curs} isDm={isDm} onEdit={() => setEditing(a)} />
+                ))}
+            </div>
+          </>
+        )}
+        {byHub(shown).map(([hub, people]) => (
+          <div key={hub} className="space-y-2">
+            <h3 className="text-sm font-semibold text-ink-500 uppercase">In {hub}</h3>
+            {people.map(([who, acts]) => (
+              <div key={who} className="space-y-1">
+                <p className="text-sm">
+                  <strong>{who}</strong>
+                  {acts[0].trade && <span className="text-ink-500">, {acts[0].trade.toLowerCase()}</span>}
+                </p>
+                <div className="grid gap-2 md:grid-cols-2">
+                  {acts.map((a) => (
+                    <ActivityCard key={a.id} c={c} a={a} curs={curs} isDm={isDm} onEdit={() => setEditing(a)} />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        ))}
         {isDm && acts.some((a) => !a.active) && (
           <details className="text-sm">
             <summary className="cursor-pointer text-ink-500">Hidden from players ({acts.filter((a) => !a.active).length})</summary>
@@ -110,7 +140,10 @@ function ActivityCard({ c, a, curs, isDm, onEdit }: { c: Campaign; a: DowntimeAc
   const [charId, setCharId] = useState("");
   const [times, setTimes] = useState(1);
   const [note, setNote] = useState("");
-  const ch = charId || chars[0]?.id || "";
+  const here = (x: Character) => !a.hub_id || x.location_hub_id === a.hub_id;
+  const ch = charId || chars.find(here)?.id || chars[0]?.id || "";
+  const chosen = chars.find((x) => x.id === ch);
+  const away = !!chosen && !here(chosen);
   const go = useAction(() => api.post<DowntimeRequest>(`/campaigns/${c.id}/downtime`, { activity_id: a.id, character_id: ch, times, note }), INV);
   return (
     <div className="card space-y-1 text-sm">
@@ -118,6 +151,7 @@ function ActivityCard({ c, a, curs, isDm, onEdit }: { c: Campaign; a: DowntimeAc
         <h3 className="font-display text-base">{a.name}</h3>
         <span className="rounded bg-parchment-200 px-1.5 text-xs text-ink-600">{a.kind === "craft" ? "Recipe" : "Activity"}</span>
         {!a.needs_approval && <span className="text-xs text-ink-500">no DM needed</span>}
+        {a.cooldown_days > 0 && <span className="text-xs text-ink-500">once every {a.cooldown_days} days</span>}
         {isDm && (
           <button className="ml-auto text-xs underline" onClick={onEdit}>
             Edit
@@ -146,11 +180,17 @@ function ActivityCard({ c, a, curs, isDm, onEdit }: { c: Campaign; a: DowntimeAc
             </label>
           </div>
           {times > 1 && <Recipe a={a} curs={curs} times={times} />}
+          {away && (
+            <p className="text-xs text-blood-600">
+              {chosen!.name} is staying {chosen!.location_hub_name ? `in ${chosen!.location_hub_name}` : "nowhere yet"}, not {a.hub_name}.
+              {!isDm && " Change where they're staying above."}
+            </p>
+          )}
           <textarea className="input w-full" rows={2} placeholder={a.needs_approval ? "Anything the DM should know (optional)" : "Note (optional)"} value={note} onChange={(e) => setNote(e.target.value)} />
           <div className="flex gap-2">
             <button
               className="btn btn-primary"
-              disabled={!ch || go.isPending}
+              disabled={!ch || go.isPending || (away && !isDm)}
               onClick={() =>
                 go.mutate(undefined, {
                   onSuccess: () => {
@@ -338,8 +378,22 @@ function ActivityEditor({ c, act, onDone }: { c: Campaign; act?: DowntimeActivit
   const [outputs, setOutputs] = useState(strip(act?.outputs));
   const [needsApproval, setNeedsApproval] = useState(act?.needs_approval ?? true);
   const [active, setActive] = useState(act?.active ?? true);
+  const tradesmen = useTradesmen(c.id).data ?? [];
+  const [tradesmanId, setTradesmanId] = useState(act?.tradesman_id ?? "");
+  const [cooldown, setCooldown] = useState(act?.cooldown_days ?? 0);
   const nz = (m: Record<string, number>) => Object.fromEntries(Object.entries(m).filter(([, v]) => v > 0));
-  const body = () => ({ name, description, costs: nz(costs), rewards: nz(rewards), inputs, outputs, needs_approval: needsApproval, active });
+  const body = () => ({
+    name,
+    description,
+    costs: nz(costs),
+    rewards: nz(rewards),
+    inputs,
+    outputs,
+    needs_approval: needsApproval,
+    active,
+    tradesman_id: tradesmanId || null,
+    cooldown_days: cooldown,
+  });
   const save = useAction(() => (act ? api.patch(`/downtime-activities/${act.id}`, body()) : api.post(`/campaigns/${c.id}/downtime-activities`, { ...body(), kind })), INV);
   const del = useAction(() => api.del(`/downtime-activities/${act!.id}`), INV);
   return (
@@ -362,6 +416,20 @@ function ActivityEditor({ c, act, onDone }: { c: Campaign; act?: DowntimeActivit
         <ItemLines lines={outputs} items={items} onChange={setOutputs} label="Add an item it makes" />
       </div>
       <CoinInputs label="Gives" value={rewards} curs={curs} onChange={setRewards} />
+      <div className="flex flex-wrap items-center gap-2">
+        <select className="input w-72" aria-label="Offered by" value={tradesmanId} onChange={(e) => setTradesmanId(e.target.value)}>
+          <option value="">Anywhere (no tradesman needed)</option>
+          {tradesmen.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name} ({t.trade || "tradesman"}, {t.hub_name})
+            </option>
+          ))}
+        </select>
+        <label className="flex items-center gap-1">
+          Once every <input className="input w-16" type="number" min={0} max={365} value={cooldown} onChange={(e) => setCooldown(Math.max(0, +e.target.value))} /> days
+          <span className="text-xs text-ink-500">(0 = any time)</span>
+        </label>
+      </div>
       <div className="flex flex-wrap gap-4">
         <label className="flex items-center gap-1">
           <input type="checkbox" checked={needsApproval} onChange={(e) => setNeedsApproval(e.target.checked)} /> A DM approves each one
@@ -390,5 +458,149 @@ function ActivityEditor({ c, act, onDone }: { c: Campaign; act?: DowntimeActivit
       </div>
       <ErrorText error={save.error ?? del.error} />
     </div>
+  );
+}
+
+/** Activities offered by tradesmen, grouped by hub and then by tradesman. */
+function byHub(acts: DowntimeActivity[]): [string, [string, DowntimeActivity[]][]][] {
+  const hubs = new Map<string, Map<string, DowntimeActivity[]>>();
+  for (const a of acts.filter((x) => x.tradesman_id)) {
+    const h = hubs.get(a.hub_name ?? "?") ?? new Map<string, DowntimeActivity[]>();
+    h.set(a.tradesman_name ?? "?", [...(h.get(a.tradesman_name ?? "?") ?? []), a]);
+    hubs.set(a.hub_name ?? "?", h);
+  }
+  return [...hubs].sort((x, y) => x[0].localeCompare(y[0])).map(([h, m]) => [h, [...m].sort((x, y) => x[0].localeCompare(y[0]))]);
+}
+
+/** Where a character is staying between adventures: the hub they ended their last session in. */
+export function LocationPicker({ c, ch }: { c: Campaign; ch: Character }) {
+  const hubs = useHubs(c.id).data ?? [];
+  const set = useAction((hub_id: string | null) => api.put(`/characters/${ch.id}/location`, { hub_id }), [["characters"], ["downtime"]]);
+  return (
+    <label className="flex flex-wrap items-center gap-2 text-sm">
+      <span>
+        <strong>{ch.name}</strong> is staying in
+      </span>
+      <select className="input w-48 py-0.5" value={ch.location_hub_id ?? ""} disabled={set.isPending} onChange={(e) => set.mutate(e.target.value || null)}>
+        <option value="">Nowhere in particular</option>
+        {hubs.map((h) => (
+          <option key={h.id} value={h.id}>
+            {h.name}
+          </option>
+        ))}
+      </select>
+      <ErrorText error={set.error} />
+    </label>
+  );
+}
+
+function Staying({ c }: { c: Campaign }) {
+  const chars = (useCharacters(c.id, { mine: true, status: "active" }).data ?? []).filter((x) => !x.is_placeholder);
+  if (chars.length === 0) return null;
+  return (
+    <section className="card space-y-1">
+      <h2 className="font-display text-lg">Where you're staying</h2>
+      <p className="text-xs text-ink-500">Set the town you ended your last session in. You can work with the tradesmen there.</p>
+      {chars.map((x) => (
+        <LocationPicker key={x.id} c={c} ch={x} />
+      ))}
+    </section>
+  );
+}
+
+function TradesmenAdmin({ c }: { c: Campaign }) {
+  const list = useTradesmen(c.id).data ?? [];
+  const hubs = useHubs(c.id).data ?? [];
+  const presets = useQuery({ queryKey: ["tradesman-presets"], queryFn: () => api.get<TradesmanPreset[]>("/tradesman-presets") }).data ?? [];
+  const [open, setOpen] = useState(false);
+  const [hubId, setHubId] = useState("");
+  const [name, setName] = useState("");
+  const [preset, setPreset] = useState("");
+  const [trade, setTrade] = useState("");
+  const p = presets.find((x) => x.key === preset);
+  const add = useAction(
+    () => api.post(`/campaigns/${c.id}/tradesmen`, { hub_id: hubId, name, preset: preset || null, trade: trade || (p?.trade ?? "") }),
+    INV,
+  );
+  const toggle = useAction((t: Tradesman) => api.patch(`/tradesmen/${t.id}`, { active: !t.active }), INV);
+  const del = useAction((t: Tradesman) => api.del(`/tradesmen/${t.id}`), INV);
+  return (
+    <section className="card space-y-2 text-sm">
+      <div className="flex items-center gap-2">
+        <h2 className="font-display text-lg">Tradesmen</h2>
+        <button className="btn ml-auto" onClick={() => setOpen(!open)}>
+          {open ? "Close" : "Add a tradesman"}
+        </button>
+      </div>
+      <p className="text-xs text-ink-500">
+        Smiths, alchemists, sages and others in your hubs. Characters can only work with them while staying in that hub. Players see them once the hub is
+        discovered.
+      </p>
+      {open && (
+        <div className="space-y-2 rounded border border-moss-600/40 p-2">
+          <div className="flex flex-wrap gap-2">
+            <select className="input w-48" aria-label="Hub" value={hubId} onChange={(e) => setHubId(e.target.value)}>
+              <option value="">Which hub?</option>
+              {hubs.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.name}
+                </option>
+              ))}
+            </select>
+            <input className="input min-w-40 flex-1" placeholder="Name, e.g. Old Maud" value={name} onChange={(e) => setName(e.target.value)} />
+            <select className="input w-56" aria-label="Start from" value={preset} onChange={(e) => setPreset(e.target.value)}>
+              <option value="">No ready-made activities</option>
+              {presets.map((x) => (
+                <option key={x.key} value={x.key}>
+                  {x.trade}
+                </option>
+              ))}
+            </select>
+            {!preset && <input className="input w-40" placeholder="Trade, e.g. Tanner" value={trade} onChange={(e) => setTrade(e.target.value)} />}
+          </div>
+          {p && (
+            <p className="text-xs text-ink-600">
+              {p.description} Comes with: {p.activities.join("; ")}. You can change or delete these afterwards.
+            </p>
+          )}
+          <button
+            className="btn btn-primary"
+            disabled={!hubId || !name.trim() || add.isPending}
+            onClick={() =>
+              add.mutate(undefined, {
+                onSuccess: () => {
+                  setName("");
+                  setPreset("");
+                  setTrade("");
+                  setOpen(false);
+                },
+              })
+            }
+          >
+            Add
+          </button>
+          <ErrorText error={add.error} />
+        </div>
+      )}
+      {list.length > 0 && (
+        <ul className="space-y-1">
+          {list.map((t) => (
+            <li key={t.id} className="flex flex-wrap items-center gap-2">
+              <span className={t.active ? "" : "text-ink-500 line-through"}>
+                <strong>{t.name}</strong>
+                {t.trade && `, ${t.trade.toLowerCase()}`} <span className="text-ink-500">in {t.hub_name}</span>
+              </span>
+              <button className="ml-auto text-xs underline" onClick={() => toggle.mutate(t)}>
+                {t.active ? "Away" : "Back"}
+              </button>
+              <button className="text-xs text-blood-600" onClick={() => window.confirm(`Remove ${t.name} and their activities?`) && del.mutate(t)}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ErrorText error={toggle.error ?? del.error} />
+    </section>
   );
 }

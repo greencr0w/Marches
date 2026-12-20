@@ -93,3 +93,44 @@ def test_downtime_reversal(party):
     r = party["dm"].post(f"/api/economy/txns/{txn['id']}/reverse", json={"reason": "Oops"})
     assert r.status_code in (200, 201), r.text
     assert held(party["p1"], party["p1c"]) == {}
+
+
+def test_tradesmen_need_the_character_in_their_hub(party):
+    from tests.test_hubs import discover, hub
+
+    w = party
+    town, other = hub(w, name="Brindlemark"), hub(w, name="Saltmere")
+    presets = w["p1"].get("/api/tradesman-presets").json()
+    assert {"smith", "alchemist", "sage", "tavern"} <= {p["key"] for p in presets}
+    r = w["dm"].post(f"/api/campaigns/{w['cid']}/tradesmen", json={"hub_id": town["id"], "name": "Old Maud", "preset": "alchemist"})
+    assert r.status_code == 201, r.text
+    maud = r.json()
+    assert maud["trade"] == "Alchemist" and maud["hub_name"] == "Brindlemark"
+    assert w["p1"].post(f"/api/campaigns/{w['cid']}/tradesmen", json={"hub_id": town["id"], "name": "x"}).status_code == 403
+    acts = w["dm"].get(f"/api/campaigns/{w['cid']}/downtime-activities").json()
+    brew = next(a for a in acts if a["name"] == "Brew a potion of healing")
+    assert brew["tradesman_name"] == "Old Maud" and brew["hub_name"] == "Brindlemark" and brew["cooldown_days"] == 7
+    assert brew["costs"] == {"gp": 25}
+    # Undiscovered hub: players don't see the tradesman or their work.
+    assert w["p1"].get(f"/api/campaigns/{w['cid']}/tradesmen").json() == []
+    assert all(a["tradesman_id"] is None for a in w["p1"].get(f"/api/campaigns/{w['cid']}/downtime-activities").json())
+    discover(w, town["id"])
+    assert [t["name"] for t in w["p1"].get(f"/api/campaigns/{w['cid']}/tradesmen").json()] == ["Old Maud"]
+
+    # Where the character is staying: players pick known hubs only.
+    loc = f"/api/characters/{w['p1c']}/location"
+    assert w["p1"].put(loc, json={"hub_id": other["id"]}).status_code == 422
+    assert w["p2"].put(loc, json={"hub_id": town["id"]}).status_code == 404
+    r = ask(w, "p1", brew)
+    assert r.status_code == 409 and "Brindlemark" in r.json()["detail"]
+    r = w["p1"].put(loc, json={"hub_id": town["id"]})
+    assert r.status_code == 200 and r.json()["location_hub_name"] == "Brindlemark"
+    assert ask(w, "p1", brew).status_code == 201
+    r = ask(w, "p1", brew)
+    assert r.status_code == 409 and "again from" in r.json()["detail"]  # a week's cooldown
+    # Moving away: Maud's work is out of reach; the DM can move a character anywhere.
+    assert w["dm"].put(loc, json={"hub_id": other["id"]}).status_code == 200
+    assert w["p1"].get(f"/api/characters/{w['p1c']}").json()["location_hub_name"] is None  # Saltmere is unknown to them
+    # Deleting a tradesman takes their activities with them.
+    assert w["dm"].delete(f"/api/tradesmen/{maud['id']}").status_code == 204
+    assert all(a["tradesman_id"] is None for a in w["dm"].get(f"/api/campaigns/{w['cid']}/downtime-activities").json())

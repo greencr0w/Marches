@@ -2,12 +2,12 @@
 results go on in one economy transaction (which a DM can reverse as a whole)."""
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.audit import audit
@@ -15,10 +15,12 @@ from app.core.db import utcnow
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
 from app.modules.campaigns.models import CampaignMember, Role
 from app.modules.characters.models import Character, CharacterStatus
-from app.modules.downtime.models import DowntimeActivity, DowntimeRequest
+from app.modules.downtime.models import DowntimeActivity, DowntimeRequest, Tradesman
+from app.modules.downtime.presets import PRESETS
 from app.modules.economy.models import EconomyTxn, Item, TxnKind
 from app.modules.economy.router import cur_map, done, summary
 from app.modules.economy.service import Writer, lock_characters
+from app.modules.hubs.models import Hub
 from app.modules.notifications.service import notify
 from app.modules.users.models import User
 
@@ -40,6 +42,8 @@ class ActivityIn(BaseModel):
     rewards: dict[str, int] = Field(default_factory=dict)
     needs_approval: bool = True
     active: bool = True
+    tradesman_id: uuid.UUID | None = None
+    cooldown_days: int = Field(0, ge=0, le=365)
 
 
 class ActivityPatch(BaseModel):
@@ -51,6 +55,8 @@ class ActivityPatch(BaseModel):
     rewards: dict[str, int] | None = None
     needs_approval: bool | None = None
     active: bool | None = None
+    tradesman_id: uuid.UUID | None = None  # send null to make it available anywhere
+    cooldown_days: int | None = Field(None, ge=0, le=365)
 
 
 class ItemLine(BaseModel):
@@ -70,6 +76,12 @@ class ActivityOut(BaseModel):
     rewards: dict[str, int]
     needs_approval: bool
     active: bool
+    tradesman_id: uuid.UUID | None = None
+    tradesman_name: str | None = None
+    trade: str | None = None
+    hub_id: uuid.UUID | None = None
+    hub_name: str | None = None
+    cooldown_days: int = 0
 
 
 class RequestIn(BaseModel):
@@ -120,6 +132,10 @@ def _check_spec(db: Session, campaign_id: uuid.UUID, costs: dict, items: list, r
 
 
 def _activities_out(db: Session, acts: list[DowntimeActivity]) -> list[ActivityOut]:
+    tids = {a.tradesman_id for a in acts if a.tradesman_id}
+    trades = {t.id: t for t in db.scalars(select(Tradesman).where(Tradesman.id.in_(tids)))} if tids else {}
+    hubs = {h.id: h.name for h in db.scalars(select(Hub).where(Hub.id.in_({t.hub_id for t in trades.values()})))} \
+        if trades else {}
     ids = {uuid.UUID(str(x["item_id"])) for a in acts for x in (a.inputs or []) + (a.outputs or [])}
     names = {i.id: i.name for i in db.scalars(select(Item).where(Item.id.in_(ids)))} if ids else {}
 
@@ -129,7 +145,20 @@ def _activities_out(db: Session, acts: list[DowntimeActivity]) -> list[ActivityO
 
     return [ActivityOut(id=a.id, name=a.name, description=a.description, kind=a.kind, costs=a.costs or {},
                         inputs=lines(a.inputs), outputs=lines(a.outputs), rewards=a.rewards or {},
-                        needs_approval=a.needs_approval, active=a.active) for a in acts]
+                        needs_approval=a.needs_approval, active=a.active, cooldown_days=a.cooldown_days or 0,
+                        **_where(trades.get(a.tradesman_id), hubs)) for a in acts]
+
+
+def _where(t: Tradesman | None, hubs: dict) -> dict:
+    if t is None:
+        return {}
+    return {"tradesman_id": t.id, "tradesman_name": t.name, "trade": t.trade, "hub_id": t.hub_id,
+            "hub_name": hubs.get(t.hub_id)}
+
+
+def _check_tradesman(db: Session, campaign_id: uuid.UUID, tid: uuid.UUID | None) -> None:
+    if tid and ((t := db.get(Tradesman, tid)) is None or t.campaign_id != campaign_id):
+        raise HTTPException(422, "Unknown tradesman")
 
 
 def _dump(items: list[ItemQty]) -> list[dict]:
@@ -142,6 +171,11 @@ def list_activities(campaign_id: uuid.UUID, user: CurrentUser, db: DB, include_i
     stmt = select(DowntimeActivity).where(DowntimeActivity.campaign_id == campaign_id)
     if not (include_inactive and m.is_dm):
         stmt = stmt.where(DowntimeActivity.active.is_(True))
+    if not m.is_dm:
+        # A tradesman's work only shows once their hub is discovered, and while they are active.
+        open_trades = select(Tradesman.id).join(Hub, Hub.id == Tradesman.hub_id).where(
+            Tradesman.active.is_(True), Hub.discovered_at.is_not(None))
+        stmt = stmt.where(or_(DowntimeActivity.tradesman_id.is_(None), DowntimeActivity.tradesman_id.in_(open_trades)))
     return _activities_out(db, list(db.scalars(stmt.order_by(DowntimeActivity.kind, DowntimeActivity.name))))
 
 
@@ -152,9 +186,11 @@ def create_activity(campaign_id: uuid.UUID, body: ActivityIn, user: CurrentUser,
     _check_spec(db, campaign_id, body.costs, body.inputs + body.outputs, body.rewards)
     if body.kind == "craft" and not body.outputs:
         raise HTTPException(422, "A recipe needs something it makes")
+    _check_tradesman(db, campaign_id, body.tradesman_id)
     a = DowntimeActivity(campaign_id=campaign_id, name=body.name, description=body.description, kind=body.kind,
                          costs=body.costs, inputs=_dump(body.inputs), outputs=_dump(body.outputs), rewards=body.rewards,
-                         needs_approval=body.needs_approval, active=body.active)
+                         needs_approval=body.needs_approval, active=body.active, tradesman_id=body.tradesman_id,
+                         cooldown_days=body.cooldown_days)
     db.add(a)
     db.flush()
     audit(db, "downtime.activity_create", actor_id=user.id, campaign_id=campaign_id, target_type="downtime_activity",
@@ -176,6 +212,9 @@ def _activity(db: Session, activity_id: uuid.UUID, user: User) -> tuple[Downtime
 def update_activity(activity_id: uuid.UUID, body: ActivityPatch, user: CurrentUser, db: DB) -> ActivityOut:
     a, _ = _activity(db, activity_id, user)
     ch = body.model_dump(exclude_unset=True, exclude_none=True)
+    if "tradesman_id" in body.model_fields_set:
+        _check_tradesman(db, a.campaign_id, body.tradesman_id)
+        ch["tradesman_id"] = body.tradesman_id
     _check_spec(db, a.campaign_id, ch.get("costs", {}), (body.inputs or []) + (body.outputs or []), ch.get("rewards", {}))
     for k in ("inputs", "outputs"):
         if k in ch:
@@ -280,6 +319,20 @@ def request_downtime(campaign_id: uuid.UUID, body: RequestIn, user: CurrentUser,
         raise HTTPException(422, "Choose one of your own characters")
     if ch.status != CharacterStatus.active.value:
         raise HTTPException(409, "Only active characters can spend downtime")
+    if act.tradesman_id:
+        t = db.get(Tradesman, act.tradesman_id)
+        hub = db.get(Hub, t.hub_id)
+        if not t.active or (hub.discovered_at is None and not m.is_dm):
+            raise HTTPException(404, "Activity not found")
+        if ch.location_hub_id != t.hub_id:
+            raise HTTPException(409, f"{ch.name} needs to be staying in {hub.name} to work with {t.name}")
+    if act.cooldown_days:
+        last = db.scalar(select(func.max(DowntimeRequest.created_at)).where(
+            DowntimeRequest.character_id == ch.id, DowntimeRequest.activity_id == act.id,
+            DowntimeRequest.status.in_(("pending", "done"))))
+        if last and utcnow() - last < timedelta(days=act.cooldown_days):
+            again = last + timedelta(days=act.cooldown_days)
+            raise HTTPException(409, f"{ch.name} can do this again from {again:%d %b}")
     r = DowntimeRequest(campaign_id=campaign_id, activity_id=act.id, activity_name=act.name, character_id=ch.id,
                         requested_by_id=user.id, times=body.times, note=body.note, status="pending")
     db.add(r)
@@ -349,3 +402,128 @@ def withdraw(req_id: uuid.UUID, user: CurrentUser, db: DB) -> RequestOut:
     r.status, r.decided_at = "withdrawn", utcnow()
     done(db, r.campaign_id)
     return _requests_out(db, [r], m)[0]
+
+
+# ---- tradesmen ----------------------------------------------------------------------------------
+
+
+class TradesmanIn(BaseModel):
+    hub_id: uuid.UUID
+    name: str = Field(min_length=1, max_length=120)
+    trade: str = Field("", max_length=60)
+    description: str = Field("", max_length=5000)
+    wiki_page_id: uuid.UUID | None = None
+    active: bool = True
+    # Start with a ready-made set of activities (see GET /tradesman-presets).
+    preset: str | None = None
+
+
+class TradesmanPatch(BaseModel):
+    hub_id: uuid.UUID | None = None
+    name: str | None = Field(None, min_length=1, max_length=120)
+    trade: str | None = Field(None, max_length=60)
+    description: str | None = Field(None, max_length=5000)
+    active: bool | None = None
+
+
+class TradesmanOut(BaseModel):
+    id: uuid.UUID
+    hub_id: uuid.UUID
+    hub_name: str
+    name: str
+    trade: str
+    description: str
+    wiki_page_id: uuid.UUID | None
+    active: bool
+
+
+class PresetOut(BaseModel):
+    key: str
+    trade: str
+    description: str
+    activities: list[str]
+
+
+def _trades_out(db: Session, ts: list[Tradesman]) -> list[TradesmanOut]:
+    hubs = {h.id: h.name for h in db.scalars(select(Hub).where(Hub.id.in_({t.hub_id for t in ts})))} if ts else {}
+    return [TradesmanOut(id=t.id, hub_id=t.hub_id, hub_name=hubs.get(t.hub_id, "?"), name=t.name, trade=t.trade,
+                         description=t.description, wiki_page_id=t.wiki_page_id, active=t.active) for t in ts]
+
+
+def _check_hub(db: Session, campaign_id: uuid.UUID, hub_id: uuid.UUID) -> None:
+    if (h := db.get(Hub, hub_id)) is None or h.campaign_id != campaign_id:
+        raise HTTPException(422, "Unknown hub")
+
+
+@router.get("/tradesman-presets", response_model=list[PresetOut])
+def list_presets(user: CurrentUser) -> list[PresetOut]:
+    return [PresetOut(key=k, trade=p["trade"], description=p["description"], activities=[a[0] for a in p["activities"]])
+            for k, p in PRESETS.items()]
+
+
+@router.get("/campaigns/{campaign_id}/tradesmen", response_model=list[TradesmanOut])
+def list_tradesmen(campaign_id: uuid.UUID, user: CurrentUser, db: DB) -> list[TradesmanOut]:
+    """Players see active tradesmen in discovered hubs."""
+    m = get_membership(db, campaign_id, user)
+    stmt = select(Tradesman).where(Tradesman.campaign_id == campaign_id)
+    if not m.is_dm:
+        stmt = stmt.join(Hub, Hub.id == Tradesman.hub_id).where(Tradesman.active.is_(True), Hub.discovered_at.is_not(None))
+    return _trades_out(db, list(db.scalars(stmt.order_by(Tradesman.name))))
+
+
+@router.post("/campaigns/{campaign_id}/tradesmen", response_model=TradesmanOut, status_code=201)
+def create_tradesman(campaign_id: uuid.UUID, body: TradesmanIn, user: CurrentUser, db: DB) -> TradesmanOut:
+    m = get_membership(db, campaign_id, user)
+    require(m, Role.dm)
+    _check_hub(db, campaign_id, body.hub_id)
+    preset = PRESETS.get(body.preset) if body.preset else None
+    if body.preset and preset is None:
+        raise HTTPException(422, "Unknown preset")
+    t = Tradesman(campaign_id=campaign_id, hub_id=body.hub_id, name=body.name,
+                  trade=body.trade or (preset["trade"] if preset else ""),
+                  description=body.description or (preset["description"] if preset else ""),
+                  wiki_page_id=body.wiki_page_id, active=body.active)
+    db.add(t)
+    db.flush()
+    curs = cur_map(db, campaign_id)
+    for name, desc, costs, cooldown in (preset or {}).get("activities", []):
+        db.add(DowntimeActivity(campaign_id=campaign_id, name=name, description=desc, kind="activity",
+                                costs={k: v for k, v in costs.items() if k in curs}, inputs=[], outputs=[],
+                                rewards={}, needs_approval=True, active=True, tradesman_id=t.id,
+                                cooldown_days=cooldown))
+    audit(db, "downtime.tradesman_create", actor_id=user.id, campaign_id=campaign_id, target_type="tradesman",
+          target_id=t.id, name=t.name, preset=body.preset)
+    db.commit()
+    return _trades_out(db, [t])[0]
+
+
+def _tradesman(db: Session, tid: uuid.UUID, user: User) -> Tradesman:
+    t = db.get(Tradesman, tid)
+    if t is None:
+        raise HTTPException(404, "Tradesman not found")
+    require(get_membership(db, t.campaign_id, user), Role.dm)
+    return t
+
+
+@router.patch("/tradesmen/{tradesman_id}", response_model=TradesmanOut)
+def update_tradesman(tradesman_id: uuid.UUID, body: TradesmanPatch, user: CurrentUser, db: DB) -> TradesmanOut:
+    t = _tradesman(db, tradesman_id, user)
+    ch = body.model_dump(exclude_unset=True, exclude_none=True)
+    if "hub_id" in ch:
+        _check_hub(db, t.campaign_id, ch["hub_id"])
+    for k, v in ch.items():
+        setattr(t, k, v)
+    audit(db, "downtime.tradesman_update", actor_id=user.id, campaign_id=t.campaign_id, target_type="tradesman",
+          target_id=t.id, fields=sorted(ch))
+    db.commit()
+    return _trades_out(db, [t])[0]
+
+
+@router.delete("/tradesmen/{tradesman_id}", status_code=204)
+def delete_tradesman(tradesman_id: uuid.UUID, user: CurrentUser, db: DB) -> None:
+    """Their activities go too; past requests keep the activity's name."""
+    t = _tradesman(db, tradesman_id, user)
+    audit(db, "downtime.tradesman_delete", actor_id=user.id, campaign_id=t.campaign_id, target_type="tradesman",
+          target_id=t.id, name=t.name)
+    db.delete(t)
+    db.commit()

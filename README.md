@@ -85,6 +85,10 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   recipes with a coin cost, items used up, and items or coins they give. Players spend downtime from
   the Market; activities either happen at once or wait for a DM, who can write what happened and add
   something extra. Everything moves in one economy entry that a DM can reverse.
+- **Hub tradesmen** (instead of bastions): DMs put smiths, alchemists, sages, temples, tavern keepers
+  and others in their hubs, from ready-made sets of bastion-style services or their own. Each
+  character records which hub they are staying in (where they ended their last session), and can
+  only work with that hub's tradesmen. Activities can have a cooldown, such as once a week.
 - **Random tables** (DMs only): encounters, weather, rumours or anything else, rolled by weight. Entries
   can roll dice (`{2d6} wolves`) and other tables (`[[Merchant wares]]`), and a table can have a chance
   that nothing happens. Limit a table to some terrain or to the area round a hub, then "Roll for this
@@ -200,7 +204,7 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 10. **A living world**: a world calendar with an in-game date that moves on as sessions are played
     *(done)*;
     factions with reputation per character, usable for adventure requirements and shop prices *(done)*;
-    downtime activities and crafting *(done)*; bastions *(not started)*
+    downtime activities and crafting *(done)*; hub tradesmen in place of bastions *(done)*
 11. **Exploring**: random tables for encounters, weather and rumours by terrain or region *(done)*; a travel
     planner over revealed hexes *(done)*; handouts for one session's party *(done)*; wiki pages and pins known only
     to the characters who found them *(done)*; wiki page templates *(done)*

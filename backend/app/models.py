@@ -12,7 +12,7 @@ from app.modules.characters.models import (  # noqa: F401
     CharacterSheetImport,
 )
 from app.modules.discord.models import DiscordOutbox  # noqa: F401
-from app.modules.downtime.models import DowntimeActivity, DowntimeRequest  # noqa: F401
+from app.modules.downtime.models import DowntimeActivity, DowntimeRequest, Tradesman  # noqa: F401
 from app.modules.economy.models import (  # noqa: F401
     EconomyTxn,
     InventoryEntry,
