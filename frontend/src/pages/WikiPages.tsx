@@ -1,3 +1,5 @@
+import { WorldDatePicker, useWorldCalendar } from "./WorldCalendarPage";
+import { dayLabel } from "../lib/worldcal";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import WikiText from "../components/WikiText";
@@ -374,7 +376,7 @@ function TimelineEvents({ page, cid, isDm }: { page: WikiPage; cid: string; isDm
             aria-hidden
             className={`absolute top-1.5 -left-[1.72rem] h-3 w-3 rounded-full border-2 border-ink-700 ${e.dm_only ? "bg-ink-900" : "bg-parchment-50"}`}
           />
-          {e.date && <p className="text-sm font-semibold tracking-wide text-moss-700 uppercase">{e.date}</p>}
+          {(e.day_label || e.date) && <p className="text-sm font-semibold tracking-wide text-moss-700 uppercase">{e.day_label || e.date}</p>}
           <h3 className="flex flex-wrap items-center gap-2 text-lg font-bold">
             {e.title}
             {e.dm_only && <span className="badge bg-ink-900 text-parchment-50">DM only</span>}
@@ -397,7 +399,10 @@ function SideList({ title, children }: { title: string; children: React.ReactNod
 
 // ------------------------------------------------------------------ editor
 
-function EventsEditor({ events, onChange }: { events: EventDraft[]; onChange: (v: EventDraft[]) => void }) {
+function EventsEditor({ events, onChange, cid }: { events: EventDraft[]; onChange: (v: EventDraft[]) => void; cid: string }) {
+  const cal = useWorldCalendar(cid).data;
+  const sortByDay = () =>
+    onChange([...events].sort((a, b) => (a.day ?? Number.MAX_SAFE_INTEGER) - (b.day ?? Number.MAX_SAFE_INTEGER)));
   const put = (i: number, patch: Partial<EventDraft>) => onChange(events.map((e, j) => (j === i ? { ...e, ...patch } : e)));
   const move = (i: number, by: number) => {
     const next = [...events];
@@ -413,6 +418,11 @@ function EventsEditor({ events, onChange }: { events: EventDraft[]; onChange: (v
         Events show in this order. Dates are free text in your world's calendar, such as “Spring, 1203 DR” or “Year of the
         Wolf”. Event text takes the same <code>[[links]]</code> as the page text. DM-only events are never shown to players.
       </p>
+      {cal?.configured && events.some((e) => e.day !== null) && (
+        <button type="button" className="btn text-xs" onClick={sortByDay}>
+          Sort by calendar date
+        </button>
+      )}
       {events.length === 0 && <p className="text-ink-500 italic">No events yet.</p>}
       <ol className="space-y-2">
         {events.map((e, i) => (
@@ -421,6 +431,24 @@ function EventsEditor({ events, onChange }: { events: EventDraft[]; onChange: (v
               <input className="input" aria-label="Date" placeholder="Date, e.g. Spring 1203" maxLength={80} value={e.date} onChange={(x) => put(i, { date: x.target.value })} />
               <input className="input" aria-label="Event title" placeholder="What happened" maxLength={160} value={e.title} onChange={(x) => put(i, { title: x.target.value })} />
             </div>
+            {cal?.configured && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {e.day === null ? (
+                  <button type="button" className="btn text-xs" onClick={() => put(i, { day: cal.today_day ?? 0 })}>
+                    Pick a calendar date
+                  </button>
+                ) : (
+                  <>
+                    <span>Calendar date</span>
+                    <WorldDatePicker cal={cal} value={e.day} onChange={(day) => put(i, { day })} />
+                    <span className="text-ink-500">{dayLabel(cal, e.day)}</span>
+                    <button type="button" className="underline" onClick={() => put(i, { day: null })}>
+                      clear
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
             <textarea className="input min-h-16 font-serif" aria-label="Event text" maxLength={5000} value={e.text} onChange={(x) => put(i, { text: x.target.value })} />
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-1">
@@ -506,13 +534,14 @@ type Draft = {
   note: string;
 };
 
-type EventDraft = { key: string; id?: string; date: string; title: string; text: string; dm_only: boolean };
+type EventDraft = { key: string; id?: string; date: string; day: number | null; title: string; text: string; dm_only: boolean };
 
 let eventKey = 0;
 const eventDraft = (e?: WikiEvent): EventDraft => ({
   key: `e${++eventKey}`,
   id: e?.id,
   date: e?.date ?? "",
+  day: e?.day ?? null,
   title: e?.title ?? "",
   text: e?.edit_text ?? "",
   dm_only: e?.dm_only ?? false,
@@ -567,7 +596,7 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
         hex_ids: d.hex_ids,
         events: d.events
           .filter((e) => e.title.trim())
-          .map((e) => ({ id: e.id, date: e.date, title: e.title, text: e.text, dm_only: e.dm_only })),
+          .map((e) => ({ id: e.id, date: e.date, day: e.day, title: e.title, text: e.text, dm_only: e.dm_only })),
       };
       return page
         ? api.patch<WikiPage>(`/wiki/${page.id}`, { ...payload, base_revision: page.revision, note: d.note })
@@ -679,7 +708,7 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
         <code>[text](https://…)</code>.
       </p>
       {(d.page_type === "timeline" || d.events.length > 0) && (
-        <EventsEditor events={d.events} onChange={(v) => set("events", v)} />
+        <EventsEditor events={d.events} onChange={(v) => set("events", v)} cid={c.id} />
       )}
       <label className="block text-sm">
         DM notes (never shown to players)

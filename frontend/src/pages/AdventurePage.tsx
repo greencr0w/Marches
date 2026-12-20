@@ -4,6 +4,7 @@ import { RewardsPanel } from "../components/Ledger";
 import { SessionWorldPanel } from "../components/SessionWorld";
 import { PollForm, SeriesForm } from "../components/Scheduling";
 import { ListInput, PartySafetyPanel, useTableSafety } from "./SafetyPage";
+import { useWorldCalendar } from "./WorldCalendarPage";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { AdventureStateBadge, Empty, ErrorText, Portrait, SignupBadge } from "../components/ui";
 import { api } from "../lib/api";
@@ -65,6 +66,7 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
             </span>
           ))}
         </div>
+        {a.world_date && <p className="text-sm text-ink-700">In the world: {a.world_date}</p>}
         {a.content_notes.length > 0 && (
           <p className="text-sm text-ink-700">
             <span className="font-semibold">Content notes:</span> {a.content_notes.join(", ")}
@@ -341,9 +343,15 @@ function DmActions({ a, campaign, onEdit }: { a: Adventure; campaign: Campaign; 
 function CompleteForm({ a, onDone }: { a: Adventure; onDone: () => void }) {
   const confirmed = (a.signups ?? []).filter((s) => s.status === "confirmed");
   const [absent, setAbsent] = useState<Set<string>>(new Set());
+  const cal = useWorldCalendar(a.campaign_id).data;
+  const [worldDays, setWorldDays] = useState(0);
   const complete = useAction(
-    () => api.post(`/adventures/${a.id}/complete`, { attendance: Object.fromEntries([...absent].map((id) => [id, "no_show"])) }),
-    [["adventures"]],
+    () =>
+      api.post(`/adventures/${a.id}/complete`, {
+        attendance: Object.fromEntries([...absent].map((id) => [id, "no_show"])),
+        world_days: worldDays,
+      }),
+    [["adventures"], ["world-calendar", a.campaign_id]],
   );
   return (
     <div className="space-y-2 rounded border border-ink-700/20 p-3 text-sm">
@@ -363,6 +371,13 @@ function CompleteForm({ a, onDone }: { a: Adventure; onDone: () => void }) {
           {s.character_name} ({s.user_name})
         </label>
       ))}
+      {cal?.configured && cal.pace === "manual" && (
+        <label className="flex items-center gap-2">
+          In-world days it took
+          <input className="input w-20" type="number" min={0} max={3650} value={worldDays} onChange={(e) => setWorldDays(Math.max(0, +e.target.value))} />
+          <span className="text-ink-500">(moves the world's date on from {cal.today_label})</span>
+        </label>
+      )}
       <button className="btn btn-primary" onClick={() => complete.mutate(undefined, { onSuccess: onDone })}>
         Complete adventure
       </button>

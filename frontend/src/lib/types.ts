@@ -391,6 +391,9 @@ export interface Adventure {
   /** Set when the adventure belongs to a repeating series. */
   series_id?: string | null;
   content_notes: string[];
+  world_day?: number | null;
+  /** The in-world date it happened on, in the campaign's world calendar. */
+  world_date?: string | null;
   /** Content notes that match one of the viewer's own lines. */
   my_line_matches: string[];
 }
@@ -616,6 +619,9 @@ export type WikiPageType = "npc" | "place" | "faction" | "item" | "lore" | "fold
 export interface WikiEvent {
   id: string;
   date: string;
+  /** Exact day in the world calendar, if one was picked. */
+  day?: number | null;
+  day_label?: string | null;
   title: string;
   text: string;
   edit_text: string | null;
@@ -758,6 +764,7 @@ export interface CatchupSession {
   completed_at: string | null;
   party: { character_id: string; name: string; player_name: string | null }[];
   recap_ids: string[];
+  world_date?: string | null;
 }
 
 export interface CatchupHex {
@@ -889,4 +896,19 @@ export interface SafetyReport {
   status: "open" | "resolved";
   response: string;
   resolved_at: string | null;
+}
+
+export interface WorldCalendar {
+  configured: boolean;
+  months: { name: string; days: number }[];
+  weekdays: string[];
+  era: string;
+  first_weekday: number;
+  pace: "real" | "manual";
+  today_day: number | null;
+  today: { year: number; month: number; month_name: string; day: number; weekday: string } | null;
+  today_label: string | null;
+  presets: Record<string, { months: { name: string; days: number }[]; weekdays: string[]; era: string }>;
+  can_edit: boolean;
+  can_advance: boolean;
 }

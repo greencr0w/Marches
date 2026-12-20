@@ -83,6 +83,7 @@ class AdventurePatch(BaseModel):
     vtt_url: str | None = Field(default=None, max_length=500)
     tags: list[str] | None = Field(default=None, max_length=20)
     content_notes: list[str] | None = Field(default=None, max_length=30)
+    world_day: int | None = Field(default=None, ge=0)
     attributes: dict[str, Any] | None = Field(default=None, max_length=50)  # merged; null/"" clears a field
     signup_mode: Literal["auto", "approval"] | None = None
     dm_id: uuid.UUID | None = None
@@ -112,6 +113,8 @@ class CancelIn(BaseModel):
 class CompleteIn(BaseModel):
     # signup id -> attended / no_show. Confirmed signups not listed count as attended.
     attendance: dict[uuid.UUID, Literal["attended", "no_show"]] = Field(default_factory=dict)
+    # How many in-world days the adventure took: moves the world's date on (manual-pace calendars).
+    world_days: int = Field(default=0, ge=0, le=3650)
 
 
 class LogIn(AdventureIn):
@@ -193,6 +196,8 @@ class AdventureOut(BaseModel):
     visible_to_players: bool = True
     series_id: uuid.UUID | None = None
     content_notes: list[str] = []
+    world_day: int | None = None
+    world_date: str | None = None
     # Content notes that match one of the viewer's own lines (see safety).
     my_line_matches: list[str] = []
 

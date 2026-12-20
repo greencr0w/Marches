@@ -64,6 +64,8 @@ from app.modules.maps.models import HexCell, HexMap
 from app.modules.notifications.service import flush_events, notify
 from app.modules.safety.service import my_limits
 from app.modules.users.models import User
+from app.modules.worldcal import calendar as wc
+from app.modules.worldcal.router import advance_after_session
 
 router = APIRouter(tags=["adventures"])
 
@@ -206,6 +208,7 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
             gate_override=a.gate_override if m.is_dm else False,
             visible_to_players=players_can_see(a, gates[a.id]),
             series_id=a.series_id, content_notes=a.content_notes or [],
+            world_day=a.world_day, world_date=wc.label(m.campaign.world_calendar, a.world_day),
             my_line_matches=[n for n in (a.content_notes or []) if n.casefold() in my_lines],
         ))
     return out
@@ -445,6 +448,10 @@ def complete_adventure(adv_id: uuid.UUID, body: CompleteIn, user: CurrentUser, d
             s.status = SignupStatus.withdrawn.value
         s.decided_at = now
     adv.status, adv.completed_at = AdventureStatus.completed.value, now
+    cal = m.campaign.world_calendar
+    if adv.world_day is None:
+        adv.world_day = wc.today(cal, m.campaign.timezone, at=adv.starts_at if cal.get("pace") == "real" else None)
+    advance_after_session(m.campaign, body.world_days)
     audit(db, "adventure.complete", actor_id=user.id, campaign_id=adv.campaign_id, target_type="adventure",
           target_id=adv.id)
     _commit(db, adv)
@@ -489,7 +496,9 @@ def log_past_session(campaign_id: uuid.UUID, body: LogIn, user: CurrentUser, db:
     attrs = check_values(db, campaign_id, body.attributes)
     adv = Adventure(campaign_id=campaign_id, dm_id=body.dm_id or user.id, **data, starts_at=start, attributes=attrs,
                     prerequisites=prereqs, status=AdventureStatus.completed.value, completed_at=start,
-                    published_at=start, announced_at=start)
+                    published_at=start, announced_at=start,
+                    world_day=wc.today(m.campaign.world_calendar, m.campaign.timezone, at=start)
+                    if (m.campaign.world_calendar or {}).get("pace") == "real" else None)
     db.add(adv)
     db.flush()
     for c in chars:

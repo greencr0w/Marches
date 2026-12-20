@@ -71,6 +71,11 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   the DMs see; adventures that touch one of your lines are marked and can be hidden from your list, and
   the DM sees the party's limits (and any clash) on the adventure. Anyone can **raise a concern** with
   the admins, anonymously (no author is stored) or with their name for a reply.
+- **World calendar**: admins describe the world's calendar (months of any length, festival days, week
+  days, an era such as "DR"), starting from a preset. Time passes one world day per real day, or only
+  when a DM moves it on (completing an adventure can add the days it took). The dashboard shows today's
+  in-world date, completed adventures and session summaries are dated in it, and timeline events in the
+  wiki can be pinned to a calendar date and sorted by it.
 - **Rewards ledger**: every change to XP, gold or a custom currency is an entry with a reason,
   an author and (for rewards) the adventure it came from. After a session the DM hands out rewards
   to everyone who attended in one form, with extras per character; levels follow from XP.
@@ -164,7 +169,8 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 9. **Running the table** *(in progress)*: calendar feeds (iCal) for each member, repeating
    adventures, a vote to pick a session time; safety tools (lines and veils, players' private
    limits, content notes on adventures) *(done)*
-10. **A living world**: a world calendar with an in-game date that moves on as sessions are played;
+10. **A living world**: a world calendar with an in-game date that moves on as sessions are played
+    *(done)*;
     factions with reputation per character and party, usable for adventure gating and shop prices;
     downtime activities, crafting and bastions (see step 6)
 11. **Exploring**: random tables for encounters, weather and rumours by terrain or region; a travel

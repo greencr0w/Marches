@@ -118,4 +118,5 @@ const SECTION_TITLES: Record<string, string> = {
   stats: "Statistics",
   members: "Members",
   safety: "Table safety",
+  calendar: "World calendar",
 };

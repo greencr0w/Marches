@@ -47,6 +47,8 @@ class Adventure(IdMixin, TimestampMixin, Base):
     vtt_url: Mapped[str] = mapped_column(String(500), default="")
     tags: Mapped[list[str]] = mapped_column(JSONType, default=list)
     # Content notes ("spiders", "body horror"), so players can choose what they sign up for.
+    # The in-world date it happened on (a day number in the campaign's world calendar).
+    world_day: Mapped[int | None] = mapped_column(Integer)
     content_notes: Mapped[list[str]] = mapped_column(JSONType, default=list, server_default="[]")
     # Values for the campaign's typed adventure fields ({key: value}); see AdventureAttributeDef.
     attributes: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, server_default="{}")

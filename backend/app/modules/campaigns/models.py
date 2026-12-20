@@ -59,6 +59,8 @@ class Campaign(IdMixin, TimestampMixin, Base):
     discord: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
     # Table safety: {"lines": [...], "veils": [...], "tools": "how we pause or skip", "content_notes": [...]}
     safety: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
+    # In-world calendar (see worldcal.calendar): months, weekdays, era, pace, current_day, anchor_real.
+    world_calendar: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
 
     members: Mapped[list["CampaignMember"]] = relationship(back_populates="campaign", cascade="all, delete-orphan")
 

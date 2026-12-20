@@ -42,6 +42,7 @@ from app.modules.maps.models import HexCell, HexMap, Visibility
 from app.modules.users.models import User
 from app.modules.wiki.models import PageVisibility, WikiLink, WikiPage
 from app.modules.wiki.router import visible_filter as wiki_visible
+from app.modules.worldcal import calendar as wc
 
 router = APIRouter(tags=["catch-up"])
 
@@ -151,6 +152,7 @@ def _session_items(db: Session, m: Membership, advs: list[Adventure]) -> list[Se
         SessionItem(
             id=a.id, title=a.title, summary=_excerpt(a.summary, 400), dm_name=users.get(a.dm_id), starts_at=a.starts_at,
             completed_at=a.completed_at, party=party.get(a.id, []), recap_ids=recaps.get(a.id, []),
+            world_date=wc.label(m.campaign.world_calendar, a.world_day),
         )
         for a in advs
     ]

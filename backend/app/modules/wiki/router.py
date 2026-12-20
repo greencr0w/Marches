@@ -27,6 +27,7 @@ from app.modules.wiki.schemas import (
     RevisionOut,
     RevisionSummary,
 )
+from app.modules.worldcal import calendar as wc
 
 router = APIRouter(tags=["wiki"])
 
@@ -151,7 +152,9 @@ def _out(db: Session, p: WikiPage, m: Membership) -> PageOut:
         edit_dm_notes=wl.to_edit(p.dm_notes, names) if m.is_dm else None,
         hex_ids=sorted(hexes, key=str),
         events=[
-            EventOut(id=e["id"], date=e.get("date", ""), title=e.get("title", ""), text=e.get("text", ""),
+            EventOut(id=e["id"], date=e.get("date", ""), day=e.get("day"),
+                     day_label=wc.label(m.campaign.world_calendar, e.get("day")),
+                     title=e.get("title", ""), text=e.get("text", ""),
                      edit_text=wl.to_edit(e.get("text", ""), names) if m.is_dm else None,
                      dm_only=bool(e.get("dm_only")))
             for e in (p.events or []) if m.is_dm or not e.get("dm_only")
@@ -242,7 +245,8 @@ def _clean_events(events: list[dict]) -> list[dict]:
         if eid in seen:
             eid = str(uuid.uuid4())
         seen.add(eid)
-        out.append({"id": eid, "date": e.get("date", ""), "title": e.get("title", ""), "text": e.get("text", ""),
+        out.append({"id": eid, "date": e.get("date", ""), "day": e.get("day"), "title": e.get("title", ""),
+                    "text": e.get("text", ""),
                     "dm_only": bool(e.get("dm_only"))})
     return out
 

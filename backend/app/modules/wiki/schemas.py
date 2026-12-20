@@ -38,6 +38,8 @@ class EventIn(BaseModel):
 
     id: uuid.UUID | None = None
     date: str = Field(default="", max_length=80)
+    # Optional exact date in the world calendar (a day number); the text date is shown if it's empty.
+    day: int | None = Field(default=None, ge=0)
     title: str = Field(min_length=1, max_length=160)
     text: str = Field(default="", max_length=5_000)
     dm_only: bool = False
@@ -51,6 +53,8 @@ class EventIn(BaseModel):
 class EventOut(BaseModel):
     id: uuid.UUID
     date: str
+    day: int | None = None
+    day_label: str | None = None
     title: str
     text: str  # with id tokens; render with the page's refs
     edit_text: str | None  # DMs only
