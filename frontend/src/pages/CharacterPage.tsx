@@ -1,3 +1,4 @@
+import { HandoutsPanel } from "../components/Handouts";
 import { CharacterReputationPanel } from "./FactionsPage";
 import { useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
@@ -110,6 +111,7 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
 
       {x.status !== "retired" && x.status !== "deceased" && <RollsPanel ch={x} />}
       {(isDm || x.owner_id === me.id) && x.status !== "pending" && <CharacterReputationPanel chId={x.id} />}
+      {(isDm || x.owner_id === me.id) && x.status !== "pending" && <HandoutsPanel c={campaign} characterId={x.id} isDm={false} />}
       {x.balances && <LedgerPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />}
       {x.status !== "pending" && x.status !== "rejected" && (
         <InventoryPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />

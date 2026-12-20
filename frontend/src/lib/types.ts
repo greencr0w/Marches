@@ -1009,3 +1009,18 @@ export interface RandomRoll {
   rolled_by: string | null;
   lead_id: string | null;
 }
+
+export interface Handout {
+  id: string;
+  created_at: string;
+  title: string;
+  body: string;
+  image_id: string | null;
+  adventure_id: string | null;
+  adventure_title: string | null;
+  audience: "party" | "characters" | "everyone";
+  character_ids: string[];
+  character_names: string[];
+  released_at: string | null;
+  can_edit: boolean;
+}

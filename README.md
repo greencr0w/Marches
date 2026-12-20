@@ -94,6 +94,9 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   land the viewer can see (players: only explored hexes), going round open water. It gives miles and
   days at a slow, normal or fast pace, with forest and hills slower and roads quicker, and the arrival
   date on the world calendar. DMs can roll encounters and weather for where each day ends.
+- **Handouts**: DMs write letters, maps and pictures on an adventure and give them to the party
+  (whoever is confirmed at the time), to chosen characters, or to everyone. Players see them only
+  once given out, on the adventure and their character page, and the picture can't be fetched before.
 - **Rewards ledger**: every change to XP, gold or a custom currency is an entry with a reason,
   an author and (for rewards) the adventure it came from. After a session the DM hands out rewards
   to everyone who attended in one form, with extras per character; levels follow from XP.
@@ -192,7 +195,7 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
     factions with reputation per character, usable for adventure requirements and shop prices *(done)*;
     downtime activities and crafting *(done)*; bastions *(not started)*
 11. **Exploring**: random tables for encounters, weather and rumours by terrain or region *(done)*; a travel
-    planner over revealed hexes *(done)*; handouts for one session's party; wiki pages and pins known only
+    planner over revealed hexes *(done)*; handouts for one session's party *(done)*; wiki pages and pins known only
     to the characters who found them; wiki page templates
 12. **Reach**: install as a phone app with push notifications, an optional email digest, an
     onboarding checklist for admins and a "how this table works" page for new players

@@ -28,6 +28,7 @@ from app.modules.economy.shops import router as shops_router
 from app.modules.economy.trades import router as trades_router
 from app.modules.export.router import router as export_router
 from app.modules.factions.router import router as factions_router
+from app.modules.handouts.router import router as handouts_router
 from app.modules.hubs.outcomes import router as outcomes_router
 from app.modules.hubs.router import router as hubs_router
 from app.modules.imports.router import router as import_router
@@ -112,7 +113,7 @@ for r in (
     maps_router, sketches_router,
     journal_router, media_router, notifications_router, ledger_router, economy_router, shops_router, trades_router,
     discord_router, bot_router, hubs_router, proposals_router, apikeys_router, outcomes_router, wiki_router, catchup_router, export_router,
-    import_router, stats_router, scheduling_router, safety_router, worldcal_router, factions_router, downtime_router, tables_router,
+    import_router, stats_router, scheduling_router, safety_router, worldcal_router, factions_router, downtime_router, tables_router, handouts_router,
 ):
     api.include_router(r)
 

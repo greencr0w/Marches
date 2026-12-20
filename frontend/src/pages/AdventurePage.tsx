@@ -3,6 +3,7 @@ import { AdventureFieldChips, AdventureFieldInputs } from "../components/Adventu
 import { RewardsPanel } from "../components/Ledger";
 import { SessionWorldPanel } from "../components/SessionWorld";
 import { PollForm, SeriesForm } from "../components/Scheduling";
+import { HandoutsPanel } from "../components/Handouts";
 import { ListInput, PartySafetyPanel, useTableSafety } from "./SafetyPage";
 import { useWorldCalendar } from "./WorldCalendarPage";
 import { AdventureReputationPanel, useFactions } from "./FactionsPage";
@@ -97,6 +98,7 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
       <MySignup a={a} campaign={campaign} />
       <SignupList a={a} />
       <SessionWorldPanel a={a} campaign={campaign} />
+      <HandoutsPanel c={campaign} adventureId={a.id} isDm={a.can_manage} />
       {a.can_manage && a.status === "completed" && <RewardsPanel a={a} campaign={campaign} />}
       {a.can_manage && a.status === "completed" && <AdventureReputationPanel c={campaign} a={a} />}
       {a.can_manage && <PartySafetyPanel advId={a.id} />}
