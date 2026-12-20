@@ -27,6 +27,8 @@ from render import api_error, balance_lines, build_view, parse_custom_id, role_c
 
 log = logging.getLogger("marches.bot")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+# httpx logs every request at INFO: one line every 10 seconds from the outbox poll buries the useful ones.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 API = os.environ.get("MARCHES_API_URL", "http://marches-api:8000/api").rstrip("/")
 TOKEN = os.environ.get("DISCORD_BOT_TOKEN", "")
@@ -322,7 +324,7 @@ class MarchesBot(discord.Client):
             try:
                 await self.apply_roles(p)
             except discord.HTTPException as e:
-                log.warning("Role sync for %s failed: %s", p["discord_id"], e)
+                log.warning("Role sync for member %s in server %s failed: %s", p["discord_id"], p.get("guild_id"), e)
 
     @tasks.loop(minutes=30)
     async def roles_loop(self) -> None:
