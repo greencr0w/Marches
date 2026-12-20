@@ -152,6 +152,25 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 8. **Production release**: security review, load and restore tests, documentation *(in progress:
    Docker Compose quick start and CI are done)*
 
+9. **Running the table** *(in progress)*: calendar feeds (iCal) for each member, repeating
+   adventures, a vote to pick a session time; safety tools (lines and veils, players' private
+   limits, content notes on adventures)
+10. **A living world**: a world calendar with an in-game date that moves on as sessions are played;
+    factions with reputation per character and party, usable for adventure gating and shop prices;
+    downtime activities, crafting and bastions (see step 6)
+11. **Exploring**: random tables for encounters, weather and rumours by terrain or region; a travel
+    planner over revealed hexes; handouts for one session's party; wiki pages and pins known only
+    to the characters who found them; wiki page templates
+12. **Reach**: install as a phone app with push notifications, an optional email digest, an
+    onboarding checklist for admins and a "how this table works" page for new players
+13. **Optional extras**: an AI recap helper (draft recaps and wiki updates from notes or a
+    transcript, for a DM to approve), a Foundry VTT module, an MCP server for AI assistants, more
+    rulesets (D&D 2024, Daggerheart, Pathfinder 2e, Shadowdark), play-by-post threads, and a public
+    recruiting page per campaign
+
+Steps 9 to 13 come from a review of similar tools (Kanka, World Anvil, LegendKeeper, Sesh,
+Archivist, Hexroll and Foundry VTT bridges) in December 2026.
+
 The smaller gaps against other West Marches tools (typed adventure fields, westmarches.games
 import, map symbols, wiki timeline pages, stat and HP rolls, player-proposed adventures, statistics,
 API keys) are done. The westmarches.games import still needs checking against a real export.
