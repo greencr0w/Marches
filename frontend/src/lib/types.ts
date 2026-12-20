@@ -391,6 +391,8 @@ export interface Adventure {
   /** Set when the adventure belongs to a repeating series. */
   series_id?: string | null;
   content_notes: string[];
+  /** Standing needed to sign up. */
+  rep_requirements?: { faction_id: string; min: number; label: string }[];
   world_day?: number | null;
   /** The in-world date it happened on, in the campaign's world calendar. */
   world_date?: string | null;
@@ -710,6 +712,8 @@ export interface Shop {
   is_open: boolean;
   buys_items: boolean;
   sell_rate: number;
+  /** Prices follow the buyer's standing with this faction. */
+  faction_id?: string | null;
   stock: StockLine[];
 }
 
@@ -911,4 +915,25 @@ export interface WorldCalendar {
   presets: Record<string, { months: { name: string; days: number }[]; weekdays: string[]; era: string }>;
   can_edit: boolean;
   can_advance: boolean;
+}
+
+export interface FactionRank {
+  name: string;
+  min: number;
+  price_percent: number;
+}
+
+export interface Faction {
+  id: string;
+  name: string;
+  summary: string;
+  wiki_page_id: string | null;
+  visible: boolean;
+  ranks: FactionRank[];
+  standings: { character_id: string; character_name: string; owner_name: string | null; score: number; rank: string }[];
+}
+
+export interface CharacterReputation {
+  standings: { faction_id: string; faction_name: string; visible: boolean; score: number; rank: string; price_percent: number }[];
+  history: { id: string; created_at: string; faction_id: string; faction_name: string; amount: number; reason: string; adventure_id: string | null; author_name: string | null }[];
 }

@@ -26,6 +26,15 @@ class PrereqOut(BaseModel):
     met: bool
 
 
+class RepRequirement(BaseModel):
+    faction_id: uuid.UUID
+    min: int = Field(ge=-1000, le=1000)
+
+
+class RepRequirementOut(RepRequirement):
+    label: str  # "Friendly with the Lantern Guild"; hidden factions read "someone's favour" for players
+
+
 class AdventureIn(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     summary: str = Field(default="", max_length=20_000)
@@ -40,6 +49,7 @@ class AdventureIn(BaseModel):
     vtt_url: str = Field(default="", max_length=500)
     tags: list[str] = Field(default_factory=list, max_length=20)
     content_notes: list[str] = Field(default_factory=list, max_length=30)
+    rep_requirements: list[RepRequirement] = Field(default_factory=list, max_length=10)
     attributes: dict[str, Any] = Field(default_factory=dict, max_length=50)  # typed campaign fields
     signup_mode: Literal["auto", "approval"] | None = None  # None = campaign default
     dm_id: uuid.UUID | None = None  # admins may assign another DM
@@ -83,6 +93,7 @@ class AdventurePatch(BaseModel):
     vtt_url: str | None = Field(default=None, max_length=500)
     tags: list[str] | None = Field(default=None, max_length=20)
     content_notes: list[str] | None = Field(default=None, max_length=30)
+    rep_requirements: list[RepRequirement] | None = Field(default=None, max_length=10)
     world_day: int | None = Field(default=None, ge=0)
     attributes: dict[str, Any] | None = Field(default=None, max_length=50)  # merged; null/"" clears a field
     signup_mode: Literal["auto", "approval"] | None = None
@@ -196,6 +207,7 @@ class AdventureOut(BaseModel):
     visible_to_players: bool = True
     series_id: uuid.UUID | None = None
     content_notes: list[str] = []
+    rep_requirements: list[RepRequirementOut] = []
     world_day: int | None = None
     world_date: str | None = None
     # Content notes that match one of the viewer's own lines (see safety).

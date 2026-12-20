@@ -5,6 +5,7 @@ import { SessionWorldPanel } from "../components/SessionWorld";
 import { PollForm, SeriesForm } from "../components/Scheduling";
 import { ListInput, PartySafetyPanel, useTableSafety } from "./SafetyPage";
 import { useWorldCalendar } from "./WorldCalendarPage";
+import { AdventureReputationPanel, useFactions } from "./FactionsPage";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { AdventureStateBadge, Empty, ErrorText, Portrait, SignupBadge } from "../components/ui";
 import { api } from "../lib/api";
@@ -66,6 +67,11 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
             </span>
           ))}
         </div>
+        {(a.rep_requirements ?? []).length > 0 && (
+          <p className="text-sm text-ink-700">
+            <span className="font-semibold">Needs:</span> {a.rep_requirements!.map((r) => r.label).join(", ")}
+          </p>
+        )}
         {a.world_date && <p className="text-sm text-ink-700">In the world: {a.world_date}</p>}
         {a.content_notes.length > 0 && (
           <p className="text-sm text-ink-700">
@@ -92,6 +98,7 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
       <SignupList a={a} />
       <SessionWorldPanel a={a} campaign={campaign} />
       {a.can_manage && a.status === "completed" && <RewardsPanel a={a} campaign={campaign} />}
+      {a.can_manage && a.status === "completed" && <AdventureReputationPanel c={campaign} a={a} />}
       {a.can_manage && <PartySafetyPanel advId={a.id} />}
       {a.can_manage && <DmActions a={a} campaign={campaign} onEdit={() => setEditing(true)} />}
     </div>
@@ -410,6 +417,7 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
     vtt_url: existing?.vtt_url ?? "",
     tags: existing?.tags.join(", ") ?? "",
     content_notes: existing?.content_notes ?? ([] as string[]),
+    rep_requirements: (existing?.rep_requirements ?? []).map(({ faction_id, min }) => ({ faction_id, min })),
     signup_mode: existing?.signup_mode ?? (campaign.signup_requires_approval ? "approval" : "auto"),
     dm_id: existing?.dm_id ?? me.id,
     hub_id: existing?.hub_id ?? "",
@@ -417,6 +425,7 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
   });
   // The hub itself is listed among an adventure's gates; only the extra ones are edited here.
   const tableSafety = useTableSafety(campaign.id).data;
+  const factions = useFactions(campaign.id).data ?? [];
   const [prereqs, setPrereqs] = useState<{ kind: PrereqKind; id: string }[]>(
     (existing?.prerequisites ?? []).filter((p) => !(p.kind === "hub" && p.id === existing?.hub_id)).map(({ kind, id }) => ({ kind, id })),
   );
@@ -527,6 +536,46 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
               <span className={lbl}>Tags</span>
               <input className="input" value={f.tags} onChange={set("tags")} placeholder="dungeon, horror" />
             </label>
+          </div>
+        )}
+        {!log && factions.length > 0 && (
+          <div className={field}>
+            <span className={lbl}>Standing needed to sign up</span>
+            {f.rep_requirements.map((r, i) => {
+              const fac = factions.find((x) => x.id === r.faction_id);
+              const put = (v: Partial<typeof r>) => setF({ ...f, rep_requirements: f.rep_requirements.map((x, j) => (j === i ? { ...x, ...v } : x)) });
+              return (
+                <div key={i} className="flex flex-wrap gap-2">
+                  <select className="input" value={r.min} onChange={(e) => put({ min: +e.target.value })}>
+                    {(fac?.ranks ?? []).map((k) => (
+                      <option key={k.min} value={k.min}>
+                        {k.name}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="self-center">with</span>
+                  <select className="input" value={r.faction_id} onChange={(e) => put({ faction_id: e.target.value, min: factions.find((x) => x.id === e.target.value)?.ranks.find((k) => k.min > 0)?.min ?? 0 })}>
+                    {factions.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" className="btn px-2" aria-label="Remove requirement" onClick={() => setF({ ...f, rep_requirements: f.rep_requirements.filter((_, j) => j !== i) })}>
+                    ✕
+                  </button>
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              className="btn text-xs"
+              onClick={() =>
+                setF({ ...f, rep_requirements: [...f.rep_requirements, { faction_id: factions[0].id, min: factions[0].ranks.find((k) => k.min > 0)?.min ?? 0 }] })
+              }
+            >
+              Add a requirement
+            </button>
           </div>
         )}
         {!log && (

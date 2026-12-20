@@ -25,6 +25,7 @@ def copy_of(src: Adventure, **overrides) -> Adventure:
         "level_min": src.level_min, "level_max": src.level_max, "start_hex_id": src.start_hex_id,
         "destination": src.destination, "vtt_url": src.vtt_url, "tags": list(src.tags or []),
         "content_notes": list(src.content_notes or []),
+        "rep_requirements": list(src.rep_requirements or []),
         "attributes": dict(src.attributes or {}), "signup_mode": src.signup_mode,
         "status": AdventureStatus.draft.value, "cloned_from_id": src.id, "hub_id": src.hub_id,
         "prerequisites": list(src.prerequisites or []), "gate_override": src.gate_override,
@@ -232,6 +233,10 @@ def _still_eligible(db: Session, adv: Adventure, s: Signup) -> str | None:
         check_conflict(db, adv, ch.id)
     except HTTPException:
         return "character is booked elsewhere at that time"
+    from app.modules.factions.service import unmet_requirements
+
+    if unmet := unmet_requirements(db, adv.rep_requirements, ch.id):
+        return "character no longer has " + " and ".join(unmet)
     return None
 
 

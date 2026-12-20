@@ -71,6 +71,9 @@ export default function CampaignLayout() {
           <NavLink to={`/c/${cid}/hubs`} className={link}>
             Hubs
           </NavLink>
+          <NavLink to={`/c/${cid}/factions`} className={link}>
+            Factions
+          </NavLink>
           <NavLink to={`/c/${cid}/characters`} className={link}>
             Characters
           </NavLink>
@@ -119,4 +122,5 @@ const SECTION_TITLES: Record<string, string> = {
   members: "Members",
   safety: "Table safety",
   calendar: "World calendar",
+  factions: "Factions",
 };

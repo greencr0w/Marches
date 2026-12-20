@@ -76,6 +76,11 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   when a DM moves it on (completing an adventure can add the days it took). The dashboard shows today's
   in-world date, completed adventures and session summaries are dated in it, and timeline events in the
   wiki can be pinned to a calendar date and sorted by it.
+- **Factions and reputation**: DMs track what guilds, temples and houses think of each character, with
+  named ranks (Hostile to Exalted by default, editable). Standing changes are kept as a history with
+  reasons, can be given to everyone who went on an adventure, and are told to the player. Adventures
+  can **require a standing** to sign up (checked again before a waitlisted player is promoted), and a
+  shop can **price by standing** with its faction. Hidden factions stay DM-only.
 - **Rewards ledger**: every change to XP, gold or a custom currency is an entry with a reason,
   an author and (for rewards) the adventure it came from. After a session the DM hands out rewards
   to everyone who attended in one form, with extras per character; levels follow from XP.
@@ -171,7 +176,7 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
    limits, content notes on adventures) *(done)*
 10. **A living world**: a world calendar with an in-game date that moves on as sessions are played
     *(done)*;
-    factions with reputation per character and party, usable for adventure gating and shop prices;
+    factions with reputation per character, usable for adventure requirements and shop prices *(done)*;
     downtime activities, crafting and bastions (see step 6)
 11. **Exploring**: random tables for encounters, weather and rumours by terrain or region; a travel
     planner over revealed hexes; handouts for one session's party; wiki pages and pins known only

@@ -58,6 +58,7 @@ from app.modules.campaigns.models import CampaignMember, Role
 from app.modules.characters.models import Character, CharacterStatus
 from app.modules.characters.progress import levels
 from app.modules.discord.outbox import enqueue
+from app.modules.factions.service import rep_out, unmet_requirements, validate_reqs
 from app.modules.hubs.gating import evaluate, players_can_see, validate_prereqs, visible_ids
 from app.modules.hubs.models import Hub
 from app.modules.maps.models import HexCell, HexMap
@@ -208,6 +209,7 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
             gate_override=a.gate_override if m.is_dm else False,
             visible_to_players=players_can_see(a, gates[a.id]),
             series_id=a.series_id, content_notes=a.content_notes or [],
+            rep_requirements=rep_out(db, a.rep_requirements, m.is_dm),
             world_day=a.world_day, world_date=wc.label(m.campaign.world_calendar, a.world_day),
             my_line_matches=[n for n in (a.content_notes or []) if n.casefold() in my_lines],
         ))
@@ -326,7 +328,8 @@ def create_adventure(campaign_id: uuid.UUID, body: AdventureIn, user: CurrentUse
     prereqs = validate_prereqs(db, campaign_id, [p.model_dump() for p in body.prerequisites])
     tz = m.campaign.timezone
     data = body.model_dump(exclude={"starts_at_local", "publish", "publish_at_local", "dm_id", "signup_mode",
-                                    "prerequisites", "attributes"})
+                                    "prerequisites", "attributes", "rep_requirements"})
+    data["rep_requirements"] = validate_reqs(db, campaign_id, [r.model_dump() for r in body.rep_requirements])
     attrs = check_values(db, campaign_id, body.attributes, creating=True)
     adv = Adventure(
         campaign_id=campaign_id, dm_id=dm_id, **data, prerequisites=prereqs, attributes=attrs,
@@ -361,6 +364,8 @@ def update_adventure(adv_id: uuid.UUID, body: AdventurePatch, user: CurrentUser,
         _check_hub(db, adv.campaign_id, changes["hub_id"])
     if "prerequisites" in changes:
         changes["prerequisites"] = validate_prereqs(db, adv.campaign_id, changes["prerequisites"] or [])
+    if "rep_requirements" in changes:
+        changes["rep_requirements"] = validate_reqs(db, adv.campaign_id, changes["rep_requirements"] or [])
     if changes.get("gate_override") is None:
         changes.pop("gate_override", None)
     if "attributes" in changes:
@@ -491,7 +496,7 @@ def log_past_session(campaign_id: uuid.UUID, body: LogIn, user: CurrentUser, db:
     _check_hub(db, campaign_id, body.hub_id)
     prereqs = validate_prereqs(db, campaign_id, [p.model_dump() for p in body.prerequisites])
     data = body.model_dump(exclude={"starts_at_local", "publish", "publish_at_local", "dm_id", "signup_mode",
-                                    "character_ids", "prerequisites", "attributes"})
+                                    "character_ids", "prerequisites", "attributes", "rep_requirements"})
     # Past sessions skip "required" so old logs don't need a value nobody recorded.
     attrs = check_values(db, campaign_id, body.attributes)
     adv = Adventure(campaign_id=campaign_id, dm_id=body.dm_id or user.id, **data, starts_at=start, attributes=attrs,
@@ -532,6 +537,8 @@ def sign_up(adv_id: uuid.UUID, body: SignupIn, user: CurrentUser, db: DB) -> Adv
     if not adv.level_min <= level <= adv.level_max:
         raise HTTPException(409, f"This adventure is for levels {adv.level_min}-{adv.level_max}")
     check_conflict(db, adv, ch.id)
+    if unmet := unmet_requirements(db, adv.rep_requirements, ch.id):
+        raise HTTPException(409, f"{ch.name} needs " + " and ".join(unmet))
     s = Signup(adventure_id=adv.id, user_id=user.id, character_id=ch.id, note=body.note, queued_at=utcnow(),
                status=SignupStatus.pending.value)
     db.add(s)

@@ -1,3 +1,4 @@
+import { CharacterReputationPanel } from "./FactionsPage";
 import { useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { InventoryPanel } from "../components/Inventory";
@@ -108,6 +109,7 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
       </section>
 
       {x.status !== "retired" && x.status !== "deceased" && <RollsPanel ch={x} />}
+      {(isDm || x.owner_id === me.id) && x.status !== "pending" && <CharacterReputationPanel chId={x.id} />}
       {x.balances && <LedgerPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />}
       {x.status !== "pending" && x.status !== "rejected" && (
         <InventoryPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />
