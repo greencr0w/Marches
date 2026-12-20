@@ -67,6 +67,9 @@ class Adventure(IdMixin, TimestampMixin, Base):
     gate_override: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # When players were first told it is open (alerts, Discord). Gated adventures wait until unlocked.
     announced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set when this adventure was made by (or started) a repeating series; see scheduling.models.
+    series_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("adventure_series.id", ondelete="SET NULL", use_alter=True), index=True)
 
 
 class Signup(IdMixin, TimestampMixin, Base):

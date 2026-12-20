@@ -59,6 +59,10 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   when a seat opens, first come first served or whoever has played least in the last 30 days.
   DMs see a fairness column (new player, last played, sessions this month), mark attendance when
   the adventure is done, and can check a weekly **availability heatmap**.
+  Every member gets a private **calendar address** (iCal) for Google, Apple or Outlook calendars, with
+  their own adventures or a whole campaign's, kept up to date as times change. DMs can make an adventure
+  **repeat** every one to four weeks (each copy opens for signups a set number of days ahead; dates can
+  be skipped) and ask players **which of a few times suits them** before posting a draft.
   Admins can add **typed adventure fields** (danger level, region...: number, choice, yes/no or
   text, optionally required or DM-only) and players filter the board by them. Players can
   **propose adventures** that others mark interest in and a DM claims and turns into a real one.
@@ -153,7 +157,7 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
    Docker Compose quick start and CI are done)*
 
 9. **Running the table** *(in progress)*: calendar feeds (iCal) for each member, repeating
-   adventures, a vote to pick a session time; safety tools (lines and veils, players' private
+   adventures, a vote to pick a session time *(done)*; safety tools (lines and veils, players' private
    limits, content notes on adventures)
 10. **A living world**: a world calendar with an in-game date that moves on as sessions are played;
     factions with reputation per character and party, usable for adventure gating and shop prices;

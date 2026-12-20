@@ -388,6 +388,8 @@ export interface Adventure {
   prerequisites: Prereq[];
   gate_override: boolean;
   visible_to_players: boolean;
+  /** Set when the adventure belongs to a repeating series. */
+  series_id?: string | null;
 }
 
 export type PrereqKind = "hex" | "hub" | "rumour" | "quest" | "quest_done";
@@ -798,4 +800,59 @@ export interface SessionSummary extends CatchupSession {
 export interface Timeline {
   days: { day: string; sessions: CatchupSession[]; chronicle: CatchupChronicle[] }[];
   next_before: string | null;
+}
+
+export interface CalendarLinks {
+  url: string;
+  campaign_urls: Record<string, string>;
+}
+
+export interface AdventureSeries {
+  id: string;
+  campaign_id: string;
+  dm_id: string | null;
+  title: string;
+  latest_adventure_id: string | null;
+  every_weeks: number;
+  /** 0 = Monday */
+  weekday: number;
+  time_local: string;
+  timezone: string;
+  post_days_before: number;
+  until: string | null;
+  max_occurrences: number | null;
+  created_count: number;
+  skip_dates: string[];
+  paused: boolean;
+  ended: boolean;
+  /** Local start times still to come, e.g. 2026-12-24T19:30. */
+  next_local: string[];
+  can_manage: boolean;
+}
+
+export interface TimePollOption {
+  index: number;
+  at: string;
+  at_local: string;
+  votes: number;
+  voters: string[];
+  /** Members whose usual availability covers this hour. */
+  usually_free: number;
+}
+
+export interface TimePoll {
+  id: string;
+  campaign_id: string;
+  adventure_id: string;
+  title: string;
+  note: string;
+  timezone: string;
+  options: TimePollOption[];
+  closes_at: string | null;
+  voting_open: boolean;
+  status: "open" | "closed" | "cancelled";
+  chosen: number | null;
+  respondents: number;
+  my_choices: number[] | null;
+  can_manage: boolean;
 }

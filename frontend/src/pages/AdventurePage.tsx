@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { AdventureFieldChips, AdventureFieldInputs } from "../components/AdventureFields";
 import { RewardsPanel } from "../components/Ledger";
 import { SessionWorldPanel } from "../components/SessionWorld";
+import { PollForm, SeriesForm } from "../components/Scheduling";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { AdventureStateBadge, Empty, ErrorText, Portrait, SignupBadge } from "../components/ui";
 import { api } from "../lib/api";
@@ -265,6 +266,7 @@ function DmActions({ a, campaign, onEdit }: { a: Adventure; campaign: Campaign; 
   const cancel = useAction((reason: string) => api.post(`/adventures/${a.id}/cancel`, { reason }), inv);
   const clone = useAction(() => api.post<Adventure>(`/adventures/${a.id}/clone`), inv);
   const [completing, setCompleting] = useState(false);
+  const [tool, setTool] = useState<"" | "poll" | "series">("");
   const live = a.status === "draft" || a.status === "open";
 
   return (
@@ -289,6 +291,21 @@ function DmActions({ a, campaign, onEdit }: { a: Adventure; campaign: Campaign; 
         <button className="btn" onClick={() => clone.mutate(undefined, { onSuccess: (x) => nav(`/c/${campaign.id}/adventures/${(x as Adventure).id}`) })}>
           Run it again (clone)
         </button>
+        {a.status === "draft" && (
+          <button className="btn" onClick={() => setTool(tool === "poll" ? "" : "poll")}>
+            Ask players for a time
+          </button>
+        )}
+        {live && a.starts_at && !a.series_id && (
+          <button className="btn" onClick={() => setTool(tool === "series" ? "" : "series")}>
+            Repeat it
+          </button>
+        )}
+        {a.series_id && (
+          <Link className="btn" to={`/c/${campaign.id}/adventures?tab=repeating`}>
+            Repeats: manage dates
+          </Link>
+        )}
         {live && (
           <button
             className="btn btn-danger ml-auto"
@@ -302,6 +319,8 @@ function DmActions({ a, campaign, onEdit }: { a: Adventure; campaign: Campaign; 
         )}
       </div>
       {completing && <CompleteForm a={a} onDone={() => setCompleting(false)} />}
+      {tool === "poll" && <PollForm a={a} onDone={() => setTool("")} />}
+      {tool === "series" && <SeriesForm a={a} onDone={() => setTool("")} />}
       <ErrorText error={publish.error ?? cancel.error ?? clone.error} />
     </section>
   );

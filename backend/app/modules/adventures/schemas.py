@@ -189,6 +189,7 @@ class AdventureOut(BaseModel):
     prerequisites: list[PrereqOut] = Field(default_factory=list)
     gate_override: bool = False
     visible_to_players: bool = True
+    series_id: uuid.UUID | None = None
 
 
 class AvailabilityIn(BaseModel):

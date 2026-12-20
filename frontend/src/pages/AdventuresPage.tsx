@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { AdventureFieldChips, AdventureFieldFilters, fieldFilters } from "../components/AdventureFields";
 import { ProposalsView } from "../components/Proposals";
+import { CalendarPanel, PollsView, SeriesView, usePolls } from "../components/Scheduling";
 import { AdventureStateBadge, Empty, SignupBadge } from "../components/ui";
 import { type AdventureFilter, useAdventureFields, useAdventures, useMembers } from "../lib/queries";
 import { sessionTime } from "../lib/time";
@@ -14,7 +15,9 @@ export default function AdventuresPage() {
   const [ff, setFf] = useState<Record<string, string>>({});
   const fields = useAdventureFields(c.id).data ?? [];
   const [params, setParams] = useSearchParams();
-  const proposals = params.get("tab") === "proposals";
+  const tab = params.get("tab") ?? "";
+  const proposals = tab !== "";
+  const openPolls = usePolls(c.id).data?.length ?? 0;
   const advs = useAdventures(c.id, { ...f, attr: fieldFilters(fields, ff) });
   const dms = (useMembers(c.id).data ?? []).filter((m) => m.role !== "player");
   const tags = [...new Set((advs.data ?? []).flatMap((a) => a.tags))].sort();
@@ -34,12 +37,22 @@ export default function AdventuresPage() {
             {w === "upcoming" ? "Upcoming" : "Past"}
           </button>
         ))}
-        <button
-          className={`btn ${proposals ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`}
-          onClick={() => setParams({ tab: "proposals" })}
-        >
-          Proposals
-        </button>
+        {(
+          [
+            ["proposals", "Proposals"],
+            ["polls", openPolls ? `Time polls (${openPolls})` : "Time polls"],
+            ...(isDm ? [["repeating", "Repeating"]] : []),
+            ["calendar", "Calendar"],
+          ] as [string, string][]
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            className={`btn ${tab === k ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`}
+            onClick={() => setParams({ tab: k })}
+          >
+            {label}
+          </button>
+        ))}
         <Link className="btn" to={`/c/${c.id}/availability`}>
           Availability
         </Link>
@@ -55,8 +68,14 @@ export default function AdventuresPage() {
           </>
         )}
       </div>
-      {proposals ? (
+      {tab === "proposals" ? (
         <ProposalsView c={c} />
+      ) : tab === "polls" ? (
+        <PollsView c={c} />
+      ) : tab === "repeating" ? (
+        <SeriesView c={c} />
+      ) : tab === "calendar" ? (
+        <CalendarPanel c={c} />
       ) : (
       <>
       <div className="flex flex-wrap gap-2 text-sm">

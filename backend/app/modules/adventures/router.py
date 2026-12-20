@@ -43,6 +43,7 @@ from app.modules.adventures.service import (
     announce_open,
     check_conflict,
     confirmed_count,
+    copy_of,
     counts,
     fairness,
     fill_seats,
@@ -202,6 +203,7 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
             if m.is_dm else [],
             gate_override=a.gate_override if m.is_dm else False,
             visible_to_players=players_can_see(a, gates[a.id]),
+            series_id=a.series_id,
         ))
     return out
 
@@ -447,15 +449,7 @@ def complete_adventure(adv_id: uuid.UUID, body: CompleteIn, user: CurrentUser, d
 def clone_adventure(adv_id: uuid.UUID, user: CurrentUser, db: DB) -> AdventureOut:
     src, m = _load(db, adv_id, user)
     require(m, Role.dm)
-    copy = Adventure(
-        campaign_id=src.campaign_id, dm_id=user.id, title=src.title, summary=src.summary,
-        duration_minutes=src.duration_minutes, min_players=src.min_players, max_players=src.max_players,
-        level_min=src.level_min, level_max=src.level_max, start_hex_id=src.start_hex_id,
-        destination=src.destination, vtt_url=src.vtt_url, tags=list(src.tags or []),
-        attributes=dict(src.attributes or {}), signup_mode=src.signup_mode,
-        status=AdventureStatus.draft.value, cloned_from_id=src.id, hub_id=src.hub_id,
-        prerequisites=list(src.prerequisites or []), gate_override=src.gate_override,
-    )
+    copy = copy_of(src, dm_id=user.id, status=AdventureStatus.draft.value)
     db.add(copy)
     db.flush()
     audit(db, "adventure.clone", actor_id=user.id, campaign_id=src.campaign_id, target_type="adventure",

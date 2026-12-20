@@ -17,6 +17,21 @@ from app.modules.notifications.service import flush_events, notify
 FAIRNESS_WINDOW = timedelta(days=30)
 
 
+def copy_of(src: Adventure, **overrides) -> Adventure:
+    """A new adventure with the same details as src (no time, signups or Discord posts)."""
+    fields = {
+        "campaign_id": src.campaign_id, "dm_id": src.dm_id, "title": src.title, "summary": src.summary,
+        "duration_minutes": src.duration_minutes, "min_players": src.min_players, "max_players": src.max_players,
+        "level_min": src.level_min, "level_max": src.level_max, "start_hex_id": src.start_hex_id,
+        "destination": src.destination, "vtt_url": src.vtt_url, "tags": list(src.tags or []),
+        "attributes": dict(src.attributes or {}), "signup_mode": src.signup_mode,
+        "status": AdventureStatus.draft.value, "cloned_from_id": src.id, "hub_id": src.hub_id,
+        "prerequisites": list(src.prerequisites or []), "gate_override": src.gate_override,
+    }
+    fields.update(overrides)
+    return Adventure(**fields)
+
+
 def parse_local(value: str, tz: str) -> datetime:
     try:
         naive = datetime.fromisoformat(value)
@@ -76,7 +91,11 @@ def publish_due(db: Session, campaign_id: uuid.UUID | None = None) -> list[Adven
     from app.modules.hubs.gating import announce_unlocked
 
     unlocked = announce_unlocked(db, campaign_id)
-    if due or unlocked or db.dirty:
+    from app.modules.scheduling.service import run_series
+
+    made = run_series(db, campaign_id)
+    due = due + made
+    if due or unlocked or db.dirty or db.new:
         db.commit()
         flush_events(db)
     return due
