@@ -8,6 +8,7 @@ import { TileFeaturesSvg } from "../art/TileFeatures";
 import HexMap, { type HexMapControls } from "../components/HexMap";
 import PictureMap from "../components/PictureMap";
 import { ErrorText } from "../components/ui";
+import { HexRoll } from "../components/RandomTables";
 import { api } from "../lib/api";
 import { type Axial, axialToOffset, floodFill, key, line, offsetToAxial, parseHexLabel } from "../lib/hex";
 import { useAction, useJournal, useMapView, useMaps, useSketches, useTiles, useWikiPages } from "../lib/queries";
@@ -1487,6 +1488,8 @@ function HexInspector(props: {
           <ErrorText error={save.error} />
         </div>
       )}
+
+      {dm && view.map.kind === "hex" && <HexRoll cid={cid} mapId={mapId} q={at.q} r={at.r} />}
 
       {markers.length > 0 && (
         <ul className="space-y-2">

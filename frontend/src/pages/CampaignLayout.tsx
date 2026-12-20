@@ -89,6 +89,11 @@ export default function CampaignLayout() {
           <NavLink to={`/c/${cid}/wiki`} className={link}>
             Wiki
           </NavLink>
+          {c.my_role !== "player" && (
+            <NavLink to={`/c/${cid}/tables`} className={link}>
+              Tables
+            </NavLink>
+          )}
           <NavLink to={`/c/${cid}/stats`} className={link}>
             Stats
           </NavLink>
@@ -123,4 +128,5 @@ const SECTION_TITLES: Record<string, string> = {
   safety: "Table safety",
   calendar: "World calendar",
   factions: "Factions",
+  tables: "Random tables",
 };

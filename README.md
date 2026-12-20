@@ -85,6 +85,11 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   recipes with a coin cost, items used up, and items or coins they give. Players spend downtime from
   the Market; activities either happen at once or wait for a DM, who can write what happened and add
   something extra. Everything moves in one economy entry that a DM can reverse.
+- **Random tables** (DMs only): encounters, weather, rumours or anything else, rolled by weight. Entries
+  can roll dice (`{2d6} wolves`) and other tables (`[[Merchant wares]]`), and a table can have a chance
+  that nothing happens. Limit a table to some terrain or to the area round a hub, then "Roll for this
+  hex" on the map rolls the ones that fit. Every roll is logged, and a rolled rumour becomes a secret
+  rumour lead in one click.
 - **Rewards ledger**: every change to XP, gold or a custom currency is an entry with a reason,
   an author and (for rewards) the adventure it came from. After a session the DM hands out rewards
   to everyone who attended in one form, with extras per character; levels follow from XP.
@@ -182,7 +187,7 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
     *(done)*;
     factions with reputation per character, usable for adventure requirements and shop prices *(done)*;
     downtime activities and crafting *(done)*; bastions *(not started)*
-11. **Exploring**: random tables for encounters, weather and rumours by terrain or region; a travel
+11. **Exploring**: random tables for encounters, weather and rumours by terrain or region *(done)*; a travel
     planner over revealed hexes; handouts for one session's party; wiki pages and pins known only
     to the characters who found them; wiki page templates
 12. **Reach**: install as a phone app with push notifications, an optional email digest, an

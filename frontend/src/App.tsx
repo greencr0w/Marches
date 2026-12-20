@@ -21,6 +21,7 @@ const MarketPage = lazy(() => import("./pages/MarketPage"));
 const MembersPage = lazy(() => import("./pages/MembersPage"));
 const StatsPage = lazy(() => import("./pages/StatsPage"));
 const SafetyPage = lazy(() => import("./pages/SafetyPage"));
+const TablesPage = lazy(() => import("./pages/TablesPage"));
 const WorldCalendarPage = lazy(() => import("./pages/WorldCalendarPage"));
 const FactionsPage = lazy(() => import("./pages/FactionsPage"));
 const catchup = () => import("./pages/CatchupPages");
@@ -74,6 +75,14 @@ export default function App() {
         <Route path="characters/:charId" element={<CharacterPage />} />
         <Route path="journal" element={<JournalPage />} />
         <Route path="market" element={<MarketPage />} />
+        <Route
+          path="tables"
+          element={
+            <RequireDm>
+              <TablesPage />
+            </RequireDm>
+          }
+        />
         <Route path="downtime" element={<Navigate to="../market?tab=downtime" replace />} />
         <Route path="wiki" element={<WikiIndex />} />
         <Route

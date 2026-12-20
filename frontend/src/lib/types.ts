@@ -974,3 +974,38 @@ export interface DowntimeRequest {
   can_decide: boolean;
   can_withdraw: boolean;
 }
+
+export type RandomTableKind = "encounter" | "weather" | "rumour" | "other";
+
+export interface RandomTableEntry {
+  text: string;
+  weight: number;
+}
+
+export interface RandomTable {
+  id: string;
+  name: string;
+  kind: RandomTableKind;
+  description: string;
+  chance: number;
+  entries: RandomTableEntry[];
+  terrains: string[];
+  hub_id: string | null;
+  hub_name: string | null;
+  hub_radius: number;
+}
+
+export interface RandomRoll {
+  id: string;
+  created_at: string;
+  table_id: string | null;
+  table_name: string;
+  kind: RandomTableKind;
+  result: string;
+  map_id: string | null;
+  q: number | null;
+  r: number | null;
+  hex_label: string | null;
+  rolled_by: string | null;
+  lead_id: string | null;
+}

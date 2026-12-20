@@ -41,6 +41,7 @@ from app.modules.proposals.router import router as proposals_router
 from app.modules.safety.router import router as safety_router
 from app.modules.scheduling.router import router as scheduling_router
 from app.modules.stats.router import router as stats_router
+from app.modules.tables.router import router as tables_router
 from app.modules.users.router import router as auth_router
 from app.modules.wiki.router import router as wiki_router
 from app.modules.worldcal.router import router as worldcal_router
@@ -111,7 +112,7 @@ for r in (
     maps_router, sketches_router,
     journal_router, media_router, notifications_router, ledger_router, economy_router, shops_router, trades_router,
     discord_router, bot_router, hubs_router, proposals_router, apikeys_router, outcomes_router, wiki_router, catchup_router, export_router,
-    import_router, stats_router, scheduling_router, safety_router, worldcal_router, factions_router, downtime_router,
+    import_router, stats_router, scheduling_router, safety_router, worldcal_router, factions_router, downtime_router, tables_router,
 ):
     api.include_router(r)
 
