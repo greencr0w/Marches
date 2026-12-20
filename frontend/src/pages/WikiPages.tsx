@@ -1,3 +1,4 @@
+import { KnownByPicker } from "../components/KnownBy";
 import { WorldDatePicker, useWorldCalendar } from "./WorldCalendarPage";
 import { dayLabel } from "../lib/worldcal";
 import { useMemo, useState } from "react";
@@ -37,6 +38,7 @@ const VIS: [WikiVisibility, string, string][] = [
   ["draft", "Draft", "Only you can see it until you publish it."],
   ["dm", "DM only", "DMs and admins only. Players never see it, its title or links to it."],
   ["players", "Players", "Everyone in the campaign. The DM notes box stays hidden from players."],
+  ["known", "Some characters", "Only the characters who found or heard of it, and DMs. Links to it read as plain text to everyone else."],
 ];
 
 export function TypeBadge({ t }: { t: WikiPageType }) {
@@ -45,6 +47,7 @@ export function TypeBadge({ t }: { t: WikiPageType }) {
 
 export function VisBadge({ v }: { v: WikiVisibility }) {
   if (v === "players") return null;
+  if (v === "known") return <span className="badge bg-moss-600 text-parchment-50">Known to some</span>;
   return v === "dm" ? (
     <span className="badge bg-ink-900 text-parchment-50">DM only</span>
   ) : (
@@ -243,6 +246,7 @@ export function WikiView() {
           <h1 className="text-3xl font-bold">{p.title}</h1>
           <TypeBadge t={p.page_type} />
           <VisBadge v={p.visibility} />
+          {p.visibility === "known" && p.known_by_names.length > 0 && <span className="text-sm text-ink-500">Known to {p.known_by_names.join(", ")}</span>}
           {p.category && (
             <Link className="text-sm text-ink-500 underline" to={`/c/${c.id}/wiki?category=${encodeURIComponent(p.category)}`}>
               {p.category}
@@ -531,6 +535,7 @@ type Draft = {
   dm_notes: string;
   hex_ids: string[];
   events: EventDraft[];
+  known_by: string[];
   note: string;
 };
 
@@ -560,6 +565,7 @@ function draftFrom(p: WikiPage | undefined, params: URLSearchParams): Draft {
     dm_notes: p?.edit_dm_notes ?? "",
     hex_ids: p?.hex_ids ?? [],
     events: (p?.events ?? []).map(eventDraft),
+    known_by: p?.known_by ?? [],
     note: "",
   };
 }
@@ -597,6 +603,7 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
         events: d.events
           .filter((e) => e.title.trim())
           .map((e) => ({ id: e.id, date: e.date, day: e.day, title: e.title, text: e.text, dm_only: e.dm_only })),
+        known_by: d.known_by,
       };
       return page
         ? api.patch<WikiPage>(`/wiki/${page.id}`, { ...payload, base_revision: page.revision, note: d.note })
@@ -663,6 +670,7 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
             ))}
           </div>
           <p className="text-xs text-ink-500">{VIS.find(([v]) => v === d.visibility)![2]}</p>
+          {d.visibility === "known" && <KnownByPicker cid={c.id} value={d.known_by} onChange={(ids) => set("known_by", ids)} />}
         </fieldset>
       </div>
       <label className="block text-sm">

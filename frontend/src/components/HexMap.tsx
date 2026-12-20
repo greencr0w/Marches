@@ -479,7 +479,7 @@ export default function HexMap(props: Props) {
           return (
             <g key={m.id} transform={`translate(${x},${y - SIZE * 0.15})`} pointerEvents="none">
               <title>{m.label}</title>
-              <MarkerBadge m={m} r={15} ink={INK} hidden={m.visibility !== "revealed"} hiddenInk={SELECT} />
+              <MarkerBadge m={m} r={15} ink={INK} hidden={dmView && m.visibility !== "revealed"} hiddenInk={SELECT} />
             </g>
           );
         })}

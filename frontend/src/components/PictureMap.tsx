@@ -135,7 +135,7 @@ export default function PictureMap({ map, markers, selected, onPin, onPlace }: P
       {map.image_id && <image href={mediaUrl(map.image_id)} width={W} height={H} preserveAspectRatio="none" />}
       <rect width={W} height={H} fill="none" style={{ stroke: "color-mix(in oklab, var(--th-t900) 45%, transparent)" }} strokeWidth={2 * s} />
       {markers.map((m) => {
-        const hidden = m.visibility !== "revealed";
+        const hidden = m.visibility === "unknown" || m.visibility === "dm_only"; // "known" pins look normal: the players who get them know where they are
         const pr = PIN * markerLook(m).scale;
         return (
           <g key={m.id} transform={`translate(${(m.x ?? 0) * W},${(m.y ?? 0) * H}) scale(${s})`} pointerEvents="none">

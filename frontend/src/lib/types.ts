@@ -1,5 +1,7 @@
 export type Role = "player" | "dm" | "admin";
 export type Visibility = "unknown" | "revealed" | "dm_only";
+/** Markers can also be known only to some characters. */
+export type MarkerVisibility = Visibility | "known";
 
 export interface User {
   id: string;
@@ -105,7 +107,10 @@ export interface Marker {
   symbol: string | null;
   label: string;
   description: string;
-  visibility: Visibility;
+  visibility: MarkerVisibility;
+  /** "known" markers, for DMs: who knows where it is. */
+  known_by?: string[];
+  known_by_names?: string[];
   /** Links are null when the viewer couldn't open what they point at. */
   link_map_id: string | null;
   link_map_name: string | null;
@@ -629,7 +634,7 @@ export interface WikiEvent {
   edit_text: string | null;
   dm_only: boolean;
 }
-export type WikiVisibility = "draft" | "dm" | "players";
+export type WikiVisibility = "draft" | "dm" | "players" | "known";
 
 export interface WikiSummary {
   id: string;
@@ -666,6 +671,9 @@ export interface WikiPage extends WikiSummary {
   created_at: string;
   unresolved: string[];
   can_edit: boolean;
+  /** "known" pages: who knows (players get only their own characters). */
+  known_by: string[];
+  known_by_names: string[];
 }
 
 export interface WikiRevisionSummary {

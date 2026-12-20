@@ -7,6 +7,8 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from app.modules.maps.symbols import SYMBOL_KIND
 
 VisibilityT = Literal["unknown", "revealed", "dm_only"]
+# Markers can also be known only to some characters.
+MarkerVisT = Literal["unknown", "revealed", "dm_only", "known"]
 
 
 class MapIn(BaseModel):
@@ -145,7 +147,8 @@ class MarkerIn(BaseModel):
     symbol: SymbolT = None
     label: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=10000)
-    visibility: VisibilityT = "unknown"
+    visibility: MarkerVisT = "unknown"
+    known_by: list[uuid.UUID] = Field(default_factory=list, max_length=200)
     link_map_id: uuid.UUID | None = None
     link_entry_id: uuid.UUID | None = None
     link_page_id: uuid.UUID | None = None
@@ -156,7 +159,8 @@ class MarkerPatch(BaseModel):
     symbol: SymbolT = None
     label: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=10000)
-    visibility: VisibilityT | None = None
+    visibility: MarkerVisT | None = None
+    known_by: list[uuid.UUID] | None = Field(default=None, max_length=200)
     # Moving a marker, e.g. the party's position after a session.
     q: int | None = None
     r: int | None = None
@@ -179,7 +183,9 @@ class MarkerOut(BaseModel):
     symbol: str | None = None
     label: str
     description: str
-    visibility: VisibilityT
+    visibility: MarkerVisT
+    known_by: list[uuid.UUID] = []  # "known" markers, DMs only
+    known_by_names: list[str] = []
     link_map_id: uuid.UUID | None = None
     link_map_name: str | None = None
     link_entry_id: uuid.UUID | None = None

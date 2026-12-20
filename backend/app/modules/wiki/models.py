@@ -23,6 +23,7 @@ class PageVisibility(enum.StrEnum):
     draft = "draft"  # only its author sees it, until published
     dm = "dm"  # DMs and admins only
     players = "players"  # every campaign member (the DM-notes box stays hidden)
+    known = "known"  # DMs, and players whose characters are in WikiPageKnowledge for it
 
 
 class WikiPage(IdMixin, TimestampMixin, Base):
@@ -86,3 +87,13 @@ class WikiRevision(IdMixin, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     note: Mapped[str] = mapped_column(String(200), default="")
     snapshot: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+
+
+class WikiPageKnowledge(Base):
+    """A character who knows about a "known" page: what they found, heard or were told."""
+
+    __tablename__ = "wiki_page_knowledge"
+
+    page_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("wiki_pages.id", ondelete="CASCADE"), primary_key=True)
+    character_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True,
+                                                    index=True)

@@ -13,6 +13,7 @@ class Visibility(enum.StrEnum):
     unknown = "unknown"  # placed by a DM, fogged for players until revealed
     revealed = "revealed"  # players can see it
     dm_only = "dm_only"  # DM layer only; bulk reveals skip it
+    known = "known"  # markers only: shown to the characters in MarkerKnowledge, whatever the hex
 
 
 class HexMap(IdMixin, TimestampMixin, Base):
@@ -137,3 +138,13 @@ class MapSketch(IdMixin, TimestampMixin, Base):
     review_note: Mapped[str] = mapped_column(Text, default="")
     reviewed_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MarkerKnowledge(Base):
+    """A character who knows where a "known" marker is (a treasure map, a rumour of a ruin)."""
+
+    __tablename__ = "marker_knowledge"
+
+    marker_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("map_markers.id", ondelete="CASCADE"), primary_key=True)
+    character_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True,
+                                                    index=True)

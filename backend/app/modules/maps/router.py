@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import or_, select, tuple_
+from sqlalchemy import and_, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -10,9 +10,10 @@ from app.core.db import utcnow
 from app.core.deps import DB, CurrentUser, Membership, get_membership, require
 from app.core.events import publish
 from app.modules.campaigns.models import Role
+from app.modules.characters.models import Character
 from app.modules.journals.models import EntryKind, EntryStatus, JournalEntry
 from app.modules.maps.hexgrid import in_bounds
-from app.modules.maps.models import HexCell, HexMap, MapMarker, TileDefinition, Visibility
+from app.modules.maps.models import HexCell, HexMap, MapMarker, MarkerKnowledge, TileDefinition, Visibility
 from app.modules.maps.schemas import (
     CellBatchIn,
     CellIn,
@@ -33,6 +34,7 @@ from app.modules.maps.schemas import (
 from app.modules.maps.symbols import SYMBOL_KIND
 from app.modules.media.models import MediaFile
 from app.modules.media.router import image_size
+from app.modules.wiki.knowledge import known_by, known_to_me, set_known, tell
 
 router = APIRouter(tags=["maps"])
 
@@ -150,13 +152,14 @@ def get_map(map_id: uuid.UUID, user: CurrentUser, db: DB, as_player: bool = Fals
     mq = select(MapMarker).where(MapMarker.map_id == map_id)
     if not dm:
         cq = cq.where(HexCell.visibility == Visibility.revealed.value)
-        mq = mq.where(MapMarker.visibility == Visibility.revealed.value)
+        mq = mq.where(or_(MapMarker.visibility == Visibility.revealed.value, _known_marker(m.user.id)))
     cells = list(db.scalars(cq))
     markers = list(db.scalars(mq))
     if not dm and hm.kind == "hex":
-        # A revealed marker on a hex players can't see would give the hex away.
+        # A revealed marker on a hex players can't see would give the hex away. A marker their
+        # character knows about shows anyway: knowing where it is is the point.
         seen = {(c.q, c.r) for c in cells}
-        markers = [mk for mk in markers if (mk.q, mk.r) in seen]
+        markers = [mk for mk in markers if (mk.q, mk.r) in seen or mk.visibility == Visibility.known.value]
     return MapView(
         map=_summaries(db, [hm], dm)[0],
         is_dm_view=dm,
@@ -327,10 +330,13 @@ def _markers_out(db: Session, markers: list[MapMarker], mem: Membership, dm: boo
             q = q.where(JournalEntry.kind.in_([EntryKind.recollection.value, EntryKind.official.value]),
                         JournalEntry.status == EntryStatus.approved.value)
         entries = dict(db.execute(q).all())
+    knowers = known_by(db, MarkerKnowledge, MarkerKnowledge.marker_id,
+                       [mk.id for mk in markers if mk.visibility == Visibility.known.value]) if dm else {}
     out = []
     for mk in markers:
         o = MarkerOut(id=mk.id, q=mk.q, r=mk.r, x=mk.x, y=mk.y, kind=mk.kind, symbol=mk.symbol, label=mk.label,
-                      description=mk.description, visibility=mk.visibility)
+                      description=mk.description, visibility=mk.visibility,
+                      known_by=[c.id for c in knowers.get(mk.id, [])], known_by_names=[c.name for c in knowers.get(mk.id, [])])
         if mk.link_map_id in maps:
             o.link_map_id, o.link_map_name = mk.link_map_id, maps[mk.link_map_id]
         if mk.link_entry_id in entries:
@@ -372,6 +378,20 @@ def _place_marker(db: Session, hm: HexMap, mk: MapMarker) -> None:
             raise HTTPException(422, "Unknown wiki page to link to")
 
 
+def _known_marker(user_id: uuid.UUID):
+    return and_(MapMarker.visibility == Visibility.known.value,
+                MapMarker.id.in_(known_to_me(MarkerKnowledge, MarkerKnowledge.marker_id, user_id)))
+
+
+def _set_marker_known(db: Session, hm: HexMap, mk: MapMarker, ids: list[uuid.UUID], tell_all: bool = False) -> None:
+    added = set_known(db, MarkerKnowledge, "marker_id", mk.id, hm.campaign_id, ids)
+    if tell_all:
+        added = list(db.scalars(select(Character).where(Character.id.in_(ids)))) if ids else []
+    if mk.visibility == Visibility.known.value and added:
+        where = f"/c/{hm.campaign_id}/map?map={hm.id}" + (f"&at={mk.q},{mk.r}" if hm.kind == "hex" else f"&pin={mk.id}")
+        tell(db, hm.campaign_id, added, f"{mk.label} on {hm.name}", where)
+
+
 @router.get("/campaigns/{campaign_id}/markers", response_model=list[MarkerPlace])
 def markers_linking_to(campaign_id: uuid.UUID, page: uuid.UUID, user: CurrentUser, db: DB) -> list[MarkerPlace]:
     """Markers and pins that link to a wiki page, for that page's "On the map" list. Players get
@@ -395,8 +415,9 @@ def markers_linking_to(campaign_id: uuid.UUID, page: uuid.UUID, user: CurrentUse
             HexCell.map_id == MapMarker.map_id, HexCell.q == MapMarker.q, HexCell.r == MapMarker.r,
             HexCell.visibility == Visibility.revealed.value,
         ).exists()
-        q = q.where(HexMap.visible_to_players.is_(True), MapMarker.visibility == Visibility.revealed.value,
-                    or_(HexMap.kind == "image", revealed_hex))
+        q = q.where(HexMap.visible_to_players.is_(True), or_(
+            and_(MapMarker.visibility == Visibility.revealed.value, or_(HexMap.kind == "image", revealed_hex)),
+            _known_marker(m.user.id)))
     return [
         MarkerPlace(id=mk.id, label=mk.label, kind=mk.kind, symbol=mk.symbol, map_id=hm.id, map_name=hm.name,
                     map_kind=hm.kind, q=mk.q, r=mk.r)
@@ -408,10 +429,11 @@ def markers_linking_to(campaign_id: uuid.UUID, page: uuid.UUID, user: CurrentUse
 def create_marker(map_id: uuid.UUID, body: MarkerIn, user: CurrentUser, db: DB) -> MarkerOut:
     hm, m = _load_map(db, map_id, user)
     require(m, Role.dm)
-    mk = MapMarker(map_id=map_id, **body.model_dump())
+    mk = MapMarker(map_id=map_id, **body.model_dump(exclude={"known_by"}))
     _place_marker(db, hm, mk)
     db.add(mk)
     db.flush()
+    _set_marker_known(db, hm, mk, body.known_by)
     audit(db, "map.marker.create", actor_id=user.id, campaign_id=hm.campaign_id, target_type="marker",
           target_id=mk.id)
     db.commit()
@@ -432,11 +454,17 @@ def _load_marker(db: Session, marker_id: uuid.UUID, user) -> tuple[MapMarker, He
 def update_marker(marker_id: uuid.UUID, body: MarkerPatch, user: CurrentUser, db: DB) -> MarkerOut:
     mk, hm, m = _load_marker(db, marker_id, user)
     changes = body.model_dump(exclude_unset=True)
+    known = changes.pop("known_by", None)
     if "kind" in changes and "symbol" not in changes and mk.symbol and SYMBOL_KIND[mk.symbol] != changes["kind"]:
         changes["symbol"] = None  # a new kind with no symbol: drop the old kind's symbol
     for k, v in changes.items():
         setattr(mk, k, v)
     _place_marker(db, hm, mk)
+    if known is not None:
+        _set_marker_known(db, hm, mk, known)
+    elif changes.get("visibility") == Visibility.known.value:
+        _set_marker_known(db, hm, mk, [c.id for c in known_by(db, MarkerKnowledge, MarkerKnowledge.marker_id,
+                                                                [mk.id])[mk.id]], tell_all=True)
     audit(db, "map.marker.update", actor_id=user.id, campaign_id=hm.campaign_id, target_type="marker",
           target_id=mk.id, fields=sorted(changes))
     db.commit()
