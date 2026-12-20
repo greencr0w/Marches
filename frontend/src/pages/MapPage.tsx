@@ -9,6 +9,7 @@ import HexMap, { type HexMapControls } from "../components/HexMap";
 import PictureMap from "../components/PictureMap";
 import { ErrorText } from "../components/ui";
 import { HexRoll } from "../components/RandomTables";
+import { TravelPanel, type Trip, tripClick, useTripRoute } from "../components/Travel";
 import { api } from "../lib/api";
 import { type Axial, axialToOffset, floodFill, key, line, offsetToAxial, parseHexLabel } from "../lib/hex";
 import { useAction, useJournal, useMapView, useMaps, useSketches, useTiles, useWikiPages } from "../lib/queries";
@@ -40,6 +41,8 @@ export default function MapPage() {
   // A route or suspected site being drawn (player cartography).
   const [drawing, setDrawing] = useState<Draft | null>(null);
   const [drawHint, setDrawHint] = useState("");
+  // A journey being planned: start and destination hexes.
+  const [trip, setTrip] = useState<Trip | null>(null);
   // Picture maps: the selected pin, and where a new or moved pin is being placed.
   const [pin, setPin] = useState<string | null>(params.get("pin"));
   const [placing, setPlacing] = useState<{ id?: string } | null>(null);
@@ -80,6 +83,7 @@ export default function MapPage() {
     }
     return [...byKey.values()];
   }, [serverCells, pending]);
+  const tripRoute = useTripRoute(trip, cells, tileMap);
   const cellAt = useCallback(
     (q: number, r: number) => {
       const k = key(q, r);
@@ -217,6 +221,11 @@ export default function MapPage() {
   const dmView = !!view.data?.is_dm_view;
   const onHexClick = (a: Axial, { shift }: { shift: boolean }) => {
     const k = key(a.q, a.r);
+    if (trip && !drawing) {
+      setTrip(tripClick(trip, a));
+      setSelected(new Set([k]));
+      return;
+    }
     if (drawing) {
       // Players draw only on what they have explored; the server checks this too.
       if (!dmView && !cellAt(a.q, a.r)) {
@@ -383,7 +392,7 @@ export default function MapPage() {
           describe={describe}
           controls={mapControls}
           sketches={sketches.data}
-          draft={drawing}
+          draft={drawing ?? (tripRoute.route ? { kind: "route", points: tripRoute.route.hexes } : null)}
           closeUps={closeUpHexes}
         />
         <div className="absolute top-2 left-2 flex flex-wrap gap-2 text-xs">
@@ -515,6 +524,7 @@ export default function MapPage() {
             onOpenMap={openMap}
           />
         )}
+        <TravelPanel cid={c.id} map={v.map} dm={dmView} trip={trip} setTrip={setTrip} cells={cells} tiles={tileMap} />
         {!selAxial && !dmView && !drawing && <p className="text-sm text-ink-500">Tap a hex to see what is known about it.</p>}
         <Cartography
           mapId={v.map.id}
