@@ -40,11 +40,11 @@ def clean(engine):
         # DELETE, not TRUNCATE ... CASCADE, which would also wipe the built-in tiles.
         for table in ("session_outcomes", "catchup_marks", "wiki_links", "wiki_revisions", "wiki_pages", "hub_dms", "leads", "hubs",
                       "journal_links", "journal_entries", "map_markers", "hex_cells", "maps",
-                      "discord_outbox", "trade_lines", "trades", "inventory_entries", "loot_entries", "loot_tables",
-                      "economy_txns", "shop_stock", "shops", "items", "ledger_entries", "currencies", "signups",
-                      "proposal_interest", "adventure_proposals", "adventures", "availability", "notifications",
+                      "discord_outbox", "wiki_templates", "wiki_page_knowledge", "marker_knowledge", "handout_recipients", "handouts", "random_rolls", "random_tables", "downtime_requests", "downtime_activities", "tradesmen", "trade_lines", "trades", "inventory_entries", "loot_entries", "loot_tables",
+                      "economy_txns", "shop_stock", "shops", "factions", "items", "ledger_entries", "currencies", "signups",
+                      "proposal_interest", "adventure_proposals", "adventures", "adventure_series", "availability", "notifications",
                       "character_sheet_imports", "character_rolls", "characters", "character_attribute_defs", "audit_logs",
-                      "api_keys", "campaign_members"):
+                      "api_keys", "safety_reports", "reputation_entries", "time_poll_votes", "time_polls", "calendar_feeds", "campaign_members"):
             conn.execute(text(f"DELETE FROM {table}"))
         conn.execute(text("DELETE FROM tile_definitions WHERE campaign_id IS NOT NULL"))
         for table in ("media_files", "campaigns", "users"):

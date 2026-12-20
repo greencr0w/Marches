@@ -1,4 +1,8 @@
-import { useMemo, useState } from "react";
+import { KnownByPicker } from "../components/KnownBy";
+import { SaveAsTemplate, TemplateList, TemplatePicker, useWikiTemplates } from "../components/WikiTemplates";
+import { WorldDatePicker, useWorldCalendar } from "./WorldCalendarPage";
+import { dayLabel } from "../lib/worldcal";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import WikiText from "../components/WikiText";
 import { Empty, ErrorText } from "../components/ui";
@@ -18,7 +22,7 @@ import {
   useWikiRevisions,
 } from "../lib/queries";
 import { fmtDateTime } from "../lib/time";
-import type { Campaign, WikiEvent, WikiPage, WikiPageType, WikiRevision, WikiSummary, WikiVisibility } from "../lib/types";
+import type { Campaign, WikiEvent, WikiPage, WikiPageType, WikiRevision, WikiSummary, WikiTemplate, WikiVisibility } from "../lib/types";
 
 export const PAGE_TYPES: [WikiPageType, string][] = [
   ["npc", "NPC"],
@@ -35,6 +39,7 @@ const VIS: [WikiVisibility, string, string][] = [
   ["draft", "Draft", "Only you can see it until you publish it."],
   ["dm", "DM only", "DMs and admins only. Players never see it, its title or links to it."],
   ["players", "Players", "Everyone in the campaign. The DM notes box stays hidden from players."],
+  ["known", "Some characters", "Only the characters who found or heard of it, and DMs. Links to it read as plain text to everyone else."],
 ];
 
 export function TypeBadge({ t }: { t: WikiPageType }) {
@@ -43,6 +48,7 @@ export function TypeBadge({ t }: { t: WikiPageType }) {
 
 export function VisBadge({ v }: { v: WikiVisibility }) {
   if (v === "players") return null;
+  if (v === "known") return <span className="badge bg-moss-600 text-parchment-50">Known to some</span>;
   return v === "dm" ? (
     <span className="badge bg-ink-900 text-parchment-50">DM only</span>
   ) : (
@@ -147,6 +153,7 @@ export function WikiIndex() {
           </Link>
         )}
       </div>
+      {isDm && <TemplateList cid={c.id} />}
       <div className="flex flex-wrap items-center gap-1 text-sm">
         <button className={`btn ${!type ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`} onClick={() => set("type", "")}>
           All
@@ -241,6 +248,7 @@ export function WikiView() {
           <h1 className="text-3xl font-bold">{p.title}</h1>
           <TypeBadge t={p.page_type} />
           <VisBadge v={p.visibility} />
+          {p.visibility === "known" && p.known_by_names.length > 0 && <span className="text-sm text-ink-500">Known to {p.known_by_names.join(", ")}</span>}
           {p.category && (
             <Link className="text-sm text-ink-500 underline" to={`/c/${c.id}/wiki?category=${encodeURIComponent(p.category)}`}>
               {p.category}
@@ -285,6 +293,7 @@ export function WikiView() {
             <Link className="btn" to={`/c/${c.id}/wiki/${p.id}/history`}>
               History
             </Link>
+            <SaveAsTemplate cid={c.id} p={p} />
             {p.page_type === "folder" && (
               <Link className="btn" to={`/c/${c.id}/wiki/new?parent=${p.id}`}>
                 New page here
@@ -374,7 +383,7 @@ function TimelineEvents({ page, cid, isDm }: { page: WikiPage; cid: string; isDm
             aria-hidden
             className={`absolute top-1.5 -left-[1.72rem] h-3 w-3 rounded-full border-2 border-ink-700 ${e.dm_only ? "bg-ink-900" : "bg-parchment-50"}`}
           />
-          {e.date && <p className="text-sm font-semibold tracking-wide text-moss-700 uppercase">{e.date}</p>}
+          {(e.day_label || e.date) && <p className="text-sm font-semibold tracking-wide text-moss-700 uppercase">{e.day_label || e.date}</p>}
           <h3 className="flex flex-wrap items-center gap-2 text-lg font-bold">
             {e.title}
             {e.dm_only && <span className="badge bg-ink-900 text-parchment-50">DM only</span>}
@@ -397,7 +406,10 @@ function SideList({ title, children }: { title: string; children: React.ReactNod
 
 // ------------------------------------------------------------------ editor
 
-function EventsEditor({ events, onChange }: { events: EventDraft[]; onChange: (v: EventDraft[]) => void }) {
+function EventsEditor({ events, onChange, cid }: { events: EventDraft[]; onChange: (v: EventDraft[]) => void; cid: string }) {
+  const cal = useWorldCalendar(cid).data;
+  const sortByDay = () =>
+    onChange([...events].sort((a, b) => (a.day ?? Number.MAX_SAFE_INTEGER) - (b.day ?? Number.MAX_SAFE_INTEGER)));
   const put = (i: number, patch: Partial<EventDraft>) => onChange(events.map((e, j) => (j === i ? { ...e, ...patch } : e)));
   const move = (i: number, by: number) => {
     const next = [...events];
@@ -413,6 +425,11 @@ function EventsEditor({ events, onChange }: { events: EventDraft[]; onChange: (v
         Events show in this order. Dates are free text in your world's calendar, such as “Spring, 1203 DR” or “Year of the
         Wolf”. Event text takes the same <code>[[links]]</code> as the page text. DM-only events are never shown to players.
       </p>
+      {cal?.configured && events.some((e) => e.day !== null) && (
+        <button type="button" className="btn text-xs" onClick={sortByDay}>
+          Sort by calendar date
+        </button>
+      )}
       {events.length === 0 && <p className="text-ink-500 italic">No events yet.</p>}
       <ol className="space-y-2">
         {events.map((e, i) => (
@@ -421,6 +438,24 @@ function EventsEditor({ events, onChange }: { events: EventDraft[]; onChange: (v
               <input className="input" aria-label="Date" placeholder="Date, e.g. Spring 1203" maxLength={80} value={e.date} onChange={(x) => put(i, { date: x.target.value })} />
               <input className="input" aria-label="Event title" placeholder="What happened" maxLength={160} value={e.title} onChange={(x) => put(i, { title: x.target.value })} />
             </div>
+            {cal?.configured && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {e.day === null ? (
+                  <button type="button" className="btn text-xs" onClick={() => put(i, { day: cal.today_day ?? 0 })}>
+                    Pick a calendar date
+                  </button>
+                ) : (
+                  <>
+                    <span>Calendar date</span>
+                    <WorldDatePicker cal={cal} value={e.day} onChange={(day) => put(i, { day })} />
+                    <span className="text-ink-500">{dayLabel(cal, e.day)}</span>
+                    <button type="button" className="underline" onClick={() => put(i, { day: null })}>
+                      clear
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
             <textarea className="input min-h-16 font-serif" aria-label="Event text" maxLength={5000} value={e.text} onChange={(x) => put(i, { text: x.target.value })} />
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-1">
@@ -503,16 +538,18 @@ type Draft = {
   dm_notes: string;
   hex_ids: string[];
   events: EventDraft[];
+  known_by: string[];
   note: string;
 };
 
-type EventDraft = { key: string; id?: string; date: string; title: string; text: string; dm_only: boolean };
+type EventDraft = { key: string; id?: string; date: string; day: number | null; title: string; text: string; dm_only: boolean };
 
 let eventKey = 0;
 const eventDraft = (e?: WikiEvent): EventDraft => ({
   key: `e${++eventKey}`,
   id: e?.id,
   date: e?.date ?? "",
+  day: e?.day ?? null,
   title: e?.title ?? "",
   text: e?.edit_text ?? "",
   dm_only: e?.dm_only ?? false,
@@ -531,6 +568,7 @@ function draftFrom(p: WikiPage | undefined, params: URLSearchParams): Draft {
     dm_notes: p?.edit_dm_notes ?? "",
     hex_ids: p?.hex_ids ?? [],
     events: (p?.events ?? []).map(eventDraft),
+    known_by: p?.known_by ?? [],
     note: "",
   };
 }
@@ -550,6 +588,28 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
   const all = useWikiPages(c.id);
   const categories = useWikiCategories(c.id);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
+  const applyTemplate = (t: WikiTemplate) =>
+    setD((x) => ({
+      ...x,
+      page_type: t.page_type,
+      category: t.category || x.category,
+      summary: t.summary || x.summary,
+      attributes: Object.entries(t.attributes),
+      body: t.body,
+      dm_notes: t.dm_notes,
+    }));
+  // Arriving from a template's link (?template=<id>): fill the form once it has loaded.
+  const fromLink = params.get("template");
+  const templates = useWikiTemplates(c.id, !page && !!fromLink);
+  const applied = useRef(false);
+  useEffect(() => {
+    const t = templates.data?.find((x) => x.id === fromLink);
+    if (t && !applied.current) {
+      applied.current = true;
+      applyTemplate(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [templates.data, fromLink]);
   const hexNames = new Map((page?.refs ?? []).filter((r) => r.type === "hex").map((r) => [r.id, r.name]));
 
   const save = useAction(
@@ -567,7 +627,8 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
         hex_ids: d.hex_ids,
         events: d.events
           .filter((e) => e.title.trim())
-          .map((e) => ({ id: e.id, date: e.date, title: e.title, text: e.text, dm_only: e.dm_only })),
+          .map((e) => ({ id: e.id, date: e.date, day: e.day, title: e.title, text: e.text, dm_only: e.dm_only })),
+        known_by: d.known_by,
       };
       return page
         ? api.patch<WikiPage>(`/wiki/${page.id}`, { ...payload, base_revision: page.revision, note: d.note })
@@ -585,6 +646,7 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
       }}
     >
       <h1 className="text-2xl font-bold">{page ? `Edit “${page.title}”` : "New wiki page"}</h1>
+      {!page && <TemplatePicker cid={c.id} onPick={applyTemplate} />}
       <div className="grid gap-2 sm:grid-cols-[1fr_10rem_12rem]">
         <label className="text-sm">
           Title
@@ -634,6 +696,7 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
             ))}
           </div>
           <p className="text-xs text-ink-500">{VIS.find(([v]) => v === d.visibility)![2]}</p>
+          {d.visibility === "known" && <KnownByPicker cid={c.id} value={d.known_by} onChange={(ids) => set("known_by", ids)} />}
         </fieldset>
       </div>
       <label className="block text-sm">
@@ -679,7 +742,7 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
         <code>[text](https://…)</code>.
       </p>
       {(d.page_type === "timeline" || d.events.length > 0) && (
-        <EventsEditor events={d.events} onChange={(v) => set("events", v)} />
+        <EventsEditor events={d.events} onChange={(v) => set("events", v)} cid={c.id} />
       )}
       <label className="block text-sm">
         DM notes (never shown to players)

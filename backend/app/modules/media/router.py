@@ -101,6 +101,10 @@ def _check_quota(db, campaign_id: uuid.UUID, user_id: uuid.UUID, size: int) -> N
                                  "Ask an admin to remove unused images.")
 
 
+async def save_upload(db, campaign_id: uuid.UUID, user_id: uuid.UUID, file: UploadFile, kind: str) -> MediaFile:
+    return await _save_image(db, campaign_id, user_id, file, kind)
+
+
 async def _save_image(db, campaign_id: uuid.UUID, user_id: uuid.UUID, file: UploadFile, kind: str) -> MediaFile:
     limit = get_settings().max_upload_mb * 1024 * 1024
     data = await file.read(limit + 1)
@@ -180,6 +184,12 @@ def _map_image_public(db, mf: MediaFile) -> bool:
         HexMap.image_id == mf.id, HexMap.visible_to_players.is_(True)).limit(1)) is not None
 
 
+def _handout_image_public(db, mf: MediaFile, user) -> bool:
+    from app.modules.handouts.router import can_see_image
+
+    return can_see_image(db, mf, user)
+
+
 @router.get("/media/{media_id}")
 def get_media(media_id: uuid.UUID, user: CurrentUser, db: DB) -> FileResponse:
     mf = db.get(MediaFile, media_id)
@@ -190,6 +200,7 @@ def get_media(media_id: uuid.UUID, user: CurrentUser, db: DB) -> FileResponse:
         mf.visibility == "dm"
         or (mf.kind == "tile" and not _tile_image_public(db, mf))
         or (mf.kind == "map" and not _map_image_public(db, mf))
+        or (mf.kind == "handout" and not _handout_image_public(db, mf, user))
     ):
         raise HTTPException(404, "Not found")
     path = (_root() / mf.path).resolve()

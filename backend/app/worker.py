@@ -8,6 +8,7 @@ from app.core.heartbeat import beat
 celery_app = Celery("marches", broker=get_settings().redis_url, backend=None)
 celery_app.conf.update(task_ignore_result=True, timezone="UTC", broker_connection_retry_on_startup=True)
 celery_app.conf.beat_schedule = {
+    # Also creates the next adventure of each repeating series when its posting time arrives.
     "publish-scheduled-adventures": {"task": "marches.publish_due", "schedule": 60.0},
     "currency-resets": {"task": "marches.currency_resets", "schedule": 15 * 60.0},
     "adventure-reminders": {"task": "marches.reminders", "schedule": 60.0},

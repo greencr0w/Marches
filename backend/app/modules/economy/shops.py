@@ -73,7 +73,8 @@ def shops_out(db: Session, shops: list[Shop]) -> list[ShopOut]:
         stock.sort(key=lambda x: (x.item.category, x.item.name))
         out.append(ShopOut(id=s.id, name=s.name, description=s.description, keeper=s.keeper, hub_id=s.hub_id,
                            hub_name=hubs.get(s.hub_id) if s.hub_id else None, visible=s.visible,
-                           is_open=s.is_open, buys_items=s.buys_items, sell_rate=s.sell_rate, stock=stock))
+                           is_open=s.is_open, buys_items=s.buys_items, sell_rate=s.sell_rate,
+                           faction_id=s.faction_id, stock=stock))
     return out
 
 
@@ -84,6 +85,15 @@ def _players_see(db: Session, s: Shop) -> bool:
         return True
     hub = db.get(Hub, s.hub_id)
     return hub is None or hub.discovered_at is not None
+
+
+def _check_faction(db: Session, campaign_id: uuid.UUID, faction_id: uuid.UUID | None) -> None:
+    from app.modules.factions.models import Faction
+
+    if faction_id is not None and db.scalar(
+        select(Faction.id).where(Faction.id == faction_id, Faction.campaign_id == campaign_id)
+    ) is None:
+        raise HTTPException(422, "Unknown faction")
 
 
 def _check_hub(db: Session, campaign_id: uuid.UUID, hub_id: uuid.UUID | None) -> None:
@@ -134,6 +144,7 @@ def get_shop(shop_id: uuid.UUID, user: CurrentUser, db: DB) -> ShopOut:
 def create_shop(campaign_id: uuid.UUID, body: ShopIn, user: CurrentUser, db: DB) -> ShopOut:
     require(get_membership(db, campaign_id, user), Role.dm)
     _check_hub(db, campaign_id, body.hub_id)
+    _check_faction(db, campaign_id, body.faction_id)
     s = Shop(campaign_id=campaign_id, **body.model_dump())
     db.add(s)
     db.flush()
@@ -149,6 +160,7 @@ def update_shop(shop_id: uuid.UUID, body: ShopPatch, user: CurrentUser, db: DB) 
     s, _ = load_shop(db, shop_id, user, dm=True)
     changes = body.model_dump(exclude_unset=True)
     _check_hub(db, s.campaign_id, changes.get("hub_id"))
+    _check_faction(db, s.campaign_id, changes.get("faction_id"))
     for k, v in changes.items():
         setattr(s, k, v)
     audit(db, "shop.update", actor_id=user.id, campaign_id=s.campaign_id, target_type="shop", target_id=s.id,
@@ -261,7 +273,10 @@ def buy(shop_id: uuid.UUID, body: BuyIn, user: CurrentUser, db: DB) -> TxnOut:
     item = db.get(Item, line.item_id)
     curs = cur_map(db, shop.campaign_id)
     cur = next(x for x in curs.values() if x.id == line.currency_id)
-    total = line.price * body.quantity
+    from app.modules.factions.service import price_percent
+
+    pct = price_percent(db, shop.faction_id, c.id)
+    total = -(-line.price * body.quantity * pct // 100)  # rounded up
     text = summary([(item.name, body.quantity)], {cur.key: total})
     txn = EconomyTxn(campaign_id=shop.campaign_id, kind=TxnKind.purchase.value, character_id=c.id,
                      author_id=user.id, shop_id=shop.id, request_id=body.request_id,

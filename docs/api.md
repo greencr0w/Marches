@@ -44,3 +44,11 @@ curl -X POST -H "Authorization: Bearer mk_…" -H "Content-Type: application/jso
 
 The full, typed list of endpoints is the OpenAPI document at `/api/docs`, which the server shows
 when `API_DOCS=true` is set in `.env`.
+
+## Calendar feeds
+
+`GET /api/me/calendar` (signed in, not with an API key) returns the member's private iCal addresses:
+`url` (adventures they're signed up for or running, in every campaign) and `campaign_urls` (every
+adventure they can see, per campaign). The addresses need no sign-in, so `POST /api/me/calendar/reset`
+replaces them. Drafts are never included; cancelled adventures stay with `STATUS:CANCELLED` so
+calendars remove them.

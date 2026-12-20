@@ -23,6 +23,7 @@ const KIND: Record<LedgerEntry["kind"], string> = {
   sale: "Sale",
   trade: "Trade",
   loot: "Loot",
+  downtime: "Downtime",
 };
 
 /** Balances, history, transfers and DM adjustments for one character. Owner and DMs only. */

@@ -26,6 +26,15 @@ class PrereqOut(BaseModel):
     met: bool
 
 
+class RepRequirement(BaseModel):
+    faction_id: uuid.UUID
+    min: int = Field(ge=-1000, le=1000)
+
+
+class RepRequirementOut(RepRequirement):
+    label: str  # "Friendly with the Lantern Guild"; hidden factions read "someone's favour" for players
+
+
 class AdventureIn(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     summary: str = Field(default="", max_length=20_000)
@@ -39,6 +48,8 @@ class AdventureIn(BaseModel):
     destination: str = Field(default="", max_length=160)
     vtt_url: str = Field(default="", max_length=500)
     tags: list[str] = Field(default_factory=list, max_length=20)
+    content_notes: list[str] = Field(default_factory=list, max_length=30)
+    rep_requirements: list[RepRequirement] = Field(default_factory=list, max_length=10)
     attributes: dict[str, Any] = Field(default_factory=dict, max_length=50)  # typed campaign fields
     signup_mode: Literal["auto", "approval"] | None = None  # None = campaign default
     dm_id: uuid.UUID | None = None  # admins may assign another DM
@@ -52,7 +63,7 @@ class AdventureIn(BaseModel):
 
     _vtt = field_validator("vtt_url")(_https)
 
-    @field_validator("tags")
+    @field_validator("tags", "content_notes")
     @classmethod
     def _tags(cls, v: list[str]) -> list[str]:
         return sorted({t.strip()[:40] for t in v if t.strip()})
@@ -81,6 +92,9 @@ class AdventurePatch(BaseModel):
     destination: str | None = Field(default=None, max_length=160)
     vtt_url: str | None = Field(default=None, max_length=500)
     tags: list[str] | None = Field(default=None, max_length=20)
+    content_notes: list[str] | None = Field(default=None, max_length=30)
+    rep_requirements: list[RepRequirement] | None = Field(default=None, max_length=10)
+    world_day: int | None = Field(default=None, ge=0)
     attributes: dict[str, Any] | None = Field(default=None, max_length=50)  # merged; null/"" clears a field
     signup_mode: Literal["auto", "approval"] | None = None
     dm_id: uuid.UUID | None = None
@@ -93,7 +107,7 @@ class AdventurePatch(BaseModel):
     def _vtt(cls, v: str | None) -> str | None:
         return None if v is None else _https(v)
 
-    @field_validator("tags")
+    @field_validator("tags", "content_notes")
     @classmethod
     def _tags(cls, v: list[str] | None) -> list[str] | None:
         return None if v is None else sorted({t.strip()[:40] for t in v if t.strip()})
@@ -110,6 +124,8 @@ class CancelIn(BaseModel):
 class CompleteIn(BaseModel):
     # signup id -> attended / no_show. Confirmed signups not listed count as attended.
     attendance: dict[uuid.UUID, Literal["attended", "no_show"]] = Field(default_factory=dict)
+    # How many in-world days the adventure took: moves the world's date on (manual-pace calendars).
+    world_days: int = Field(default=0, ge=0, le=3650)
 
 
 class LogIn(AdventureIn):
@@ -189,6 +205,13 @@ class AdventureOut(BaseModel):
     prerequisites: list[PrereqOut] = Field(default_factory=list)
     gate_override: bool = False
     visible_to_players: bool = True
+    series_id: uuid.UUID | None = None
+    content_notes: list[str] = []
+    rep_requirements: list[RepRequirementOut] = []
+    world_day: int | None = None
+    world_date: str | None = None
+    # Content notes that match one of the viewer's own lines (see safety).
+    my_line_matches: list[str] = []
 
 
 class AvailabilityIn(BaseModel):

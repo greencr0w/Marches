@@ -137,6 +137,7 @@ export interface AdventureFilter {
   dm_id?: string;
   q?: string;
   hub_id?: string;
+  avoid_my_lines?: boolean;
 }
 
 export const useAdventures = (cid: string, f: AdventureFilter = {}) =>

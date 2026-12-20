@@ -71,6 +71,9 @@ export default function CampaignLayout() {
           <NavLink to={`/c/${cid}/hubs`} className={link}>
             Hubs
           </NavLink>
+          <NavLink to={`/c/${cid}/factions`} className={link}>
+            Factions
+          </NavLink>
           <NavLink to={`/c/${cid}/characters`} className={link}>
             Characters
           </NavLink>
@@ -86,8 +89,16 @@ export default function CampaignLayout() {
           <NavLink to={`/c/${cid}/wiki`} className={link}>
             Wiki
           </NavLink>
+          {c.my_role !== "player" && (
+            <NavLink to={`/c/${cid}/tables`} className={link}>
+              Tables
+            </NavLink>
+          )}
           <NavLink to={`/c/${cid}/stats`} className={link}>
             Stats
+          </NavLink>
+          <NavLink to={`/c/${cid}/safety`} className={link}>
+            Safety
           </NavLink>
           <NavLink to={`/c/${cid}/members`} className={link}>
             {c.my_role === "admin" ? "Administration" : "Members"}
@@ -114,4 +125,8 @@ const SECTION_TITLES: Record<string, string> = {
   catchup: "Catch up",
   stats: "Statistics",
   members: "Members",
+  safety: "Table safety",
+  calendar: "World calendar",
+  factions: "Factions",
+  tables: "Random tables",
 };

@@ -40,6 +40,7 @@ class SessionItem(BaseModel):
     completed_at: datetime | None
     party: list[PartyMember]
     recap_ids: list[uuid.UUID]
+    world_date: str | None = None  # in the campaign's world calendar
 
 
 class SessionSummary(SessionItem):

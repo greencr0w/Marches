@@ -47,6 +47,7 @@ class TxnKind(enum.StrEnum):
     sale = "sale"
     trade = "trade"
     reversal = "reversal"  # undoes another transaction
+    downtime = "downtime"  # a downtime activity or crafting: costs paid, results handed out
 
 
 class EconomyTxn(IdMixin, Base):
@@ -126,6 +127,8 @@ class Shop(IdMixin, TimestampMixin, Base):
     buys_items: Mapped[bool] = mapped_column(Boolean, default=True)
     # What the shop pays for an item, as a percentage of its price here (or of its listed value).
     sell_rate: Mapped[int] = mapped_column(Integer, default=50)
+    # Prices follow the buyer's standing with this faction (its rank's price_percent).
+    faction_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("factions.id", ondelete="SET NULL"))
 
 
 class ShopStock(IdMixin, Base):

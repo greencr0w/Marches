@@ -1,3 +1,6 @@
+import { LocationPicker } from "../components/Downtime";
+import { HandoutsPanel } from "../components/Handouts";
+import { CharacterReputationPanel } from "./FactionsPage";
 import { useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { InventoryPanel } from "../components/Inventory";
@@ -108,6 +111,14 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
       </section>
 
       {x.status !== "retired" && x.status !== "deceased" && <RollsPanel ch={x} />}
+      {(isDm || x.owner_id === me.id) && x.status === "active" && (
+        <section className="card">
+          <LocationPicker c={campaign} ch={x} />
+        </section>
+      )}
+      {!(isDm || x.owner_id === me.id) && x.location_hub_name && <p className="text-sm text-ink-500">Staying in {x.location_hub_name}.</p>}
+      {(isDm || x.owner_id === me.id) && x.status !== "pending" && <CharacterReputationPanel chId={x.id} />}
+      {(isDm || x.owner_id === me.id) && x.status !== "pending" && <HandoutsPanel c={campaign} characterId={x.id} isDm={false} />}
       {x.balances && <LedgerPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />}
       {x.status !== "pending" && x.status !== "rejected" && (
         <InventoryPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />

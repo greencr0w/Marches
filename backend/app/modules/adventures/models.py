@@ -46,6 +46,12 @@ class Adventure(IdMixin, TimestampMixin, Base):
     destination: Mapped[str] = mapped_column(String(160), default="")
     vtt_url: Mapped[str] = mapped_column(String(500), default="")
     tags: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    # Content notes ("spiders", "body horror"), so players can choose what they sign up for.
+    # The in-world date it happened on (a day number in the campaign's world calendar).
+    world_day: Mapped[int | None] = mapped_column(Integer)
+    # Reputation needed to sign up: [{"faction_id": "<uuid>", "min": 10}]; see factions.
+    rep_requirements: Mapped[list[dict]] = mapped_column(JSONType, default=list, server_default="[]")
+    content_notes: Mapped[list[str]] = mapped_column(JSONType, default=list, server_default="[]")
     # Values for the campaign's typed adventure fields ({key: value}); see AdventureAttributeDef.
     attributes: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, server_default="{}")
     status: Mapped[str] = mapped_column(String(20), default=AdventureStatus.draft.value, index=True)
@@ -67,6 +73,9 @@ class Adventure(IdMixin, TimestampMixin, Base):
     gate_override: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # When players were first told it is open (alerts, Discord). Gated adventures wait until unlocked.
     announced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set when this adventure was made by (or started) a repeating series; see scheduling.models.
+    series_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("adventure_series.id", ondelete="SET NULL", use_alter=True), index=True)
 
 
 class Signup(IdMixin, TimestampMixin, Base):

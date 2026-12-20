@@ -42,6 +42,7 @@ class EntryKind(enum.StrEnum):
     sale = "sale"  # sold to a shop
     trade = "trade"  # player-to-player trade
     loot = "loot"  # handed out with items from a loot table
+    downtime = "downtime"  # spent or earned on a downtime activity
 
 
 class LedgerEntry(IdMixin, Base):

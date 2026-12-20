@@ -8,13 +8,17 @@ import { TileFeaturesSvg } from "../art/TileFeatures";
 import HexMap, { type HexMapControls } from "../components/HexMap";
 import PictureMap from "../components/PictureMap";
 import { ErrorText } from "../components/ui";
+import { KnownByPicker } from "../components/KnownBy";
+import { HexRoll } from "../components/RandomTables";
+import { TravelPanel, type Trip, tripClick, useTripRoute } from "../components/Travel";
 import { api } from "../lib/api";
 import { type Axial, axialToOffset, floodFill, key, line, offsetToAxial, parseHexLabel } from "../lib/hex";
 import { useAction, useJournal, useMapView, useMaps, useSketches, useTiles, useWikiPages } from "../lib/queries";
-import type { Campaign, Cell, MapSummary, MapView, Marker, Sketch, Tile, Visibility } from "../lib/types";
+import type { Campaign, Cell, MapSummary, MapView, Marker, MarkerVisibility, Sketch, Tile, Visibility } from "../lib/types";
 
 type Mode = "paint" | "fill" | "place" | "select";
 const VIS_LABEL: Record<Visibility, string> = { unknown: "Fogged", revealed: "Revealed", dm_only: "DM only" };
+const MARKER_VIS_LABEL: Record<MarkerVisibility, string> = { ...VIS_LABEL, known: "Known to some" };
 const ERASER = "__erase__";
 const UNDO_DEPTH = 50;
 
@@ -39,6 +43,8 @@ export default function MapPage() {
   // A route or suspected site being drawn (player cartography).
   const [drawing, setDrawing] = useState<Draft | null>(null);
   const [drawHint, setDrawHint] = useState("");
+  // A journey being planned: start and destination hexes.
+  const [trip, setTrip] = useState<Trip | null>(null);
   // Picture maps: the selected pin, and where a new or moved pin is being placed.
   const [pin, setPin] = useState<string | null>(params.get("pin"));
   const [placing, setPlacing] = useState<{ id?: string } | null>(null);
@@ -79,6 +85,7 @@ export default function MapPage() {
     }
     return [...byKey.values()];
   }, [serverCells, pending]);
+  const tripRoute = useTripRoute(trip, cells, tileMap);
   const cellAt = useCallback(
     (q: number, r: number) => {
       const k = key(q, r);
@@ -216,6 +223,11 @@ export default function MapPage() {
   const dmView = !!view.data?.is_dm_view;
   const onHexClick = (a: Axial, { shift }: { shift: boolean }) => {
     const k = key(a.q, a.r);
+    if (trip && !drawing) {
+      setTrip(tripClick(trip, a));
+      setSelected(new Set([k]));
+      return;
+    }
     if (drawing) {
       // Players draw only on what they have explored; the server checks this too.
       if (!dmView && !cellAt(a.q, a.r)) {
@@ -382,7 +394,7 @@ export default function MapPage() {
           describe={describe}
           controls={mapControls}
           sketches={sketches.data}
-          draft={drawing}
+          draft={drawing ?? (tripRoute.route ? { kind: "route", points: tripRoute.route.hexes } : null)}
           closeUps={closeUpHexes}
         />
         <div className="absolute top-2 left-2 flex flex-wrap gap-2 text-xs">
@@ -514,6 +526,7 @@ export default function MapPage() {
             onOpenMap={openMap}
           />
         )}
+        <TravelPanel cid={c.id} map={v.map} dm={dmView} trip={trip} setTrip={setTrip} cells={cells} tiles={tileMap} />
         {!selAxial && !dmView && !drawing && <p className="text-sm text-ink-500">Tap a hex to see what is known about it.</p>}
         <Cartography
           mapId={v.map.id}
@@ -978,7 +991,7 @@ function PinList({ markers, onPick }: { markers: Marker[]; onPick: (id: string) 
           .map((m) => (
             <li key={m.id}>
               <button className="text-left hover:text-moss-700" onClick={() => onPick(m.id)}>
-                {m.label} <span className="text-xs text-ink-500">({markerLook(m).label}{m.visibility !== "revealed" ? `, ${VIS_LABEL[m.visibility].toLowerCase()}` : ""})</span>
+                {m.label} <span className="text-xs text-ink-500">({markerLook(m).label}{m.visibility !== "revealed" ? `, ${MARKER_VIS_LABEL[m.visibility].toLowerCase()}` : ""})</span>
               </button>
             </li>
           ))}
@@ -1105,7 +1118,7 @@ function MarkerRow(props: {
   const { cid, m, map, maps, dm, onOpenMap, onMove } = props;
   const [editing, setEditing] = useState(false);
   const inv = [["map", map.id]];
-  const setVis = useAction((visibility: Visibility) => api.patch(`/markers/${m.id}`, { visibility }), inv);
+  const setVis = useAction((visibility: MarkerVisibility) => api.patch(`/markers/${m.id}`, { visibility }), inv);
   const del = useAction(() => api.del(`/markers/${m.id}`), inv);
   if (editing) return <MarkerForm cid={cid} map={map} maps={maps} marker={m} onDone={() => setEditing(false)} />;
   return (
@@ -1116,10 +1129,10 @@ function MarkerRow(props: {
         </span>
         {dm && (
           <>
-            <select className="input w-24 py-0.5 text-xs" aria-label={`Who can see ${m.label}`} value={m.visibility} onChange={(e) => setVis.mutate(e.target.value as Visibility)}>
-              {(Object.keys(VIS_LABEL) as Visibility[]).map((k) => (
+            <select className="input w-24 py-0.5 text-xs" aria-label={`Who can see ${m.label}`} value={m.visibility} onChange={(e) => setVis.mutate(e.target.value as MarkerVisibility)}>
+              {(Object.keys(MARKER_VIS_LABEL) as MarkerVisibility[]).map((k) => (
                 <option key={k} value={k}>
-                  {VIS_LABEL[k]}
+                  {MARKER_VIS_LABEL[k]}
                 </option>
               ))}
             </select>
@@ -1175,7 +1188,8 @@ function MarkerForm(props: {
   const [label, setLabel] = useState(marker?.label ?? "");
   const [kind, setKind] = useState<Marker["kind"]>(marker?.kind ?? "poi");
   const [symbol, setSymbol] = useState<string | null>(marker?.symbol ?? null);
-  const [vis, setVis] = useState<Visibility>(marker?.visibility ?? "unknown");
+  const [vis, setVis] = useState<MarkerVisibility>(marker?.visibility ?? "unknown");
+  const [knownBy, setKnownBy] = useState<string[]>(marker?.known_by ?? []);
   const [description, setDescription] = useState(marker?.description ?? "");
   const [linkMap, setLinkMap] = useState(marker?.link_map_id ?? "");
   const [linkEntry, setLinkEntry] = useState(marker?.link_entry_id ?? "");
@@ -1183,7 +1197,7 @@ function MarkerForm(props: {
   const entries = useJournal(cid);
   const pages = useWikiPages(cid);
   const body = {
-    label, kind, symbol, visibility: vis, description,
+    label, kind, symbol, visibility: vis, description, known_by: knownBy,
     link_map_id: linkMap || null, link_entry_id: linkEntry || null, link_page_id: linkPage || null,
   };
   const save = useAction(
@@ -1203,14 +1217,15 @@ function MarkerForm(props: {
         }}
       />
       <div className="flex gap-1">
-        <select className="input" aria-label="Who can see the marker" value={vis} onChange={(e) => setVis(e.target.value as Visibility)}>
-          {(Object.keys(VIS_LABEL) as Visibility[]).map((k) => (
+        <select className="input" aria-label="Who can see the marker" value={vis} onChange={(e) => setVis(e.target.value as MarkerVisibility)}>
+          {(Object.keys(MARKER_VIS_LABEL) as MarkerVisibility[]).map((k) => (
             <option key={k} value={k}>
-              {VIS_LABEL[k]}
+              {MARKER_VIS_LABEL[k]}
             </option>
           ))}
         </select>
       </div>
+      {vis === "known" && <KnownByPicker cid={cid} value={knownBy} onChange={setKnownBy} />}
       <textarea className="input min-h-12" aria-label="Marker description" placeholder="Description (players see it once revealed)" value={description} onChange={(e) => setDescription(e.target.value)} />
       <select className="input" aria-label="Links to map" value={linkMap} onChange={(e) => setLinkMap(e.target.value)}>
         <option value="">No linked map</option>
@@ -1487,6 +1502,8 @@ function HexInspector(props: {
           <ErrorText error={save.error} />
         </div>
       )}
+
+      {dm && view.map.kind === "hex" && <HexRoll cid={cid} mapId={mapId} q={at.q} r={at.r} />}
 
       {markers.length > 0 && (
         <ul className="space-y-2">

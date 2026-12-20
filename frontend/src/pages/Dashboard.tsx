@@ -1,4 +1,5 @@
 import { Link, useOutletContext } from "react-router-dom";
+import { WorldDateLine } from "./WorldCalendarPage";
 import { MyNotificationSettings } from "../components/DiscordSettings";
 import { CharStatusBadge, Empty, Portrait } from "../components/ui";
 import { useAdventures, useCharacters, useJournal, useMe, useMembers } from "../lib/queries";
@@ -23,6 +24,7 @@ export default function Dashboard() {
     <div className="mx-auto grid max-w-5xl gap-4 p-4 md:grid-cols-2">
       <section className="card md:col-span-2">
         <h1 className="text-2xl font-bold">Welcome back, {me.display_name}</h1>
+        <WorldDateLine c={c} />
         {c.description && <p className="mt-1 whitespace-pre-line text-ink-700">{c.description}</p>}
         <div className="mt-3 flex flex-wrap gap-2">
           <Link className="btn btn-primary" to={`/c/${c.id}/map`}>

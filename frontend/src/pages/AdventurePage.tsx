@@ -2,6 +2,11 @@ import { useMemo, useState } from "react";
 import { AdventureFieldChips, AdventureFieldInputs } from "../components/AdventureFields";
 import { RewardsPanel } from "../components/Ledger";
 import { SessionWorldPanel } from "../components/SessionWorld";
+import { PollForm, SeriesForm } from "../components/Scheduling";
+import { HandoutsPanel } from "../components/Handouts";
+import { ListInput, PartySafetyPanel, useTableSafety } from "./SafetyPage";
+import { useWorldCalendar } from "./WorldCalendarPage";
+import { AdventureReputationPanel, useFactions } from "./FactionsPage";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { AdventureStateBadge, Empty, ErrorText, Portrait, SignupBadge } from "../components/ui";
 import { api } from "../lib/api";
@@ -63,6 +68,22 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
             </span>
           ))}
         </div>
+        {(a.rep_requirements ?? []).length > 0 && (
+          <p className="text-sm text-ink-700">
+            <span className="font-semibold">Needs:</span> {a.rep_requirements!.map((r) => r.label).join(", ")}
+          </p>
+        )}
+        {a.world_date && <p className="text-sm text-ink-700">In the world: {a.world_date}</p>}
+        {a.content_notes.length > 0 && (
+          <p className="text-sm text-ink-700">
+            <span className="font-semibold">Content notes:</span> {a.content_notes.join(", ")}
+          </p>
+        )}
+        {a.my_line_matches.length > 0 && (
+          <p className="rounded bg-warn-bg p-2 text-sm text-warn-text">
+            Heads up: this adventure includes {a.my_line_matches.join(", ")}, which you listed as a line.
+          </p>
+        )}
         {a.state === "scheduled" && a.publish_at && <p className="text-sm text-ink-500">Opens for signups {sessionTime(a.publish_at, a.timezone)}.</p>}
         {a.cancelled_reason && <p className="text-sm text-blood-600">Cancelled: {a.cancelled_reason}</p>}
         {campaign.my_role !== "player" && <GateSummary a={a} />}
@@ -77,7 +98,10 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
       <MySignup a={a} campaign={campaign} />
       <SignupList a={a} />
       <SessionWorldPanel a={a} campaign={campaign} />
+      <HandoutsPanel c={campaign} adventureId={a.id} isDm={a.can_manage} />
       {a.can_manage && a.status === "completed" && <RewardsPanel a={a} campaign={campaign} />}
+      {a.can_manage && a.status === "completed" && <AdventureReputationPanel c={campaign} a={a} />}
+      {a.can_manage && <PartySafetyPanel advId={a.id} />}
       {a.can_manage && <DmActions a={a} campaign={campaign} onEdit={() => setEditing(true)} />}
     </div>
   );
@@ -265,6 +289,7 @@ function DmActions({ a, campaign, onEdit }: { a: Adventure; campaign: Campaign; 
   const cancel = useAction((reason: string) => api.post(`/adventures/${a.id}/cancel`, { reason }), inv);
   const clone = useAction(() => api.post<Adventure>(`/adventures/${a.id}/clone`), inv);
   const [completing, setCompleting] = useState(false);
+  const [tool, setTool] = useState<"" | "poll" | "series">("");
   const live = a.status === "draft" || a.status === "open";
 
   return (
@@ -289,6 +314,21 @@ function DmActions({ a, campaign, onEdit }: { a: Adventure; campaign: Campaign; 
         <button className="btn" onClick={() => clone.mutate(undefined, { onSuccess: (x) => nav(`/c/${campaign.id}/adventures/${(x as Adventure).id}`) })}>
           Run it again (clone)
         </button>
+        {a.status === "draft" && (
+          <button className="btn" onClick={() => setTool(tool === "poll" ? "" : "poll")}>
+            Ask players for a time
+          </button>
+        )}
+        {live && a.starts_at && !a.series_id && (
+          <button className="btn" onClick={() => setTool(tool === "series" ? "" : "series")}>
+            Repeat it
+          </button>
+        )}
+        {a.series_id && (
+          <Link className="btn" to={`/c/${campaign.id}/adventures?tab=repeating`}>
+            Repeats: manage dates
+          </Link>
+        )}
         {live && (
           <button
             className="btn btn-danger ml-auto"
@@ -302,6 +342,8 @@ function DmActions({ a, campaign, onEdit }: { a: Adventure; campaign: Campaign; 
         )}
       </div>
       {completing && <CompleteForm a={a} onDone={() => setCompleting(false)} />}
+      {tool === "poll" && <PollForm a={a} onDone={() => setTool("")} />}
+      {tool === "series" && <SeriesForm a={a} onDone={() => setTool("")} />}
       <ErrorText error={publish.error ?? cancel.error ?? clone.error} />
     </section>
   );
@@ -310,9 +352,15 @@ function DmActions({ a, campaign, onEdit }: { a: Adventure; campaign: Campaign; 
 function CompleteForm({ a, onDone }: { a: Adventure; onDone: () => void }) {
   const confirmed = (a.signups ?? []).filter((s) => s.status === "confirmed");
   const [absent, setAbsent] = useState<Set<string>>(new Set());
+  const cal = useWorldCalendar(a.campaign_id).data;
+  const [worldDays, setWorldDays] = useState(0);
   const complete = useAction(
-    () => api.post(`/adventures/${a.id}/complete`, { attendance: Object.fromEntries([...absent].map((id) => [id, "no_show"])) }),
-    [["adventures"]],
+    () =>
+      api.post(`/adventures/${a.id}/complete`, {
+        attendance: Object.fromEntries([...absent].map((id) => [id, "no_show"])),
+        world_days: worldDays,
+      }),
+    [["adventures"], ["world-calendar", a.campaign_id]],
   );
   return (
     <div className="space-y-2 rounded border border-ink-700/20 p-3 text-sm">
@@ -332,6 +380,13 @@ function CompleteForm({ a, onDone }: { a: Adventure; onDone: () => void }) {
           {s.character_name} ({s.user_name})
         </label>
       ))}
+      {cal?.configured && cal.pace === "manual" && (
+        <label className="flex items-center gap-2">
+          In-world days it took
+          <input className="input w-20" type="number" min={0} max={3650} value={worldDays} onChange={(e) => setWorldDays(Math.max(0, +e.target.value))} />
+          <span className="text-ink-500">(moves the world's date on from {cal.today_label})</span>
+        </label>
+      )}
       <button className="btn btn-primary" onClick={() => complete.mutate(undefined, { onSuccess: onDone })}>
         Complete adventure
       </button>
@@ -363,12 +418,16 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
     destination: existing?.destination ?? "",
     vtt_url: existing?.vtt_url ?? "",
     tags: existing?.tags.join(", ") ?? "",
+    content_notes: existing?.content_notes ?? ([] as string[]),
+    rep_requirements: (existing?.rep_requirements ?? []).map(({ faction_id, min }) => ({ faction_id, min })),
     signup_mode: existing?.signup_mode ?? (campaign.signup_requires_approval ? "approval" : "auto"),
     dm_id: existing?.dm_id ?? me.id,
     hub_id: existing?.hub_id ?? "",
     gate_override: existing?.gate_override ?? false,
   });
   // The hub itself is listed among an adventure's gates; only the extra ones are edited here.
+  const tableSafety = useTableSafety(campaign.id).data;
+  const factions = useFactions(campaign.id).data ?? [];
   const [prereqs, setPrereqs] = useState<{ kind: PrereqKind; id: string }[]>(
     (existing?.prerequisites ?? []).filter((p) => !(p.kind === "hub" && p.id === existing?.hub_id)).map(({ kind, id }) => ({ kind, id })),
   );
@@ -480,6 +539,52 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
               <input className="input" value={f.tags} onChange={set("tags")} placeholder="dungeon, horror" />
             </label>
           </div>
+        )}
+        {!log && factions.length > 0 && (
+          <div className={field}>
+            <span className={lbl}>Standing needed to sign up</span>
+            {f.rep_requirements.map((r, i) => {
+              const fac = factions.find((x) => x.id === r.faction_id);
+              const put = (v: Partial<typeof r>) => setF({ ...f, rep_requirements: f.rep_requirements.map((x, j) => (j === i ? { ...x, ...v } : x)) });
+              return (
+                <div key={i} className="flex flex-wrap gap-2">
+                  <select className="input" value={r.min} onChange={(e) => put({ min: +e.target.value })}>
+                    {(fac?.ranks ?? []).map((k) => (
+                      <option key={k.min} value={k.min}>
+                        {k.name}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="self-center">with</span>
+                  <select className="input" value={r.faction_id} onChange={(e) => put({ faction_id: e.target.value, min: factions.find((x) => x.id === e.target.value)?.ranks.find((k) => k.min > 0)?.min ?? 0 })}>
+                    {factions.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" className="btn px-2" aria-label="Remove requirement" onClick={() => setF({ ...f, rep_requirements: f.rep_requirements.filter((_, j) => j !== i) })}>
+                    ✕
+                  </button>
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              className="btn text-xs"
+              onClick={() =>
+                setF({ ...f, rep_requirements: [...f.rep_requirements, { faction_id: factions[0].id, min: factions[0].ranks.find((k) => k.min > 0)?.min ?? 0 }] })
+              }
+            >
+              Add a requirement
+            </button>
+          </div>
+        )}
+        {!log && (
+          <label className={`${field} block`}>
+            <span className={lbl}>Content notes (players with matching lines are warned)</span>
+            <ListInput value={f.content_notes} onChange={(content_notes) => setF({ ...f, content_notes })} suggestions={tableSafety?.content_notes ?? []} />
+          </label>
         )}
         {!log && (
           <label className="flex items-center gap-2 text-sm">
