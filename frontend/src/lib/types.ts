@@ -1032,3 +1032,15 @@ export interface Handout {
   released_at: string | null;
   can_edit: boolean;
 }
+
+export interface WikiTemplate {
+  id: string;
+  name: string;
+  page_type: WikiPageType;
+  category: string;
+  attributes: Record<string, string>;
+  summary: string;
+  body: string;
+  dm_notes: string;
+  builtin: boolean;
+}

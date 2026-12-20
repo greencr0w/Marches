@@ -97,3 +97,20 @@ class WikiPageKnowledge(Base):
     page_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("wiki_pages.id", ondelete="CASCADE"), primary_key=True)
     character_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True,
                                                     index=True)
+
+
+class WikiTemplate(IdMixin, TimestampMixin, Base):
+    """A starting point for new pages: type, sidebar facts to fill in, and skeleton text. Text is
+    kept as the editor shows it ([[Title]] links), since it is only ever copied into the editor."""
+
+    __tablename__ = "wiki_templates"
+
+    campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    page_type: Mapped[str] = mapped_column(String(20), default=PageType.lore.value)
+    category: Mapped[str] = mapped_column(String(60), default="")
+    # Facts to fill in, with optional starting values: {"Race": "", "Faction": ""}
+    attributes: Mapped[dict[str, str]] = mapped_column(JSONType, default=dict)
+    summary: Mapped[str] = mapped_column(String(500), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    dm_notes: Mapped[str] = mapped_column(Text, default="")

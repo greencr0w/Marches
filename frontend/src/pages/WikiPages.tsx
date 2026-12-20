@@ -1,7 +1,8 @@
 import { KnownByPicker } from "../components/KnownBy";
+import { SaveAsTemplate, TemplateList, TemplatePicker, useWikiTemplates } from "../components/WikiTemplates";
 import { WorldDatePicker, useWorldCalendar } from "./WorldCalendarPage";
 import { dayLabel } from "../lib/worldcal";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import WikiText from "../components/WikiText";
 import { Empty, ErrorText } from "../components/ui";
@@ -21,7 +22,7 @@ import {
   useWikiRevisions,
 } from "../lib/queries";
 import { fmtDateTime } from "../lib/time";
-import type { Campaign, WikiEvent, WikiPage, WikiPageType, WikiRevision, WikiSummary, WikiVisibility } from "../lib/types";
+import type { Campaign, WikiEvent, WikiPage, WikiPageType, WikiRevision, WikiSummary, WikiTemplate, WikiVisibility } from "../lib/types";
 
 export const PAGE_TYPES: [WikiPageType, string][] = [
   ["npc", "NPC"],
@@ -152,6 +153,7 @@ export function WikiIndex() {
           </Link>
         )}
       </div>
+      {isDm && <TemplateList cid={c.id} />}
       <div className="flex flex-wrap items-center gap-1 text-sm">
         <button className={`btn ${!type ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`} onClick={() => set("type", "")}>
           All
@@ -291,6 +293,7 @@ export function WikiView() {
             <Link className="btn" to={`/c/${c.id}/wiki/${p.id}/history`}>
               History
             </Link>
+            <SaveAsTemplate cid={c.id} p={p} />
             {p.page_type === "folder" && (
               <Link className="btn" to={`/c/${c.id}/wiki/new?parent=${p.id}`}>
                 New page here
@@ -585,6 +588,28 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
   const all = useWikiPages(c.id);
   const categories = useWikiCategories(c.id);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
+  const applyTemplate = (t: WikiTemplate) =>
+    setD((x) => ({
+      ...x,
+      page_type: t.page_type,
+      category: t.category || x.category,
+      summary: t.summary || x.summary,
+      attributes: Object.entries(t.attributes),
+      body: t.body,
+      dm_notes: t.dm_notes,
+    }));
+  // Arriving from a template's link (?template=<id>): fill the form once it has loaded.
+  const fromLink = params.get("template");
+  const templates = useWikiTemplates(c.id, !page && !!fromLink);
+  const applied = useRef(false);
+  useEffect(() => {
+    const t = templates.data?.find((x) => x.id === fromLink);
+    if (t && !applied.current) {
+      applied.current = true;
+      applyTemplate(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [templates.data, fromLink]);
   const hexNames = new Map((page?.refs ?? []).filter((r) => r.type === "hex").map((r) => [r.id, r.name]));
 
   const save = useAction(
@@ -621,6 +646,7 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
       }}
     >
       <h1 className="text-2xl font-bold">{page ? `Edit “${page.title}”` : "New wiki page"}</h1>
+      {!page && <TemplatePicker cid={c.id} onPick={applyTemplate} />}
       <div className="grid gap-2 sm:grid-cols-[1fr_10rem_12rem]">
         <label className="text-sm">
           Title

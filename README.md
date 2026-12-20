@@ -101,6 +101,9 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   the players of those characters see it (a known marker shows even on a fogged hex), links to it
   read as plain text for everyone else, and players are told when a character learns of something.
   DMs tick characters one by one or add everyone from an adventure.
+- **Wiki page templates**: start a new page from a template that sets its type, facts box and
+  skeleton text (with DM-only notes headings). Built-in templates for characters, places, factions,
+  items and session recaps; DMs save any page as a template of their own.
 - **Rewards ledger**: every change to XP, gold or a custom currency is an entry with a reason,
   an author and (for rewards) the adventure it came from. After a session the DM hands out rewards
   to everyone who attended in one form, with extras per character; levels follow from XP.
@@ -200,7 +203,7 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
     downtime activities and crafting *(done)*; bastions *(not started)*
 11. **Exploring**: random tables for encounters, weather and rumours by terrain or region *(done)*; a travel
     planner over revealed hexes *(done)*; handouts for one session's party *(done)*; wiki pages and pins known only
-    to the characters who found them *(done)*; wiki page templates
+    to the characters who found them *(done)*; wiki page templates *(done)*
 12. **Reach**: install as a phone app with push notifications, an optional email digest, an
     onboarding checklist for admins and a "how this table works" page for new players
 13. **Optional extras**: an AI recap helper (draft recaps and wiki updates from notes or a
