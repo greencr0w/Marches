@@ -81,6 +81,10 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   reasons, can be given to everyone who went on an adventure, and are told to the player. Adventures
   can **require a standing** to sign up (checked again before a waitlisted player is promoted), and a
   shop can **price by standing** with its faction. Hidden factions stay DM-only.
+- **Downtime and crafting**: DMs set up activities (training, carousing, research) and crafting
+  recipes with a coin cost, items used up, and items or coins they give. Players spend downtime from
+  the Market; activities either happen at once or wait for a DM, who can write what happened and add
+  something extra. Everything moves in one economy entry that a DM can reverse.
 - **Rewards ledger**: every change to XP, gold or a custom currency is an entry with a reason,
   an author and (for rewards) the adventure it came from. After a session the DM hands out rewards
   to everyone who attended in one form, with extras per character; levels follow from XP.
@@ -164,8 +168,8 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
    close-ups, links to the wiki, map export *(done)*
 5. **Hubs and world**: hub towns with their own DMs, quests, rumours, adventure gating, recording
    world changes after a session *(done)*
-6. **Economy and downtime**: item catalogue, inventories, loot, shops, trades *(done)*; crafting and
-   downtime activities *(not started)*
+6. **Economy and downtime**: item catalogue, inventories, loot, shops, trades, crafting and
+   downtime activities *(done)*
 7. **Integrations**: D&D Beyond sheet import *(done, untested against a real sheet)*; still to do:
    PDF sheet upload, scheduled sheet refresh, other sheet providers, optional AI summaries, more rulesets
 8. **Production release**: security review, load and restore tests, documentation *(in progress:
@@ -177,7 +181,7 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 10. **A living world**: a world calendar with an in-game date that moves on as sessions are played
     *(done)*;
     factions with reputation per character, usable for adventure requirements and shop prices *(done)*;
-    downtime activities, crafting and bastions (see step 6)
+    downtime activities and crafting *(done)*; bastions *(not started)*
 11. **Exploring**: random tables for encounters, weather and rumours by terrain or region; a travel
     planner over revealed hexes; handouts for one session's party; wiki pages and pins known only
     to the characters who found them; wiki page templates

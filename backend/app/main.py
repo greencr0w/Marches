@@ -22,6 +22,7 @@ from app.modules.characters.router import router as characters_router
 from app.modules.characters.sheets import router as sheets_router
 from app.modules.discord.router import bot as bot_router
 from app.modules.discord.router import router as discord_router
+from app.modules.downtime.router import router as downtime_router
 from app.modules.economy.router import router as economy_router
 from app.modules.economy.shops import router as shops_router
 from app.modules.economy.trades import router as trades_router
@@ -110,7 +111,7 @@ for r in (
     maps_router, sketches_router,
     journal_router, media_router, notifications_router, ledger_router, economy_router, shops_router, trades_router,
     discord_router, bot_router, hubs_router, proposals_router, apikeys_router, outcomes_router, wiki_router, catchup_router, export_router,
-    import_router, stats_router, scheduling_router, safety_router, worldcal_router, factions_router,
+    import_router, stats_router, scheduling_router, safety_router, worldcal_router, factions_router, downtime_router,
 ):
     api.include_router(r)
 

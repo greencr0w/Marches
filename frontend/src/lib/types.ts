@@ -501,7 +501,7 @@ export interface LedgerEntry {
   character_name: string;
   currency: string;
   amount: number;
-  kind: "reward" | "manual" | "correction" | "transfer" | "reset" | "purchase" | "sale" | "trade" | "loot";
+  kind: "reward" | "manual" | "correction" | "transfer" | "reset" | "purchase" | "sale" | "trade" | "loot" | "downtime";
   reason: string;
   author_name: string | null;
   adventure_id: string | null;
@@ -571,7 +571,7 @@ export interface InvEntry {
   author_name: string | null;
 }
 
-export type TxnKind = "grant" | "loot" | "remove" | "use" | "purchase" | "sale" | "trade" | "reversal";
+export type TxnKind = "grant" | "loot" | "remove" | "use" | "purchase" | "sale" | "trade" | "downtime" | "reversal";
 
 export interface Txn {
   id: string;
@@ -936,4 +936,41 @@ export interface Faction {
 export interface CharacterReputation {
   standings: { faction_id: string; faction_name: string; visible: boolean; score: number; rank: string; price_percent: number }[];
   history: { id: string; created_at: string; faction_id: string; faction_name: string; amount: number; reason: string; adventure_id: string | null; author_name: string | null }[];
+}
+
+export interface DowntimeItemLine {
+  item_id: string;
+  name: string;
+  quantity: number;
+}
+
+export interface DowntimeActivity {
+  id: string;
+  name: string;
+  description: string;
+  kind: "activity" | "craft";
+  costs: Record<string, number>;
+  inputs: DowntimeItemLine[];
+  outputs: DowntimeItemLine[];
+  rewards: Record<string, number>;
+  needs_approval: boolean;
+  active: boolean;
+}
+
+export interface DowntimeRequest {
+  id: string;
+  created_at: string;
+  activity_id: string | null;
+  activity_name: string;
+  character_id: string;
+  character_name: string;
+  player_name: string | null;
+  times: number;
+  note: string;
+  status: "pending" | "done" | "rejected" | "withdrawn";
+  result: string;
+  decided_at: string | null;
+  txn_summary: string | null;
+  can_decide: boolean;
+  can_withdraw: boolean;
 }

@@ -47,6 +47,7 @@ class TxnKind(enum.StrEnum):
     sale = "sale"
     trade = "trade"
     reversal = "reversal"  # undoes another transaction
+    downtime = "downtime"  # a downtime activity or crafting: costs paid, results handed out
 
 
 class EconomyTxn(IdMixin, Base):

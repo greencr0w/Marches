@@ -74,6 +74,7 @@ export default function App() {
         <Route path="characters/:charId" element={<CharacterPage />} />
         <Route path="journal" element={<JournalPage />} />
         <Route path="market" element={<MarketPage />} />
+        <Route path="downtime" element={<Navigate to="../market?tab=downtime" replace />} />
         <Route path="wiki" element={<WikiIndex />} />
         <Route
           path="wiki/new"

@@ -24,6 +24,7 @@ LEDGER_KIND = {
     TxnKind.sale: EntryKind.sale,
     TxnKind.trade: EntryKind.trade,
     TxnKind.reversal: EntryKind.correction,
+    TxnKind.downtime: EntryKind.downtime,
 }
 
 
