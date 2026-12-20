@@ -157,6 +157,8 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   handed out with rewards, **shops** (per hub, hidden until the hub is found) with stock and prices,
   and **player-to-player trades** that both sides confirm. Every purchase, sale and trade is one
   transaction that a DM can reverse as a whole; balances can't go below zero, even with two tabs open.
+  Whole catalogues, shops with their stock and loot tables can be **imported in bulk** from CSV,
+  Excel or JSON, with a preview first: see [docs/market-import.md](docs/market-import.md).
 - **Statistics**: a page for every member with sessions per month, DMs by sessions run, players
   and characters by sessions played, characters by level and class, hexes explored and rewards
   handed out (campaign-wide sums only, so balances stay private).
