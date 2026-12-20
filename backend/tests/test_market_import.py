@@ -225,3 +225,43 @@ def test_permissions_and_bad_files(world):
     r = post(world, [("bad.json", "{nope")])
     assert r.status_code == 422 and "isn't valid JSON" in r.json()["detail"]
     assert world["p1"].get(f"/api/campaigns/{world['cid']}/market/export").status_code == 403
+
+
+def test_character_forge_bundle(world):
+    """Green's Character Forge (Ember) homebrew bundles and data files import as they are."""
+    bundle = {
+        "_bundle": {"format": "character-forge-homebrew", "version": 1},
+        "items": [
+            {"id": "torch", "name": "Torch", "category": "Adventuring Gear", "cost_text": "1 cp", "cost_gp": 0.01},
+            {"id": "lute", "name": "Lute", "category": "Tools", "cost_text": "", "cost_gp": 35.0},
+            {"id": "bead", "name": "Glass Bead", "category": "Trade Goods", "cost_text": "0.5 gp"},
+        ],
+        "magic_items": [
+            {"id": "w", "name": "Wand of Sparks", "item_type": "Wand, uncommon",
+             "rarity": "uncommon (does not require attunement)", "requires_attunement": False},
+            {"id": "a", "name": "Amulet of Health", "item_type": "Wondrous item", "rarity": "Rare",
+             "requires_attunement": True, "description": "Con 19."},
+            {"id": "p", "name": "Potion of Fire Breath", "item_type": "Potion", "rarity": "uncommon",
+             "requires_attunement": False, "is_consumable": True},
+        ],
+        "weapons": [{"id": "bf", "name": "Bellow Flute", "category": "Martial", "damage_dice": "1d6",
+                     "damage_type": "Bludgeoning", "properties_text": "Finesse"}],
+        "armor": [{"id": "bk", "name": "Buckler", "category": "Shield", "base_ac": 1}],
+        "spells": [{"id": "x", "name": "Not market content"}],
+    }
+    rep = post(world, [("obojima.json", json.dumps(bundle))], apply=True).json()
+    assert rep["counts"]["items"] == {"create": 8}, rep["items"]
+    assert [r["name"] for r in rep["currencies"]] == ["sp", "cp"]
+    assert not rep["warnings"]
+    items = {i["name"]: i for i in world["dm"].get(f"/api/campaigns/{world['cid']}/items").json()}
+    assert (items["Torch"]["value"], items["Torch"]["value_currency"], items["Torch"]["category"]) == (1, "cp", "gear")
+    assert (items["Lute"]["value"], items["Lute"]["category"]) == (35, "tool")
+    assert (items["Glass Bead"]["value"], items["Glass Bead"]["value_currency"]) == (5, "sp")
+    assert (items["Wand of Sparks"]["category"], items["Wand of Sparks"]["rarity"]) == ("wand", "uncommon")
+    assert items["Amulet of Health"]["attunement"] is True and items["Amulet of Health"]["category"] == "wondrous"
+    assert items["Potion of Fire Breath"]["consumable"] is True
+    assert items["Bellow Flute"]["description"] == "Martial weapon; 1d6 bludgeoning; Finesse"
+    assert items["Buckler"]["description"] == "Shield, AC +1"
+    # Its data files are {"items": [...]} / {"magic_items": [...]} on their own.
+    again = post(world, [("magic_items.json", json.dumps({"magic_items": bundle["magic_items"]}))]).json()
+    assert again["counts"]["items"] == {"skip": 3}

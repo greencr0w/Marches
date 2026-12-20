@@ -200,6 +200,8 @@ def run_market_import(db: Session, m: Membership, user: User, b: MarketBundle, o
         if not key:
             rep.add("currencies", name or "?", "error", "No key (a short code like sp)", src)
             continue
+        if row.get("auto") and (key in seen or key in curs.by_key):
+            continue
         if key in seen:
             rep.add("currencies", key, "skip", "Listed twice in the file", src)
             continue
@@ -459,6 +461,9 @@ def _item_values(row: dict, curs: Currencies) -> tuple[dict, list[str]]:
         vals["category"] = _len(row["category"].strip().lower(), 40, "Category")
     if row.get("rarity"):
         r = RARITIES.get(re.sub(r"[^a-z]", "", row["rarity"].lower()))
+        if r is None and (m := re.match(r"\s*(very rare|uncommon|common|rare|legendary|artifact)\b",
+                                        row["rarity"], re.IGNORECASE)):
+            r = m.group(1).lower()  # "Uncommon (requires attunement)"
         if r is None:
             r = _len(row["rarity"].strip().lower(), 20, "Rarity")
             notes.append(f"rarity “{r}” isn't one of the usual ones")

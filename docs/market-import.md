@@ -184,6 +184,23 @@ and `true`/`false` can be real JSON values. A bare string is a name.
 
 A file that is just a list (`[{...}, {...}]`) is read as items.
 
+## Character Forge (Ember) content
+
+Character Forge homebrew bundles (`"_bundle": {"format": "character-forge-homebrew"}`), its
+`data/srd` and `data/additional` files (`items.json`, `magic_items.json`, `weapons.json`) and the
+packs in `data/homebrew-mirror` can be uploaded as they are, many at once or zipped:
+
+- `items` become catalogue items, priced from `cost_text` (or `cost_gp`). Categories are mapped:
+  Adventuring Gear → gear, Tools → tool, Trade Goods → trade good, Poisons → poison, Armor → armour.
+- `magic_items` become items with their rarity (read from text like "uncommon (does not require
+  attunement)"), attunement and consumable flags, and a category from `item_type` (Wondrous item →
+  wondrous, Weapon (arrow) → weapon, Shield → armour). Character Forge has no prices for magic items,
+  so they come in with no value; set prices on the shop stock sheet.
+- `weapons` and `armor` become items with their stats as the description, and no value.
+- Copper, silver, electrum and platinum are added as currencies when the prices need them (admins only).
+- Everything else in a bundle (races, spells, feats…) isn't market content and is ignored.
+- Items are matched by name, not by Character Forge `id`. The first of two items with the same name wins.
+
 ## Tips for large collections
 
 - Start with the **items**: shop stock and loot lines refer to items by name, so a typo in an item

@@ -26,6 +26,7 @@ FIELDS: dict[str, dict[str, tuple[str, ...]]] = {
         "key": ("key", "code", "abbreviation", "abbr", "symbol", "short"),
         "name": ("name", "currency", "currencyname"),
         "transferable": ("transferable", "tradable", "tradeable", "canbetraded", "movable"),
+        "auto": ("auto",),  # added by a converter, not the person: no report row if it already exists
     },
     "items": {
         "name": ("name", "item", "itemname", "title"),
@@ -196,6 +197,8 @@ def parse_json(source: str, text: str, b: MarketBundle) -> None:
         data = {"items": data}
     if not isinstance(data, dict):
         raise ImportError_(f"{source}: expected an object with items, shops, loot_tables… lists")
+    if is_character_forge(data):
+        data = from_character_forge(data)
     aliases = {_norm(k): k for k in data}
     nested_stock: list[dict] = []
     nested_lines: list[dict] = []
@@ -233,6 +236,88 @@ def parse_json(source: str, text: str, b: MarketBundle) -> None:
     unknown = [k for k in data if not any(_norm(k) in (_norm(kind), *NAMES[kind]) for kind in KINDS)]
     if unknown:
         b.warnings.append(f"{source}: section(s) not used: {', '.join(unknown[:12])}")
+
+
+# ---- Character Forge (Ember) homebrew bundles and data files ----------------------------------
+# Its items carry cost_text ("15 gp") and a category; magic_items carry item_type, rarity and
+# requires_attunement but no price; weapons and armor have stats but no price. See its
+# HOMEBREW_FORMAT.md. Everything else in a bundle (races, spells…) isn't market content.
+
+CF_SECTIONS = ("magic_items", "weapons", "armor")
+CF_CATEGORY = {
+    "adventuring gear": "gear", "trade goods": "trade good", "tools": "tool", "tool": "tool",
+    "poisons": "poison", "drugs": "drug", "mounts and vehicles": "mount or vehicle", "armor": "armour",
+    "shield": "armour", "wondrous item": "wondrous", "wondrous": "wondrous",
+}
+CF_COINS = (("pp", "Platinum"), ("ep", "Electrum"), ("sp", "Silver"), ("cp", "Copper"))
+CF_RARITY = re.compile(r"\b(very rare|uncommon|common|rare|legendary|artifact)\b", re.IGNORECASE)
+CF_IGNORED = {"_bundle", "_manifest", "bundles", "races", "classes", "subclasses", "backgrounds", "spells", "feats",
+              "conditions", "deities", "vehicles", "invocations", "rewards", "beasts", "mounts", "monsters",
+              "bastion_facilities", "choice_options", "divine_remnants", "source_names"}
+
+
+def is_character_forge(data: dict) -> bool:
+    if isinstance(data.get("_bundle"), dict) or any(k in data for k in CF_SECTIONS):
+        return True
+    items = data.get("items")
+    return isinstance(items, list) and any(isinstance(i, dict) and ("cost_text" in i or "cost_gp" in i)
+                                           for i in items[:20])
+
+
+def _cf_category(text: str) -> str:
+    t = (text or "").strip().lower()
+    base = re.split(r" \(|,", t)[0].strip()
+    if base.startswith("weapon"):
+        return "weapon"
+    return CF_CATEGORY.get(t) or CF_CATEGORY.get(base) or base or "gear"
+
+
+def _cf_rarity(text: str) -> str:
+    m = CF_RARITY.search(text or "")
+    return m.group(1).lower() if m else ""
+
+
+def from_character_forge(data: dict) -> dict:
+    """A Character Forge bundle or data file -> our JSON shape (items only)."""
+    out: list[dict] = []
+    for i in _list(data.get("items")):
+        if not isinstance(i, dict):
+            continue
+        cost = str(i.get("cost_text") or "").strip()
+        if not re.search(r"\d", cost) and isinstance(i.get("cost_gp"), (int, float)) and i["cost_gp"]:
+            cost = f"{i['cost_gp']} gp"
+        out.append({"name": i.get("name"), "category": _cf_category(str(i.get("category") or "")),
+                    "value": cost if re.search(r"\d", cost) else "", "description": i.get("description") or ""})
+    for i in _list(data.get("magic_items")):
+        if not isinstance(i, dict):
+            continue
+        out.append({"name": i.get("name"), "category": _cf_category(str(i.get("item_type") or "wondrous")),
+                    "rarity": _cf_rarity(str(i.get("rarity") or "")),
+                    "attunement": bool(i.get("requires_attunement")), "consumable": bool(i.get("is_consumable")),
+                    "description": i.get("description") or ""})
+    for w in _list(data.get("weapons")):
+        if isinstance(w, dict):
+            dmg = " ".join(x for x in (str(w.get("damage_dice") or ""), str(w.get("damage_type") or "").lower()) if x)
+            desc = "; ".join(x for x in (f"{w.get('category', '')} weapon".strip(), dmg, w.get("properties_text") or "")
+                             if x and x != "weapon")
+            out.append({"name": w.get("name"), "category": "weapon", "description": desc})
+    for a in _list(data.get("armor")):
+        if isinstance(a, dict):
+            kind = str(a.get("category") or "")
+            ac = a.get("base_ac")
+            desc = f"{kind} armour" if kind.lower() != "shield" else "Shield"
+            if ac:
+                desc += f", AC {'+' if kind.lower() == 'shield' else ''}{ac}"
+            if a.get("stealth_disadvantage"):
+                desc += ", disadvantage on Stealth"
+            out.append({"name": a.get("name"), "category": "armour", "description": desc})
+    rest = {k: v for k, v in data.items() if k not in ("items", *CF_SECTIONS) and k not in CF_IGNORED}
+    # Prices in copper or silver need those coins; add the standard ones the file uses (shown in the preview).
+    used = {m.lower() for i in out for m in re.findall(r"\d\s*(cp|sp|ep|pp)\b", str(i.get("value", "")), re.IGNORECASE)}
+    if any(re.match(r"\s*\d*\.\d*[1-9]", str(i.get("value", ""))) for i in out):
+        used |= {"sp", "cp"}  # "0.5 gp" is stored as 5 sp
+    coins = [{"key": k, "name": n, "_auto": True} for k, n in CF_COINS if k in used]
+    return {**rest, "currencies": [*_list(rest.get("currencies")), *coins], "items": out}
 
 
 def _list(v: object) -> list:
