@@ -195,7 +195,11 @@ packs in `data/homebrew-mirror` can be uploaded as they are, many at once or zip
 - `magic_items` become items with their rarity (read from text like "uncommon (does not require
   attunement)"), attunement and consumable flags, and a category from `item_type` (Wondrous item →
   wondrous, Weapon (arrow) → weapon, Shield → armour). Character Forge has no prices for magic items,
-  so they come in with no value; set prices on the shop stock sheet.
+  so they are priced by rarity as in the 2024 Dungeon Master's Guide: common 100 gp, uncommon 400 gp,
+  rare 4,000 gp, very rare 40,000 gp, legendary 200,000 gp, half that for consumables (potions,
+  scrolls…); artifacts and items with no clear rarity get no value. Magic items come in **DM-only**,
+  hidden from players' catalogue until a character holds one (untick DM only on an item to show it,
+  or import a sheet with `dm_only` = no and *update*).
 - `weapons` and `armor` become items with their stats as the description, and no value.
 - Copper, silver, electrum and platinum are added as currencies when the prices need them (admins only).
 - Everything else in a bundle (races, spells, feats…) isn't market content and is ignored.

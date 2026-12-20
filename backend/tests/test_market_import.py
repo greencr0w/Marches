@@ -260,6 +260,12 @@ def test_character_forge_bundle(world):
     assert (items["Wand of Sparks"]["category"], items["Wand of Sparks"]["rarity"]) == ("wand", "uncommon")
     assert items["Amulet of Health"]["attunement"] is True and items["Amulet of Health"]["category"] == "wondrous"
     assert items["Potion of Fire Breath"]["consumable"] is True
+    # Magic items: priced by rarity (2024 DMG, consumables half) and hidden from players until found.
+    assert [(items[n]["value"], items[n]["dm_only"]) for n in ("Wand of Sparks", "Amulet of Health",
+                                                                 "Potion of Fire Breath")] == [
+        (400, True), (4000, True), (200, True)]
+    assert items["Torch"]["dm_only"] is False
+    assert "Amulet of Health" not in {i["name"] for i in world["p1"].get(f"/api/campaigns/{world['cid']}/items").json()}
     assert items["Bellow Flute"]["description"] == "Martial weapon; 1d6 bludgeoning; Finesse"
     assert items["Buckler"]["description"] == "Shield, AC +1"
     # Its data files are {"items": [...]} / {"magic_items": [...]} on their own.

@@ -249,6 +249,8 @@ CF_CATEGORY = {
     "poisons": "poison", "drugs": "drug", "mounts and vehicles": "mount or vehicle", "armor": "armour",
     "shield": "armour", "wondrous item": "wondrous", "wondrous": "wondrous",
 }
+# Magic items have no price in Character Forge: use the 2024 DMG's price by rarity (consumables half).
+CF_PRICE = {"common": 100, "uncommon": 400, "rare": 4000, "very rare": 40000, "legendary": 200000}
 CF_COINS = (("pp", "Platinum"), ("ep", "Electrum"), ("sp", "Silver"), ("cp", "Copper"))
 CF_RARITY = re.compile(r"\b(very rare|uncommon|common|rare|legendary|artifact)\b", re.IGNORECASE)
 CF_IGNORED = {"_bundle", "_manifest", "bundles", "races", "classes", "subclasses", "backgrounds", "spells", "feats",
@@ -291,8 +293,13 @@ def from_character_forge(data: dict) -> dict:
     for i in _list(data.get("magic_items")):
         if not isinstance(i, dict):
             continue
+        rarity = _cf_rarity(str(i.get("rarity") or ""))
+        price = CF_PRICE.get(rarity)
+        if price and i.get("is_consumable"):
+            price //= 2
+        # Unfound treasure: hidden from players' catalogue until a character holds one.
         out.append({"name": i.get("name"), "category": _cf_category(str(i.get("item_type") or "wondrous")),
-                    "rarity": _cf_rarity(str(i.get("rarity") or "")),
+                    "rarity": rarity, "value": f"{price} gp" if price else "", "dm_only": True,
                     "attunement": bool(i.get("requires_attunement")), "consumable": bool(i.get("is_consumable")),
                     "description": i.get("description") or ""})
     for w in _list(data.get("weapons")):
