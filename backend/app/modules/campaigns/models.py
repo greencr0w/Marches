@@ -57,6 +57,8 @@ class Campaign(IdMixin, TimestampMixin, Base):
     # Discord settings (ids as strings): guild_id, adventure_forum_id, character_forum_id,
     # rewards_channel_id, recap_channel_id, proposals_channel_id, rolls_channel_id, ping_role_id, events (bool), role_map {role: discord role id}.
     discord: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
+    # Table safety: {"lines": [...], "veils": [...], "tools": "how we pause or skip", "content_notes": [...]}
+    safety: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
 
     members: Mapped[list["CampaignMember"]] = relationship(back_populates="campaign", cascade="all, delete-orphan")
 
@@ -70,6 +72,8 @@ class CampaignMember(IdMixin, TimestampMixin, Base):
     role: Mapped[str] = mapped_column(String(20), default=Role.player.value)
     # Opt-in: tell me when an adventure opens that one of my characters can join.
     notify_new_adventures: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # The member's own limits {"lines": [...], "veils": [...], "note": ""}: seen by them and the DMs only.
+    safety: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
 
     campaign: Mapped[Campaign] = relationship(back_populates="members")
     user: Mapped[User] = relationship()

@@ -28,6 +28,7 @@ from app.modules.maps.models import HexCell, HexMap, MapMarker, TileDefinition  
 from app.modules.media.models import MediaFile  # noqa: F401
 from app.modules.notifications.models import Notification  # noqa: F401
 from app.modules.proposals.models import AdventureProposal, ProposalInterest  # noqa: F401
+from app.modules.safety.models import SafetyReport  # noqa: F401
 from app.modules.scheduling.models import AdventureSeries, CalendarFeed, TimePoll, TimePollVote  # noqa: F401
 from app.modules.users.models import User  # noqa: F401
 from app.modules.wiki.models import WikiLink, WikiPage, WikiRevision  # noqa: F401

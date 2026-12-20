@@ -66,6 +66,11 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   Admins can add **typed adventure fields** (danger level, region...: number, choice, yes/no or
   text, optionally required or DM-only) and players filter the board by them. Players can
   **propose adventures** that others mark interest in and a DM claims and turns into a real one.
+- **Table safety**: admins set the campaign's lines and veils, how players pause or skip a scene, and
+  a list of **content notes** DMs put on adventures. Each member keeps private limits that only they and
+  the DMs see; adventures that touch one of your lines are marked and can be hidden from your list, and
+  the DM sees the party's limits (and any clash) on the adventure. Anyone can **raise a concern** with
+  the admins, anonymously (no author is stored) or with their name for a reply.
 - **Rewards ledger**: every change to XP, gold or a custom currency is an entry with a reason,
   an author and (for rewards) the adventure it came from. After a session the DM hands out rewards
   to everyone who attended in one form, with extras per character; levels follow from XP.
@@ -157,8 +162,8 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
    Docker Compose quick start and CI are done)*
 
 9. **Running the table** *(in progress)*: calendar feeds (iCal) for each member, repeating
-   adventures, a vote to pick a session time *(done)*; safety tools (lines and veils, players' private
-   limits, content notes on adventures)
+   adventures, a vote to pick a session time; safety tools (lines and veils, players' private
+   limits, content notes on adventures) *(done)*
 10. **A living world**: a world calendar with an in-game date that moves on as sessions are played;
     factions with reputation per character and party, usable for adventure gating and shop prices;
     downtime activities, crafting and bastions (see step 6)

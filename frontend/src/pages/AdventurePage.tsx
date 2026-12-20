@@ -3,6 +3,7 @@ import { AdventureFieldChips, AdventureFieldInputs } from "../components/Adventu
 import { RewardsPanel } from "../components/Ledger";
 import { SessionWorldPanel } from "../components/SessionWorld";
 import { PollForm, SeriesForm } from "../components/Scheduling";
+import { ListInput, PartySafetyPanel, useTableSafety } from "./SafetyPage";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { AdventureStateBadge, Empty, ErrorText, Portrait, SignupBadge } from "../components/ui";
 import { api } from "../lib/api";
@@ -64,6 +65,16 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
             </span>
           ))}
         </div>
+        {a.content_notes.length > 0 && (
+          <p className="text-sm text-ink-700">
+            <span className="font-semibold">Content notes:</span> {a.content_notes.join(", ")}
+          </p>
+        )}
+        {a.my_line_matches.length > 0 && (
+          <p className="rounded bg-warn-bg p-2 text-sm text-warn-text">
+            Heads up: this adventure includes {a.my_line_matches.join(", ")}, which you listed as a line.
+          </p>
+        )}
         {a.state === "scheduled" && a.publish_at && <p className="text-sm text-ink-500">Opens for signups {sessionTime(a.publish_at, a.timezone)}.</p>}
         {a.cancelled_reason && <p className="text-sm text-blood-600">Cancelled: {a.cancelled_reason}</p>}
         {campaign.my_role !== "player" && <GateSummary a={a} />}
@@ -79,6 +90,7 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
       <SignupList a={a} />
       <SessionWorldPanel a={a} campaign={campaign} />
       {a.can_manage && a.status === "completed" && <RewardsPanel a={a} campaign={campaign} />}
+      {a.can_manage && <PartySafetyPanel advId={a.id} />}
       {a.can_manage && <DmActions a={a} campaign={campaign} onEdit={() => setEditing(true)} />}
     </div>
   );
@@ -382,12 +394,14 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
     destination: existing?.destination ?? "",
     vtt_url: existing?.vtt_url ?? "",
     tags: existing?.tags.join(", ") ?? "",
+    content_notes: existing?.content_notes ?? ([] as string[]),
     signup_mode: existing?.signup_mode ?? (campaign.signup_requires_approval ? "approval" : "auto"),
     dm_id: existing?.dm_id ?? me.id,
     hub_id: existing?.hub_id ?? "",
     gate_override: existing?.gate_override ?? false,
   });
   // The hub itself is listed among an adventure's gates; only the extra ones are edited here.
+  const tableSafety = useTableSafety(campaign.id).data;
   const [prereqs, setPrereqs] = useState<{ kind: PrereqKind; id: string }[]>(
     (existing?.prerequisites ?? []).filter((p) => !(p.kind === "hub" && p.id === existing?.hub_id)).map(({ kind, id }) => ({ kind, id })),
   );
@@ -499,6 +513,12 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
               <input className="input" value={f.tags} onChange={set("tags")} placeholder="dungeon, horror" />
             </label>
           </div>
+        )}
+        {!log && (
+          <label className={`${field} block`}>
+            <span className={lbl}>Content notes (players with matching lines are warned)</span>
+            <ListInput value={f.content_notes} onChange={(content_notes) => setF({ ...f, content_notes })} suggestions={tableSafety?.content_notes ?? []} />
+          </label>
         )}
         {!log && (
           <label className="flex items-center gap-2 text-sm">

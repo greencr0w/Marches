@@ -390,6 +390,9 @@ export interface Adventure {
   visible_to_players: boolean;
   /** Set when the adventure belongs to a repeating series. */
   series_id?: string | null;
+  content_notes: string[];
+  /** Content notes that match one of the viewer's own lines. */
+  my_line_matches: string[];
 }
 
 export type PrereqKind = "hex" | "hub" | "rumour" | "quest" | "quest_done";
@@ -855,4 +858,35 @@ export interface TimePoll {
   respondents: number;
   my_choices: number[] | null;
   can_manage: boolean;
+}
+
+export interface TableSafety {
+  lines: string[];
+  veils: string[];
+  tools: string;
+  content_notes: string[];
+}
+
+export interface MyLimits {
+  lines: string[];
+  veils: string[];
+  note: string;
+}
+
+export interface PartySafety {
+  members: { user_id: string; name: string; lines: string[]; veils: string[]; note: string }[];
+  conflicts: string[];
+}
+
+export interface SafetyReport {
+  id: string;
+  created_at: string;
+  adventure_id: string | null;
+  adventure_title: string | null;
+  author_name: string | null;
+  mine: boolean;
+  text: string;
+  status: "open" | "resolved";
+  response: string;
+  resolved_at: string | null;
 }

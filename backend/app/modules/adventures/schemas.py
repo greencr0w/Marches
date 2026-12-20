@@ -39,6 +39,7 @@ class AdventureIn(BaseModel):
     destination: str = Field(default="", max_length=160)
     vtt_url: str = Field(default="", max_length=500)
     tags: list[str] = Field(default_factory=list, max_length=20)
+    content_notes: list[str] = Field(default_factory=list, max_length=30)
     attributes: dict[str, Any] = Field(default_factory=dict, max_length=50)  # typed campaign fields
     signup_mode: Literal["auto", "approval"] | None = None  # None = campaign default
     dm_id: uuid.UUID | None = None  # admins may assign another DM
@@ -52,7 +53,7 @@ class AdventureIn(BaseModel):
 
     _vtt = field_validator("vtt_url")(_https)
 
-    @field_validator("tags")
+    @field_validator("tags", "content_notes")
     @classmethod
     def _tags(cls, v: list[str]) -> list[str]:
         return sorted({t.strip()[:40] for t in v if t.strip()})
@@ -81,6 +82,7 @@ class AdventurePatch(BaseModel):
     destination: str | None = Field(default=None, max_length=160)
     vtt_url: str | None = Field(default=None, max_length=500)
     tags: list[str] | None = Field(default=None, max_length=20)
+    content_notes: list[str] | None = Field(default=None, max_length=30)
     attributes: dict[str, Any] | None = Field(default=None, max_length=50)  # merged; null/"" clears a field
     signup_mode: Literal["auto", "approval"] | None = None
     dm_id: uuid.UUID | None = None
@@ -93,7 +95,7 @@ class AdventurePatch(BaseModel):
     def _vtt(cls, v: str | None) -> str | None:
         return None if v is None else _https(v)
 
-    @field_validator("tags")
+    @field_validator("tags", "content_notes")
     @classmethod
     def _tags(cls, v: list[str] | None) -> list[str] | None:
         return None if v is None else sorted({t.strip()[:40] for t in v if t.strip()})
@@ -190,6 +192,9 @@ class AdventureOut(BaseModel):
     gate_override: bool = False
     visible_to_players: bool = True
     series_id: uuid.UUID | None = None
+    content_notes: list[str] = []
+    # Content notes that match one of the viewer's own lines (see safety).
+    my_line_matches: list[str] = []
 
 
 class AvailabilityIn(BaseModel):

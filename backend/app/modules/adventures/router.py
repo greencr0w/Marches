@@ -62,6 +62,7 @@ from app.modules.hubs.gating import evaluate, players_can_see, validate_prereqs,
 from app.modules.hubs.models import Hub
 from app.modules.maps.models import HexCell, HexMap
 from app.modules.notifications.service import flush_events, notify
+from app.modules.safety.service import my_limits
 from app.modules.users.models import User
 
 router = APIRouter(tags=["adventures"])
@@ -175,6 +176,7 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
     hub_ids = {a.hub_id for a in advs if a.hub_id}
     hub_names = {h.id: h.name for h in db.scalars(select(Hub).where(Hub.id.in_(hub_ids)))} if hub_ids else {}
     field_defs = defs_for(db, m.campaign.id)
+    my_lines = {x.casefold() for x in my_limits(db, m.campaign.id, m.user.id).get("lines", [])}
     out = []
     for a in advs:
         c = n[a.id]
@@ -203,7 +205,8 @@ def _out(db: Session, m: Membership, advs: list[Adventure], *, detail: bool = Fa
             if m.is_dm else [],
             gate_override=a.gate_override if m.is_dm else False,
             visible_to_players=players_can_see(a, gates[a.id]),
-            series_id=a.series_id,
+            series_id=a.series_id, content_notes=a.content_notes or [],
+            my_line_matches=[n for n in (a.content_notes or []) if n.casefold() in my_lines],
         ))
     return out
 
@@ -222,7 +225,7 @@ def _commit(db: Session, adv: Adventure) -> None:
 def list_adventures(
     campaign_id: uuid.UUID, user: CurrentUser, db: DB, when: str = "upcoming", dm_id: uuid.UUID | None = None,
     tag: str | None = None, level: int | None = None, state_filter: str | None = None, q: str | None = None,
-    limit: int = 100, hub_id: uuid.UUID | None = None,
+    limit: int = 100, hub_id: uuid.UUID | None = None, avoid_my_lines: bool = False,
     attr: Annotated[list[str] | None, Query(description="Typed field filters: key:value, key:>=n or key:<=n")] = None,
 ) -> list[AdventureOut]:
     m = get_membership(db, campaign_id, user)
@@ -255,16 +258,19 @@ def list_adventures(
         stmt = stmt.where(type_coerce(Adventure.tags, JSONB).contains([tag]))
     if attr:
         stmt = apply_filters(stmt, attr, defs_for(db, campaign_id), m.is_dm)
+
     if state_filter:
         stmt = _where_state(stmt, state_filter, now)
     limit = min(max(limit, 1), 300)
-    if m.is_dm:
+    lines = {x.casefold() for x in my_limits(db, campaign_id, user.id).get("lines", [])} if avoid_my_lines else set()
+    if m.is_dm and not lines:
         advs = list(db.scalars(stmt.limit(limit)))
     else:
-        # Gating is evaluated in Python, so filter before applying the limit.
+        # Gating and lines are checked in Python, so filter before applying the limit.
         rows = list(db.scalars(stmt.limit(2000)))
-        seen = visible_ids(db, rows, user.id, False)
-        advs = [a for a in rows if a.id in seen][:limit]
+        seen = {a.id for a in rows} if m.is_dm else visible_ids(db, rows, user.id, False)
+        advs = [a for a in rows if a.id in seen
+                and not any(n.casefold() in lines for n in (a.content_notes or []))][:limit]
     return _out(db, m, advs)
 
 

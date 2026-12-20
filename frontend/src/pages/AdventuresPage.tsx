@@ -98,6 +98,10 @@ export default function AdventuresPage() {
           </select>
         )}
         <AdventureFieldFilters defs={fields} value={ff} onChange={setFf} />
+        <label className="flex items-center gap-1">
+          <input type="checkbox" checked={!!f.avoid_my_lines} onChange={(e) => setF({ ...f, avoid_my_lines: e.target.checked || undefined })} />
+          Hide ones with my lines
+        </label>
       </div>
       {advs.isSuccess && advs.data.length === 0 && (
         <Empty>{f.when === "upcoming" ? "No adventures scheduled. Nag a DM!" : "No past adventures yet."}</Empty>
@@ -142,6 +146,8 @@ export function AdventureCard({ a, cid }: { a: Adventure; cid: string }) {
           </span>
         )}
         <AdventureFieldChips defs={fields} values={a.attributes ?? {}} />
+        {a.my_line_matches?.length > 0 && <span className="badge bg-warn-bg text-warn-text">Includes your line: {a.my_line_matches.join(", ")}</span>}
+        {a.content_notes?.length > 0 && <span className="text-ink-500">Content: {a.content_notes.join(", ")}</span>}
         {a.tags.map((t) => (
           <span key={t} className="badge bg-parchment-200">
             {t}
