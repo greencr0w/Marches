@@ -10,7 +10,7 @@ const MODES: { id: ModePref; label: string; icon: string }[] = [
 ];
 
 /** Header button that opens the theme and light/dark chooser. */
-export default function ThemePicker({ className = "" }: { className?: string }) {
+export default function ThemePicker({ className = "", popover = "right-0 mt-2", compact }: { className?: string; popover?: string; compact?: boolean }) {
   const { theme, mode, resolvedMode, setPref } = useTheme();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -29,7 +29,7 @@ export default function ThemePicker({ className = "" }: { className?: string }) 
   }, [open]);
 
   return (
-    <div ref={root} className={`relative ${className}`}>
+    <div ref={root} className={className || "relative"}>
       <button
         type="button"
         className="btn px-2"
@@ -39,13 +39,13 @@ export default function ThemePicker({ className = "" }: { className?: string }) 
         onClick={() => setOpen((o) => !o)}
       >
         <span aria-hidden>{resolvedMode === "dark" ? "☾" : "☀"}</span>
-        <span className="sr-only sm:not-sr-only">Theme</span>
+        <span className={compact ? "sr-only" : "sr-only sm:not-sr-only"}>Theme</span>
       </button>
       {open && (
         <div
           role="dialog"
           aria-label="Appearance"
-          className="card absolute right-0 z-50 mt-2 w-72 space-y-3 p-3 text-left shadow-lg"
+          className={`card absolute z-50 w-72 space-y-3 p-3 text-left shadow-lg ${popover}`}
         >
           <fieldset>
             <legend className="mb-1 text-xs font-semibold tracking-wide text-ink-500 uppercase">Mode</legend>
@@ -57,7 +57,7 @@ export default function ThemePicker({ className = "" }: { className?: string }) 
                   role="radio"
                   aria-checked={mode === m.id}
                   onClick={() => setPref({ mode: m.id })}
-                  className={`btn flex-1 justify-center ${mode === m.id ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`}
+                  className={`btn flex-1 justify-center ${mode === m.id ? "is-on" : ""}`}
                 >
                   <span aria-hidden>{m.icon}</span> {m.label}
                 </button>

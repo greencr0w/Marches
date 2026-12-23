@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
-import { Empty, ErrorText } from "../components/ui";
+import { Empty, ErrorText, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction } from "../lib/queries";
 import { fmtDateTime } from "../lib/time";
@@ -40,7 +40,7 @@ export function ListInput({
       {extra.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {extra.map((s) => (
-            <button key={s} type="button" className="badge bg-parchment-200 hover:bg-parchment-300" onClick={() => onChange([...value, s])}>
+            <button key={s} type="button" className="badge badge-plain hover:bg-parchment-300" onClick={() => onChange([...value, s])}>
               + {s}
             </button>
           ))}
@@ -88,7 +88,7 @@ function TableRules({ c }: { c: Campaign }) {
             <div className={lbl}>Content notes DMs use on adventures</div>
             <div className="mt-1 flex flex-wrap gap-1">
               {t.content_notes.map((n) => (
-                <span key={n} className="badge bg-parchment-200">
+                <span key={n} className="badge badge-plain">
                   {n}
                 </span>
               ))}
@@ -99,7 +99,7 @@ function TableRules({ c }: { c: Campaign }) {
     );
   return (
     <section className="card space-y-3 text-sm">
-      <h2 className="font-semibold">How this table plays</h2>
+      <h2 className="text-xl">How this table plays</h2>
       <label className="block space-y-1">
         <span className={lbl}>Lines: never in the game, for everyone</span>
         <ListInput value={t.lines} onChange={(lines) => setF({ ...t, lines })} placeholder="Harm to children, sexual violence" />
@@ -150,7 +150,7 @@ function MyLimitsCard({ c }: { c: Campaign }) {
   const lbl = "text-xs font-semibold text-ink-500 uppercase";
   return (
     <section className="card space-y-3 text-sm">
-      <h2 className="font-semibold">My limits</h2>
+      <h2 className="text-xl">My limits</h2>
       <p className="text-ink-700">
         Only you and this campaign's DMs see these. DMs see them when you sign up, and adventures whose content notes match
         one of your lines are marked for you (and can be hidden from your list).
@@ -203,7 +203,7 @@ function Concerns({ c }: { c: Campaign }) {
   const admin = c.my_role === "admin";
   return (
     <section className="card space-y-3 text-sm">
-      <h2 className="font-semibold">Raise a concern</h2>
+      <h2 className="text-xl">Raise a concern</h2>
       <p className="text-ink-700">
         Something at the table didn't sit right? Tell the campaign's admins. If you send it anonymously, Marches doesn't keep
         your name at all, so nobody can see who sent it (you won't be able to see it again either).
@@ -280,8 +280,10 @@ function ReportRow({ r, c, admin }: { r: SafetyReport; c: Campaign; admin: boole
 export default function SafetyPage() {
   const c = useOutletContext<Campaign>();
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-4">
-      <h1 className="text-2xl font-bold">Table safety</h1>
+    <div className="page-narrow">
+      <PageHeader icon="checked-shield" title="Table safety">
+        What this table leaves out, what you need, and how to speak up.
+      </PageHeader>
       <TableRules c={c} />
       <MyLimitsCard c={c} />
       <Concerns c={c} />
@@ -295,7 +297,7 @@ export function PartySafetyPanel({ advId }: { advId: string }) {
   if (!q.data || (q.data.members.length === 0 && q.data.conflicts.length === 0)) return null;
   return (
     <section className="card space-y-2 text-sm">
-      <h2 className="font-semibold">The party's limits</h2>
+      <h2 className="text-xl">The party's limits</h2>
       {q.data.conflicts.length > 0 && (
         <p className="rounded bg-warn-bg p-2 text-warn-text">
           This adventure's content notes include someone's line: {q.data.conflicts.join(", ")}. Talk to them, or change the plan.

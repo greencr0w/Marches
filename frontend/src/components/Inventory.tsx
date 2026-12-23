@@ -1,3 +1,5 @@
+import { GameIconSvg } from "../art/MapArt";
+import { itemIcon } from "../art/uiIcons";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
@@ -22,12 +24,29 @@ const TXN: Record<Txn["kind"], string> = {
   reversal: "Reversal",
 };
 
+const RARITY_INK: Record<string, string> = {
+  uncommon: "text-moss-700",
+  rare: "text-moss-700",
+  "very rare": "text-blood-600",
+  legendary: "text-blood-600",
+  artifact: "text-blood-600",
+};
+
+/** What kind of thing it is, at a glance; the finer the item, the stronger the ink. */
+export function ItemIcon({ item }: { item: Pick<Item, "category" | "rarity"> }) {
+  return (
+    <span aria-hidden className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-parchment-200 ${RARITY_INK[item.rarity] ?? "text-ink-700"}`}>
+      <GameIconSvg name={itemIcon(item.category)} className="h-5 w-5" />
+    </span>
+  );
+}
+
 export function ItemBadges({ item }: { item: Item }) {
   return (
     <>
-      {item.rarity && <span className="badge bg-parchment-300 text-ink-900">{item.rarity}</span>}
-      {item.attunement && <span className="badge bg-parchment-200 text-ink-700">Attunement</span>}
-      {item.dm_only && <span className="badge bg-ink-900 text-parchment-50">Hidden</span>}
+      {item.rarity && item.rarity !== "common" && <span className="badge badge-plain">{item.rarity}</span>}
+      {item.attunement && <span className="badge badge-plain">Attunement</span>}
+      {item.dm_only && <span className="badge badge-secret">Hidden</span>}
     </>
   );
 }
@@ -44,7 +63,7 @@ export function InventoryPanel({ campaign, ch, isDm, isOwner }: { campaign: Camp
 
   return (
     <section className="card space-y-3">
-      <h2 className="text-lg font-semibold">Inventory</h2>
+      <h2 className="text-xl">Inventory</h2>
       {inv.data.holdings.length === 0 ? (
         <p className="text-sm text-ink-500">Nothing yet. Items come from DMs, loot, shops and trades.</p>
       ) : (
@@ -52,6 +71,7 @@ export function InventoryPanel({ campaign, ch, isDm, isOwner }: { campaign: Camp
           {inv.data.holdings.map(({ item, quantity }) => (
             <li key={item.id} className="py-1.5">
               <div className="flex flex-wrap items-center gap-2">
+                <ItemIcon item={item} />
                 <button className="text-left font-medium hover:underline" onClick={() => setOpen(open === item.id ? null : item.id)} aria-expanded={open === item.id}>
                   {item.name}
                 </button>

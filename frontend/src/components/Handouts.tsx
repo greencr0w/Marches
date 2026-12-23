@@ -55,7 +55,7 @@ export function HandoutsPanel({ c, adventureId, characterId, isDm }: { c: Campai
   return (
     <section className="card space-y-3">
       <div className="flex items-center gap-2">
-        <h2 className="font-display text-lg">Handouts</h2>
+        <h2 className="text-xl">Handouts</h2>
         {isDm && adventureId && (
           <button className="btn ml-auto" onClick={() => setEditing("new")}>
             New handout

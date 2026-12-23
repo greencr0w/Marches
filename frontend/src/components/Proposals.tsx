@@ -72,7 +72,7 @@ function NewProposal({ c, onDone }: { c: Campaign; onDone: () => void }) {
         save.mutate(undefined, { onSuccess: onDone });
       }}
     >
-      <h2 className="text-lg font-semibold">Propose an adventure</h2>
+      <h2 className="text-xl">Propose an adventure</h2>
       <p className="text-sm text-ink-500">
         Where do you want to go, and why? Other players can say they're in. A DM who takes it on turns it into an adventure
         and schedules it.

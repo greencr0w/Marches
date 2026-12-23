@@ -36,7 +36,7 @@ export function Trades({ c, isDm }: { c: Campaign; isDm: boolean }) {
       </div>
       {offering && <OfferForm c={c} curs={curs} onDone={() => setOffering(false)} />}
       <div className="card space-y-2 text-sm">
-        <h2 className="text-lg font-semibold">Open offers</h2>
+        <h2 className="text-xl">Open offers</h2>
         {open.length === 0 ? <Empty>No open offers.</Empty> : open.map((t) => <TradeRow key={t.id} t={t} curs={curs} />)}
       </div>
       {past.length > 0 && (

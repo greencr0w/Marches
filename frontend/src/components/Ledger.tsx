@@ -38,7 +38,7 @@ export function LedgerPanel({ campaign, ch, isDm, isOwner }: { campaign: Campaig
 
   return (
     <section className="card space-y-3">
-      <h2 className="text-lg font-semibold">Purse and experience</h2>
+      <h2 className="text-xl">Purse and experience</h2>
       <dl className="flex flex-wrap gap-2">
         {curs.map((c) => (
           <div key={c.key} className="rounded bg-parchment-200 px-3 py-1">
@@ -228,7 +228,7 @@ export function RewardsPanel({ a, campaign }: { a: Adventure; campaign: Campaign
 
   return (
     <section className="card space-y-3">
-      <h2 className="text-lg font-semibold">Rewards</h2>
+      <h2 className="text-xl">Rewards</h2>
       {attended.length === 0 ? (
         <Empty>Nobody is marked as attended, so there's no one to reward.</Empty>
       ) : (
@@ -334,7 +334,7 @@ export function CurrencyEditor({ cid }: { cid: string }) {
 
   return (
     <section className="card space-y-2">
-      <h2 className="text-lg font-semibold">Currencies</h2>
+      <h2 className="text-xl">Currencies</h2>
       <p className="text-sm text-ink-500">
         XP and gold are built in. Add others such as downtime days or renown. A weekly or monthly reset sets every active character back to
         the same amount (in the campaign's time zone).

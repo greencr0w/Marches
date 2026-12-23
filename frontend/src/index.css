@@ -71,24 +71,122 @@ h3,
 }
 
 @layer components {
+  /* ---- page frame: every section shares one width, so headings don't jump between pages ---- */
+  .page {
+    @apply mx-auto w-full max-w-6xl space-y-5 px-4 py-5 sm:px-6 lg:px-8 lg:py-7;
+  }
+  .page-narrow {
+    @apply mx-auto w-full max-w-6xl space-y-4 px-4 py-5 sm:px-6 lg:px-8 lg:py-7;
+  }
+  /* Reading and forms keep a comfortable measure, but start where every other page starts. */
+  .page-narrow > * {
+    @apply max-w-3xl;
+  }
+
+  /* ---- controls ---- */
   .btn {
-    @apply inline-flex items-center gap-1 rounded-md border border-ink-700/30 bg-parchment-50 px-3 py-1.5 text-sm font-medium shadow-sm hover:bg-parchment-200 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-9 items-center gap-1.5 rounded-md border border-ink-700/30 bg-parchment-50 px-3 py-1.5 text-sm font-medium whitespace-nowrap shadow-xs hover:border-ink-700/50 hover:bg-parchment-200 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50;
+    transition: background-color 120ms, border-color 120ms, color 120ms;
   }
   .btn-primary {
-    @apply border-moss-700 bg-moss-600 text-parchment-50 hover:bg-moss-700;
+    @apply border-moss-700 bg-moss-600 text-parchment-50 hover:border-moss-700 hover:bg-moss-700;
+  }
+  /* A primary button that can't be pressed yet shouldn't look like a faded live one. */
+  .btn-primary:disabled {
+    @apply border-ink-700/20 bg-parchment-200 text-ink-700 opacity-70;
   }
   .btn-danger {
-    @apply border-blood-600 text-blood-600 hover:bg-blood-600 hover:text-parchment-50;
+    @apply border-blood-600/50 text-blood-600 hover:border-blood-600 hover:bg-blood-600 hover:text-parchment-50;
+  }
+  .btn.is-on {
+    @apply border-ink-700 bg-ink-700 text-parchment-50 hover:bg-ink-700;
   }
   .input {
-    @apply w-full rounded-md border border-ink-700/30 bg-parchment-50 px-2 py-1.5 text-sm placeholder:text-ink-500 focus:border-moss-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-moss-600;
+    @apply min-h-9 w-full rounded-md border border-ink-700/30 bg-parchment-50 px-2.5 py-1.5 text-sm placeholder:text-ink-500 hover:border-ink-700/50 focus:border-moss-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-moss-600;
   }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--th-a600);
+  }
+
+  /* ---- tabs: which view of this section you are in ---- */
+  .tabs {
+    @apply flex gap-1 overflow-x-auto border-b border-ink-700/20;
+    scrollbar-width: none;
+  }
+  .tab {
+    @apply -mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm font-medium whitespace-nowrap text-ink-700 hover:border-ink-700/30 hover:text-ink-900;
+    outline-offset: -2px !important;
+  }
+  .tab.is-on {
+    @apply border-moss-600 font-semibold text-ink-900;
+  }
+
+  /* ---- surfaces ---- */
   .card {
-    @apply rounded-lg border border-ink-700/20 bg-parchment-50 p-4 shadow-sm;
+    @apply rounded-xl border border-ink-700/15 bg-parchment-50 p-4 shadow-sm;
     background-image: var(--paper);
   }
+  /* A card that is one big link. */
+  a.card {
+    transition: transform 150ms, box-shadow 150ms, border-color 150ms;
+  }
+  a.card:hover {
+    @apply -translate-y-0.5 border-moss-600 shadow-md;
+  }
+  /* Something only DMs see, inside a page players also use. */
+  .dm-only {
+    @apply rounded-lg border border-dashed border-blood-600/50 bg-blood-600/5 p-3;
+  }
+  .prose-fell {
+    font-family: var(--font-display);
+    @apply text-[1.0625rem] leading-relaxed;
+  }
+
+  /* ---- badges: tinted, so a page of them stays quiet and only the exceptions shout ---- */
   .badge {
-    @apply inline-block rounded px-1.5 py-0.5 text-xs font-semibold;
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs leading-4 font-semibold whitespace-nowrap;
+    font-family: var(--default-font-family, ui-sans-serif, system-ui, sans-serif);
+    letter-spacing: normal;
+  }
+  .badge-ok {
+    background: color-mix(in srgb, var(--th-a600) 14%, var(--th-s50));
+    color: var(--th-a700);
+  }
+  .badge-bad {
+    background: color-mix(in srgb, var(--th-d600) 10%, var(--th-s50));
+    color: var(--th-d600);
+  }
+  .badge-warn {
+    @apply bg-warn-bg text-warn-text;
+  }
+  .badge-plain {
+    @apply bg-parchment-200 text-ink-900;
+  }
+  .badge-secret {
+    @apply bg-ink-900 text-parchment-50;
+  }
+
+  /* ---- the hex: portraits, page emblems, seats ---- */
+  .hex {
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  }
+
+  /* ---- navigation ---- */
+  .nav-link {
+    @apply flex min-h-10 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-ink-700 hover:bg-parchment-200 hover:text-ink-900 lg:min-h-0 lg:py-1;
+  }
+  .nav-link.is-on {
+    @apply bg-ink-700 text-parchment-50 hover:bg-ink-700 hover:text-parchment-50;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
   }
 }
 
@@ -100,4 +198,18 @@ h3,
 svg[role="application"]:focus-visible {
   outline: 3px solid var(--th-d600);
   outline-offset: -3px;
+}
+
+/* Painted land behind headings (src/art/HexScene.tsx). Dimmed a little in dark mode so it
+   doesn't glow, and faded towards the text it sits beside. */
+:root[data-mode="dark"] .hex-scene {
+  filter: brightness(0.72) saturate(0.85);
+}
+.hero-fade {
+  mask-image: linear-gradient(to bottom, black 45%, transparent 100%);
+}
+@media (width >= 48rem) {
+  .hero-fade {
+    mask-image: linear-gradient(to right, transparent 8%, black 45%);
+  }
 }

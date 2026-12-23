@@ -6,7 +6,7 @@ import { api } from "../lib/api";
 import { useAction, useCampaigns, useMe } from "../lib/queries";
 import type { Campaign } from "../lib/types";
 import ThemePicker from "../theme/ThemePicker";
-import { GameIconSvg } from "../art/MapArt";
+import { HexEmblem, InventedScene } from "../art/HexScene";
 
 export default function Campaigns() {
   const me = useMe().data!;
@@ -30,12 +30,12 @@ export default function Campaigns() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-6">
-      <header className="flex items-center justify-between">
-        <h1 className="flex items-center gap-2 text-4xl">
-          <GameIconSvg name="compass" className="h-8 w-8 text-moss-700" />
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="flex items-center gap-3 text-4xl">
+          <HexEmblem icon="compass" className="bg-moss-600 text-parchment-50" />
           Marches
         </h1>
-        <div className="flex items-center gap-3 text-sm">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
           <span>{me.display_name}</span>
           <ThemePicker />
           <button className="btn" onClick={() => logout()}>
@@ -47,15 +47,18 @@ export default function Campaigns() {
         </div>
       </header>
 
-      <section className="card space-y-2">
-        <h2 className="text-xl font-semibold">Your campaigns</h2>
+      <section className="space-y-3">
+        <h2 className="text-xl">Your campaigns</h2>
         {campaigns.data?.length === 0 && <Empty>You're not in a campaign yet. Ask your DM for an invite code.</Empty>}
-        <ul className="divide-y divide-ink-700/10">
+        <ul className="grid gap-4 sm:grid-cols-2">
           {campaigns.data?.map((c) => (
             <li key={c.id}>
-              <Link to={`/c/${c.id}`} className="flex items-center justify-between py-2 hover:text-moss-700">
-                <span className="font-medium">{c.name}</span>
-                <RoleBadge role={c.my_role} />
+              <Link to={`/c/${c.id}`} className="card block h-full overflow-hidden p-0">
+                <InventedScene seed={c.id} className="block h-28 w-full border-b border-ink-700/15" />
+                <span className="flex items-start justify-between gap-2 p-4">
+                  <span className="font-display text-xl leading-tight">{c.name}</span>
+                  <RoleBadge role={c.my_role} />
+                </span>
               </Link>
             </li>
           ))}
@@ -63,7 +66,7 @@ export default function Campaigns() {
       </section>
 
       <section className="card space-y-2">
-        <h2 className="text-lg font-semibold">Join with an invite code</h2>
+        <h2 className="text-xl">Join with an invite code</h2>
         <form
           className="flex gap-2"
           onSubmit={(e) => {
@@ -83,7 +86,7 @@ export default function Campaigns() {
 
       {me.is_superuser && (
         <section className="card space-y-2">
-          <h2 className="text-lg font-semibold">New campaign</h2>
+          <h2 className="text-xl">New campaign</h2>
           <form
             className="flex gap-2"
             onSubmit={(e) => {
@@ -125,7 +128,7 @@ function ChangePassword() {
     );
   return (
     <section className="card space-y-2">
-      <h2 className="text-lg font-semibold">Change password</h2>
+      <h2 className="text-xl">Change password</h2>
       <input className="input" type="password" autoComplete="current-password" placeholder="Current password" value={current} onChange={(e) => setCurrent(e.target.value)} />
       <input className="input" type="password" autoComplete="new-password" placeholder="New password (12+ characters)" value={next} onChange={(e) => setNext(e.target.value)} />
       <div className="flex gap-2">

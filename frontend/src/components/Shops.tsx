@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { useSearchParams } from "react-router-dom";
 import { useAction, useCharacters, useCurrencies, useHubs, useInventory, useItems, useMe, useQuotes, useRequestId, useShops } from "../lib/queries";
 import type { Campaign, Character, Currency, Shop, StockLine } from "../lib/types";
-import { ItemBadges, curLabel, price } from "./Inventory";
+import { ItemBadges, ItemIcon, curLabel, price } from "./Inventory";
 import { fmt } from "./Ledger";
 import { Empty, ErrorText } from "./ui";
 
@@ -62,7 +62,7 @@ export function Shops({ c, isDm }: { c: Campaign; isDm: boolean }) {
         )}
       </div>
       {adding && <ShopForm cid={c.id} onDone={() => setAdding(false)} />}
-      {shops.data && list.length === 0 && !adding && <Empty>{isDm ? "No shops yet. Add one, then stock it from the item catalogue." : "No shops are open to you yet."}</Empty>}
+      {shops.data && list.length === 0 && !adding && <Empty icon="swap-bag">{isDm ? "No shops yet. Add one, then stock it from the item catalogue." : "No shops are open to you yet."}</Empty>}
       {list.map((s) => (
         <ShopCard key={s.id} c={c} s={s} as={as} isDm={isDm} curs={curs} />
       ))}
@@ -85,11 +85,11 @@ function ShopCard({ c, s, as, isDm, curs }: { c: Campaign; s: Shop; as?: Charact
   return (
     <div className="card space-y-2 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-display text-lg font-semibold">{s.name}</h3>
-        {s.hub_name && <span className="badge bg-parchment-300 text-ink-900">{s.hub_name}</span>}
-        {s.keeper && <span className="text-ink-500">kept by {s.keeper}</span>}
-        {!s.is_open && <span className="badge bg-blood-600/15 text-blood-600">Closed</span>}
-        {!s.visible && <span className="badge bg-ink-900 text-parchment-50">Hidden from players</span>}
+        <h3 className="text-2xl leading-tight">{s.name}</h3>
+        {s.hub_name && <span className="badge badge-plain">{s.hub_name}</span>}
+        {s.keeper && <span className="text-ink-700">kept by {s.keeper}</span>}
+        {!s.is_open && <span className="badge badge-bad">Closed</span>}
+        {!s.visible && <span className="badge badge-secret">Hidden from players</span>}
         <span className="ml-auto" />
         {s.buys_items && s.is_open && as && (
           <button className="btn" onClick={() => setSelling(!selling)}>
@@ -135,8 +135,9 @@ function StockRow({ s, line, as, editing, curs }: { s: Shop; line: StockLine; as
   const max = line.stock ?? 999;
   const afford = (as?.balances?.[line.currency] ?? 0) >= line.price * qty;
   return (
-    <li className="py-1.5">
+    <li className="py-2">
       <div className="flex flex-wrap items-center gap-2">
+        <ItemIcon item={line.item} />
         <button className="text-left font-medium hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
           {line.item.name}
         </button>
@@ -156,7 +157,7 @@ function StockRow({ s, line, as, editing, curs }: { s: Shop; line: StockLine; as
           </>
         ) : (
           <>
-            <span className="w-24 text-right tabular-nums">{price(line.price, line.currency, curs)}</span>
+            <span className="w-24 text-right font-semibold tabular-nums">{price(line.price, line.currency, curs)}</span>
             {as && s.is_open && !soldOut && (
               <>
                 <input
@@ -297,7 +298,7 @@ function ShopForm({ cid, shop, onDone }: { cid: string; shop?: Shop; onDone: () 
           {shop ? "Save shop" : "Add shop"}
         </button>
         {shop && (
-          <button className="btn text-blood-600" onClick={() => window.confirm(`Delete ${shop.name}? Past purchases stay in the history.`) && del.mutate(undefined, { onSuccess: onDone })}>
+          <button className="btn btn-danger" onClick={() => window.confirm(`Delete ${shop.name}? Past purchases stay in the history.`) && del.mutate(undefined, { onSuccess: onDone })}>
             Delete shop
           </button>
         )}

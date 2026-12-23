@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { api } from "../lib/api";
 import { Link } from "react-router-dom";
+import { fmtDay } from "../lib/time";
 import { useAction, useAdventures } from "../lib/queries";
 import type { EntryKind, JournalEntry } from "../lib/types";
+import WikiText from "./WikiText";
 import { ErrorText, KindBadge, StatusBadge } from "./ui";
 
 interface ComposerProps {
@@ -118,12 +120,12 @@ export function EntryCard({ e, cid, isDm, isAdmin, myId }: { e: JournalEntry; ci
   return (
     <article id={e.id} className="card space-y-2 scroll-mt-4">
       <header className="flex flex-wrap items-baseline gap-2">
-        <h3 className="text-lg font-semibold">{e.title}</h3>
+        <h3 className="text-2xl leading-tight">{e.title}</h3>
         <KindBadge kind={e.kind} status={e.status} />
         <StatusBadge status={e.status} />
         <span className="ml-auto text-xs text-ink-500">
           {e.author_name ?? "Unknown"}
-          {e.session_date && ` · session ${e.session_date}`}
+          {e.session_date && ` · session ${fmtDay(e.session_date)}`}
         </span>
       </header>
       {e.adventure_id && (
@@ -134,7 +136,7 @@ export function EntryCard({ e, cid, isDm, isAdmin, myId }: { e: JournalEntry; ci
           </Link>
         </p>
       )}
-      <div className="font-serif whitespace-pre-wrap text-ink-900">{e.body || <em className="text-ink-500">No text.</em>}</div>
+      {e.body ? <WikiText text={e.body} cid={cid} refs={[]} isDm={false} /> : <p className="text-ink-500 italic">No text.</p>}
       {e.review_note && (
         <p className="rounded bg-parchment-200 px-2 py-1 text-sm">
           <span className="font-semibold">DM note:</span> {e.review_note}

@@ -67,7 +67,7 @@ export function DiscordSettings({ cid }: { cid: string }) {
 
   return (
     <section className="card space-y-3">
-      <h2 className="text-lg font-semibold">Discord</h2>
+      <h2 className="text-xl">Discord</h2>
       {!q.data.bot_enabled && (
         <p className="rounded bg-parchment-200 px-3 py-2 text-sm">
           The bot isn't set up on the server yet (BOT_API_TOKEN is empty). You can fill these in now; nothing is posted until it is.
@@ -146,7 +146,7 @@ export function MyNotificationSettings({ cid }: { cid: string }) {
   if (!q.data) return null;
   return (
     <section className="card space-y-2 text-sm">
-      <h2 className="text-lg font-semibold">My notifications</h2>
+      <h2 className="text-xl">My notifications</h2>
       <label className="flex items-center gap-2">
         <input
           type="checkbox"

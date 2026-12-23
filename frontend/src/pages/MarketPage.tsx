@@ -5,7 +5,8 @@ import { MarketImport } from "../components/MarketImport";
 import { GrantForm, ItemBadges, TxnList, price } from "../components/Inventory";
 import { Shops } from "../components/Shops";
 import { Trades } from "../components/Trades";
-import { Empty, ErrorText } from "../components/ui";
+import { ItemIcon } from "../components/Inventory";
+import { Empty, ErrorText, PageHeader, Tabs } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction, useCharacters, useCurrencies, useEconomyActivity, useItems, useLootTables } from "../lib/queries";
 import type { Campaign, Item, LootLine, LootRoll, LootTable } from "../lib/types";
@@ -20,14 +21,11 @@ export default function MarketPage() {
   const setTab = (t: Tab) => setParams(t === "shops" ? {} : { tab: t }, { replace: true });
   const tabs: [Tab, string][] = [["shops", "Shops"], ["trades", "Trades"], ["downtime", "Downtime"], ["catalogue", "Item catalogue"], ...(isDm ? ([["loot", "Loot tables"], ["activity", "Activity"], ["import", "Import"]] as [Tab, string][]) : [])];
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-4">
-      <div className="flex flex-wrap gap-2">
-        {tabs.map(([t, label]) => (
-          <button key={t} className={`btn ${tab === t ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`} onClick={() => setTab(t)}>
-            {label}
-          </button>
-        ))}
-      </div>
+    <div className="page">
+      <PageHeader icon="swap-bag" title="Market">
+        {isDm ? "Shops, trades, downtime and the item catalogue behind them." : "Buy, sell, trade with the party, and spend your time between sessions."}
+      </PageHeader>
+      <Tabs label="Market" value={tab} onChange={setTab} tabs={tabs} />
       {tab === "shops" && <Shops c={c} isDm={isDm} />}
       {tab === "trades" && <Trades c={c} isDm={isDm} />}
       {tab === "downtime" && <Downtime c={c} isDm={isDm} />}
@@ -68,7 +66,7 @@ function Catalogue({ c, isDm }: { c: Campaign; isDm: boolean }) {
   return (
     <section className="card space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-lg font-semibold">Item catalogue</h2>
+        <h2 className="text-xl">Item catalogue</h2>
         <input className="input ml-auto w-48" placeholder="Search items…" value={q} onChange={(e) => setQ(e.target.value)} />
         {isDm && (
           <>
@@ -90,11 +88,12 @@ function Catalogue({ c, isDm }: { c: Campaign; isDm: boolean }) {
           {list.map((i) => (
             <li key={i.id} className={`py-1.5 ${i.archived ? "opacity-60" : ""}`}>
               <div className="flex flex-wrap items-center gap-2">
+                <ItemIcon item={i} />
                 <button className="text-left font-medium hover:underline" aria-expanded={open === i.id} onClick={() => setOpen(open === i.id ? null : i.id)}>
                   {i.name}
                 </button>
                 <ItemBadges item={i} />
-                {i.archived && <span className="badge bg-parchment-200 text-ink-500">Archived</span>}
+                {i.archived && <span className="badge badge-plain">Archived</span>}
                 <span className="ml-auto text-xs text-ink-500">{i.category}</span>
                 <span className="w-24 text-right tabular-nums">{i.value > 0 ? price(i.value, i.value_currency, curs) : "—"}</span>
               </div>
@@ -169,7 +168,7 @@ function ItemForm({ cid, item, onDone }: { cid: string; item?: Item; onDone: () 
             <button className="btn" onClick={() => archive.mutate(undefined, { onSuccess: onDone })}>
               {item.archived ? "Bring back" : "Archive"}
             </button>
-            <button className="btn text-blood-600" onClick={() => window.confirm(`Delete ${item.name}?`) && del.mutate(undefined, { onSuccess: onDone })}>
+            <button className="btn btn-danger" onClick={() => window.confirm(`Delete ${item.name}?`) && del.mutate(undefined, { onSuccess: onDone })}>
               Delete
             </button>
           </>
@@ -343,7 +342,7 @@ function TableEditor({ c, table, onDone }: { c: Campaign; table?: LootTable; onD
           Cancel
         </button>
         {table && (
-          <button className="btn text-blood-600" onClick={() => window.confirm(`Delete ${table.name}?`) && del.mutate(undefined, { onSuccess: onDone })}>
+          <button className="btn btn-danger" onClick={() => window.confirm(`Delete ${table.name}?`) && del.mutate(undefined, { onSuccess: onDone })}>
             Delete
           </button>
         )}
@@ -362,7 +361,7 @@ function Activity({ c }: { c: Campaign }) {
   const who = (id: string | null) => chars.find((x) => x.id === id)?.name ?? "";
   return (
     <section className="card space-y-2 text-sm">
-      <h2 className="text-lg font-semibold">Economy activity</h2>
+      <h2 className="text-xl">Economy activity</h2>
       <p className="text-ink-500">Every hand-out, purchase, sale and trade, newest first. Reverse puts items and coins back and keeps both lines in the history.</p>
       <TxnList txns={txns} curs={curs} campaign={c} canReverse showWho={(t) => who(t.character_id)} />
     </section>

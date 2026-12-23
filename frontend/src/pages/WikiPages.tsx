@@ -5,7 +5,9 @@ import { dayLabel } from "../lib/worldcal";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import WikiText from "../components/WikiText";
-import { Empty, ErrorText } from "../components/ui";
+import { HexEmblem } from "../art/HexScene";
+import { WIKI_ICONS } from "../art/uiIcons";
+import { Empty, ErrorText, PageHeader, Tabs } from "../components/ui";
 import { api } from "../lib/api";
 import { type DiffLine, diffLines } from "../lib/diff";
 import { forceLayout } from "../lib/layout";
@@ -43,16 +45,16 @@ const VIS: [WikiVisibility, string, string][] = [
 ];
 
 export function TypeBadge({ t }: { t: WikiPageType }) {
-  return <span className="badge bg-parchment-300 text-ink-900">{TYPE_LABEL[t]}</span>;
+  return <span className="badge badge-plain">{TYPE_LABEL[t]}</span>;
 }
 
 export function VisBadge({ v }: { v: WikiVisibility }) {
   if (v === "players") return null;
-  if (v === "known") return <span className="badge bg-moss-600 text-parchment-50">Known to some</span>;
+  if (v === "known") return <span className="badge badge-ok">Known to some</span>;
   return v === "dm" ? (
-    <span className="badge bg-ink-900 text-parchment-50">DM only</span>
+    <span className="badge badge-secret">DM only</span>
   ) : (
-    <span className="badge bg-parchment-200 text-ink-700">Draft</span>
+    <span className="badge badge-plain">Draft</span>
   );
 }
 
@@ -80,12 +82,16 @@ function tree(pages: WikiSummary[]): Node[] {
 
 function Row({ p, cid }: { p: WikiSummary; cid: string }) {
   return (
-    <Link to={`/c/${cid}/wiki/${p.id}`} className="flex flex-wrap items-baseline gap-2 rounded px-2 py-1 hover:bg-parchment-200">
-      <span className="font-medium">{p.title}</span>
-      <TypeBadge t={p.page_type} />
-      <VisBadge v={p.visibility} />
-      {p.category && <span className="text-xs text-ink-500">{p.category}</span>}
-      {p.summary && <span className="w-full truncate text-sm text-ink-500 sm:w-auto sm:flex-1">{p.summary}</span>}
+    <Link to={`/c/${cid}/wiki/${p.id}`} className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-parchment-200">
+      <HexEmblem icon={WIKI_ICONS[p.page_type]} size={36} className="bg-parchment-300 text-ink-700" />
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-2">
+          <span className="font-display text-lg leading-snug">{p.title}</span>
+          <span className="text-xs text-ink-500">{[TYPE_LABEL[p.page_type], p.category].filter(Boolean).join(" · ")}</span>
+          <VisBadge v={p.visibility} />
+        </span>
+        {p.summary && <span className="block truncate text-sm text-ink-700">{p.summary}</span>}
+      </span>
     </Link>
   );
 }
@@ -122,47 +128,54 @@ export function WikiIndex() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4 p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-auto text-2xl font-bold">World wiki</h1>
-        <form
-          role="search"
-          className="flex gap-1"
-          onSubmit={(e) => {
-            e.preventDefault();
-            set("q", text.trim());
-          }}
-        >
-          <input className="input w-56" placeholder="Search the wiki…" aria-label="Search the wiki" value={text} onChange={(e) => setText(e.target.value)} />
-          <button className="btn">Search</button>
-        </form>
-        <Link className="btn" to={`/c/${c.id}/wiki/graph`}>
-          Connections
-        </Link>
-        <a
-          className="btn"
-          href={`/api/campaigns/${c.id}/export/vault.zip`}
-          download
-          title="Download the wiki and chronicle as Markdown files you can open in Obsidian (only what you can see)"
-        >
-          Export
-        </a>
-        {isDm && (
-          <Link className="btn btn-primary" to={`/c/${c.id}/wiki/new`}>
-            New page
-          </Link>
-        )}
-      </div>
+    <div className="page">
+      <PageHeader
+        icon="open-book"
+        title="World wiki"
+        actions={
+          <>
+            <Link className="btn" to={`/c/${c.id}/wiki/graph`}>
+              Connections
+            </Link>
+            <a
+              className="btn"
+              href={`/api/campaigns/${c.id}/export/vault.zip`}
+              download
+              title="Download the wiki and chronicle as Markdown files you can open in Obsidian (only what you can see)"
+            >
+              Export
+            </a>
+            {isDm && (
+              <Link className="btn btn-primary" to={`/c/${c.id}/wiki/new`}>
+                New page
+              </Link>
+            )}
+          </>
+        }
+      >
+        People, places and old stories, linked to each other.
+      </PageHeader>
+      <form
+        role="search"
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          set("q", text.trim());
+        }}
+      >
+        <input className="input max-w-md" placeholder="Search the wiki…" aria-label="Search the wiki" value={text} onChange={(e) => setText(e.target.value)} />
+        <button className="btn">Search</button>
+      </form>
       {isDm && <TemplateList cid={c.id} />}
       <div className="flex flex-wrap items-center gap-1 text-sm">
-        <button className={`btn ${!type ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`} onClick={() => set("type", "")}>
-          All
-        </button>
-        {PAGE_TYPES.filter(([t]) => t !== "folder").map(([t, label]) => (
-          <button key={t} className={`btn ${type === t ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`} onClick={() => set("type", t)}>
-            {label}
-          </button>
-        ))}
+        <div className="min-w-0 flex-1 basis-72">
+          <Tabs
+            label="Page type"
+            value={type}
+            onChange={(t) => set("type", t)}
+            tabs={[["", "All"], ...(PAGE_TYPES.filter(([t]) => t !== "folder") as [string, string][])]}
+          />
+        </div>
         {(categories.data?.length ?? 0) > 0 && (
           <select className="input ml-auto w-auto" aria-label="Category" value={category} onChange={(e) => set("category", e.target.value)}>
             <option value="">Any category</option>
@@ -191,7 +204,7 @@ export function WikiIndex() {
         <Empty>{filtered ? "Nothing matches." : isDm ? "No pages yet. Start with a place or an NPC." : "The DMs haven't shared any pages yet."}</Empty>
       )}
       {pages.data && pages.data.length > 0 && (
-        <div className="card">
+        <div className="card p-2 sm:p-3">
           {filtered ? (
             <ul>
               {pages.data.map((p) => (
@@ -229,7 +242,7 @@ export function WikiView() {
   const places = markersHere.data ?? [];
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-4 p-4 lg:grid-cols-[1fr_16rem]">
+    <div className="page grid items-start gap-6 space-y-0 lg:grid-cols-[1fr_16rem]">
       <article className="min-w-0 space-y-3">
         <nav aria-label="Breadcrumb" className="text-sm text-ink-500">
           <Link to={`/c/${c.id}/wiki`} className="underline">
@@ -245,7 +258,8 @@ export function WikiView() {
           )}
         </nav>
         <header className="flex flex-wrap items-center gap-2">
-          <h1 className="text-3xl font-bold">{p.title}</h1>
+          <HexEmblem icon={WIKI_ICONS[p.page_type]} />
+          <h1 className="text-4xl leading-tight">{p.title}</h1>
           <TypeBadge t={p.page_type} />
           <VisBadge v={p.visibility} />
           {p.visibility === "known" && p.known_by_names.length > 0 && <span className="text-sm text-ink-500">Known to {p.known_by_names.join(", ")}</span>}
@@ -255,7 +269,7 @@ export function WikiView() {
             </Link>
           )}
         </header>
-        {p.summary && <p className="text-lg text-ink-700 italic">{p.summary}</p>}
+        {p.summary && <p className="prose-fell text-xl text-ink-700 italic">{p.summary}</p>}
         {p.body ? (
           <WikiText text={p.body} cid={c.id} refs={p.refs} isDm={isDm} />
         ) : (
@@ -263,8 +277,8 @@ export function WikiView() {
         )}
         {(p.page_type === "timeline" || p.events.length > 0) && <TimelineEvents page={p} cid={c.id} isDm={isDm} />}
         {p.dm_notes !== null && (
-          <section className="rounded-lg border-2 border-dashed border-ink-900/40 bg-parchment-200 p-3" aria-label="DM notes">
-            <h2 className="mb-1 text-sm font-bold tracking-wide uppercase">DM notes · hidden from players</h2>
+          <section className="dm-only" aria-label="DM notes">
+            <h2 className="mb-1 text-lg">DM notes, hidden from players</h2>
             {p.dm_notes ? <WikiText text={p.dm_notes} cid={c.id} refs={p.refs} isDm /> : <p className="text-sm text-ink-500 italic">None.</p>}
           </section>
         )}
@@ -386,7 +400,7 @@ function TimelineEvents({ page, cid, isDm }: { page: WikiPage; cid: string; isDm
           {(e.day_label || e.date) && <p className="text-sm font-semibold tracking-wide text-moss-700 uppercase">{e.day_label || e.date}</p>}
           <h3 className="flex flex-wrap items-center gap-2 text-lg font-bold">
             {e.title}
-            {e.dm_only && <span className="badge bg-ink-900 text-parchment-50">DM only</span>}
+            {e.dm_only && <span className="badge badge-secret">DM only</span>}
           </h3>
           {e.text && <WikiText text={e.text} cid={cid} refs={page.refs} isDm={isDm} />}
         </li>
@@ -639,13 +653,13 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
 
   return (
     <form
-      className="mx-auto max-w-4xl space-y-3 p-4"
+      className="page"
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate(undefined, { onSuccess: (p) => nav(`/c/${c.id}/wiki/${p.id}`) });
       }}
     >
-      <h1 className="text-2xl font-bold">{page ? `Edit “${page.title}”` : "New wiki page"}</h1>
+      <h1 className="text-3xl">{page ? `Edit “${page.title}”` : "New wiki page"}</h1>
       {!page && <TemplatePicker cid={c.id} onPick={applyTemplate} />}
       <div className="grid gap-2 sm:grid-cols-[1fr_10rem_12rem]">
         <label className="text-sm">
@@ -680,7 +694,7 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
               .sort((a, b) => (a.page_type === "folder" ? 0 : 1) - (b.page_type === "folder" ? 0 : 1) || a.title.localeCompare(b.title))
               .map((x) => (
                 <option key={x.id} value={x.id}>
-                  {x.page_type === "folder" ? "📁 " : ""}
+                  {x.page_type === "folder" ? "Folder: " : ""}
                   {x.title}
                 </option>
               ))}
@@ -753,7 +767,7 @@ function Editor({ c, page }: { c: Campaign; page?: WikiPage }) {
         <legend>Map hexes</legend>
         <ul className="flex flex-wrap gap-1">
           {d.hex_ids.map((h) => (
-            <li key={h} className="badge bg-parchment-200 text-ink-900">
+            <li key={h} className="badge badge-plain">
               {hexNames.get(h) ?? "Hex"}{" "}
               <button type="button" aria-label="Unlink hex" onClick={() => set("hex_ids", d.hex_ids.filter((x) => x !== h))}>
                 ✕
@@ -838,7 +852,7 @@ export function WikiHistory() {
 
   if (c.my_role === "player") return <div className="p-8">Page history is for DMs.</div>;
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-4">
+    <div className="page">
       <nav className="text-sm text-ink-500">
         <Link to={`/c/${c.id}/wiki`} className="underline">
           Wiki
@@ -848,7 +862,7 @@ export function WikiHistory() {
           {page.data?.title ?? "Page"}
         </Link>
       </nav>
-      <h1 className="text-2xl font-bold">History</h1>
+      <h1 className="text-3xl">History</h1>
       <ErrorText error={revs.error ?? restore.error} />
       <table className="w-full text-sm">
         <thead>
@@ -895,7 +909,7 @@ export function WikiHistory() {
 
       {ra.data && rb.data && (
         <section className="space-y-3">
-          <h2 className="text-xl font-semibold">
+          <h2 className="text-xl">
             Changes from #{ra.data.number} to #{rb.data.number}
           </h2>
           {flat(ra.data).map(([label, before], i) => {
@@ -959,7 +973,7 @@ export function WikiGraph() {
   const dim = (i: number) => focus !== null && !near.has(i);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-3 p-4">
+    <div className="page">
       <nav className="text-sm text-ink-500">
         <Link to={`/c/${c.id}/wiki`} className="underline">
           Wiki

@@ -1,24 +1,23 @@
 import { type ReactNode, useState } from "react";
 import { Link, useOutletContext, useParams, useSearchParams } from "react-router-dom";
-import { Empty, ErrorText } from "../components/ui";
+import { GameIconSvg } from "../art/MapArt";
+import type { GameIcon } from "../art/gameIcons.generated";
+import { Empty, ErrorText, PageHeader, Tabs } from "../components/ui";
 import { api } from "../lib/api";
 import { WorldChanges } from "../components/SessionWorld";
 import { useAction, useCharacters, useDigest, useMapView, useMaps, useSessionSummary, useTimeline } from "../lib/queries";
-import { fmtDateTime } from "../lib/time";
+import { fmtDateTime, fmtDay } from "../lib/time";
 import type { Campaign, CatchupChronicle, CatchupHex, CatchupSession, Digest, RewardLine } from "../lib/types";
 import { TypeBadge } from "./WikiPages";
-
-const fmtDay = (d: string) =>
-  new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "long", year: "numeric" });
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function Section({ title, children, count }: { title: string; children: ReactNode; count?: number }) {
   return (
     <section className="card space-y-2">
-      <h2 className="text-lg font-semibold">
+      <h2 className="text-xl">
         {title}
-        {count !== undefined && <span className="ml-2 text-sm font-normal text-ink-500">{count}</span>}
+        {count !== undefined && <span className="badge badge-plain ml-2 align-middle tabular-nums">{count}</span>}
       </h2>
       {children}
     </section>
@@ -64,15 +63,15 @@ export function ChronicleCard({ e, cid }: { e: CatchupChronicle; cid: string }) 
         <Link className="underline" to={`/c/${cid}/journal#${e.id}`}>
           {e.title}
         </Link>{" "}
-        <span className={`badge ${e.kind === "official" ? "bg-moss-700 text-parchment-50" : "bg-parchment-300 text-ink-900"}`}>
+        <span className={`badge align-middle ${e.kind === "official" ? "badge-ok" : "badge-plain"}`}>
           {e.kind === "official" ? "Canon" : "Player account"}
         </span>
       </h3>
       <p className="text-xs text-ink-500">
         {e.author_name ?? "Unknown"}
-        {e.session_date && ` · session ${e.session_date}`}
+        {e.session_date && ` · session ${fmtDay(e.session_date)}`}
       </p>
-      {e.excerpt && <p className="font-serif text-sm text-ink-900">{e.excerpt}</p>}
+      {e.excerpt && <p className="font-serif text-sm text-ink-900">{e.excerpt.replace(/\*\*|\[\[|\]\]/g, "")}</p>}
     </article>
   );
 }
@@ -81,19 +80,33 @@ function hexName(h: CatchupHex) {
   return h.label || `${h.map_name} ${h.q},${h.r}`;
 }
 
+/** Places with names first; the unnamed hexes are only coordinates, so they stay folded away. */
 function HexList({ hexes, total, cid }: { hexes: CatchupHex[]; total: number; cid: string }) {
+  const chips = (list: CatchupHex[]) => (
+    <ul className="flex flex-wrap gap-1.5 text-sm">
+      {list.map((h) => (
+        <li key={h.id}>
+          <Link className="badge badge-plain hover:bg-parchment-300" to={`/c/${cid}/catchup?hex=${h.id}`} title="What happened around here">
+            {hexName(h)}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+  const named = hexes.filter((h) => h.label);
+  const rest = hexes.filter((h) => !h.label);
   return (
     <>
-      <ul className="flex flex-wrap gap-1 text-sm">
-        {hexes.map((h) => (
-          <li key={h.id}>
-            <Link className="badge bg-parchment-200 text-ink-900 hover:bg-parchment-300" to={`/c/${cid}/catchup?hex=${h.id}`} title="What happened around here">
-              {hexName(h)}
-            </Link>
-          </li>
-        ))}
-      </ul>
-      {total > hexes.length && <p className="text-xs text-ink-500">and {total - hexes.length} more.</p>}
+      {named.length > 0 && chips(named)}
+      {rest.length > 0 && (
+        <details className="space-y-2 text-sm">
+          <summary className="cursor-pointer text-ink-700">
+            {total - named.length} {named.length ? "more without a name" : "without a name"}
+          </summary>
+          {chips(rest)}
+          {total > hexes.length && <p className="text-xs text-ink-500">and {total - hexes.length} more.</p>}
+        </details>
+      )}
     </>
   );
 }
@@ -155,7 +168,7 @@ export function DigestView({ d, cid }: { d: Digest; cid: string }) {
                   {p.title}
                 </Link>
                 <TypeBadge t={p.page_type} />
-                {p.is_new && <span className="badge bg-moss-600 text-parchment-50">New</span>}
+                {p.is_new && <span className="badge badge-ok">New</span>}
                 {p.summary && <span className="text-ink-500">{p.summary}</span>}
               </li>
             ))}
@@ -189,25 +202,42 @@ export function DigestView({ d, cid }: { d: Digest; cid: string }) {
 export function CatchupTeaser({ cid }: { cid: string }) {
   const d = useDigest(cid).data;
   if (!d) return null;
-  const parts = [
-    d.sessions.length && plural(d.sessions.length, "session"),
-    d.chronicle.length && plural(d.chronicle.length, "chronicle entry").replace("entrys", "entries"),
-    d.hexes_total && `${plural(d.hexes_total, "hex")} explored`.replace("hexs", "hexes"),
-    d.wiki.length && plural(d.wiki.length, "wiki update"),
-    d.adventures.length && plural(d.adventures.length, "new adventure"),
-  ].filter(Boolean);
+  const all: [number, string, string, GameIcon, string][] = [
+    [d.sessions.length, "session", "sessions", "crossed-swords", "catchup"],
+    [d.chronicle.length, "chronicle entry", "chronicle entries", "quill-ink", "journal"],
+    [d.hexes_total, "hex explored", "hexes explored", "treasure-map", "map"],
+    [d.wiki.length, "wiki update", "wiki updates", "open-book", "wiki"],
+    [d.adventures.length, "new adventure", "new adventures", "direction-sign", "adventures"],
+  ];
+  const news = all.filter(([n]) => n > 0);
   return (
-    <section className="card md:col-span-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Since you were last here</h2>
-        <Link className="btn" to={`/c/${cid}/catchup`}>
-          Catch up
+    <section aria-labelledby="since" className="space-y-3 lg:col-span-3">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h2 id="since" className="text-xl">
+          Since you were last here
+        </h2>
+        <span className="flex-1 text-sm text-ink-500">{fmtDateTime(d.since)}</span>
+        <Link className="text-sm font-medium text-moss-700 underline" to={`/c/${cid}/catchup`}>
+          Read the full catch-up
         </Link>
       </div>
-      <p className="text-sm text-ink-700">
-        {parts.length ? parts.join(" · ") : "Nothing new."}{" "}
-        <span className="text-ink-500">(since {fmtDateTime(d.since)})</span>
-      </p>
+      {news.length === 0 ? (
+        <p className="text-sm text-ink-700">Nothing new. The marches are quiet.</p>
+      ) : (
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+          {news.map(([n, one, many, icon, to]) => (
+            <li key={to}>
+              <Link to={`/c/${cid}/${to}`} className="card flex h-full items-center gap-3 p-3">
+                <GameIconSvg name={icon} className="h-7 w-7 shrink-0 text-moss-700" />
+                <span className="min-w-0">
+                  <span className="block text-xl leading-tight font-semibold tabular-nums">{n.toLocaleString()}</span>
+                  <span className="block text-xs text-ink-700">{n === 1 ? one : many}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -264,7 +294,7 @@ function TimelinePage({ cid, before, last, more }: { cid: string; before?: strin
         {t.data.days.map((d) => (
           <li key={d.day} className="space-y-2">
             <span className="absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full bg-moss-600" aria-hidden />
-            <h2 className="font-semibold">{fmtDay(d.day)}</h2>
+            <h2 className="text-xl">{fmtDay(d.day)}</h2>
             {d.sessions.map((s) => (
               <div key={s.id} className="card">
                 <SessionCard s={s} cid={cid} />
@@ -305,20 +335,22 @@ export function CatchupPage() {
     for (const [k, v] of Object.entries(o)) if (v) p.set(k, v);
     setParams(p);
   };
-  const tab = (active: boolean) => `btn ${active ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`;
   const d = digest.data;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-auto text-2xl font-bold">Catch up</h1>
-        <button className={tab(view === "new" && !character && !hex)} onClick={() => set({})}>
-          What's new
-        </button>
-        <button className={tab(view === "timeline")} onClick={() => set({ view: "timeline" })}>
-          Timeline
-        </button>
-      </div>
+    <div className="page-narrow">
+      <PageHeader icon="sunrise" title="Catch up">
+        What the world did while you were away.
+      </PageHeader>
+      <Tabs
+        label="Catch up"
+        value={view === "timeline" ? "timeline" : "new"}
+        onChange={(v) => set(v === "timeline" ? { view: v } : {})}
+        tabs={[
+          ["new", "What's new"],
+          ["timeline", "Timeline"],
+        ]}
+      />
 
       {view === "timeline" ? (
         <Timeline cid={c.id} />
@@ -383,7 +415,7 @@ export function SessionSummaryPage() {
   if (!s.data) return <div className="p-8 text-ink-500">Loading…</div>;
   const x = s.data;
   return (
-    <div className="mx-auto max-w-3xl space-y-3 p-4">
+    <div className="page-narrow">
       <nav className="text-sm text-ink-500">
         <Link className="underline" to={`/c/${c.id}/catchup?view=timeline`}>
           Timeline

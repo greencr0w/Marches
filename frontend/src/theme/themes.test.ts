@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { contrast } from "./contrast";
+import { contrast, mix } from "./contrast";
 import { THEMES, themesCss } from "./palettes";
 
 const cssPath = fileURLToPath(new URL("./themes.css", import.meta.url));
@@ -40,6 +40,14 @@ for (const theme of THEMES)
         ["active nav label", p.s50, p.t700, TEXT],
         ["DM-only badge", p.s50, p.t900, TEXT],
         ["review badge", p.warnText, p.warnBg, TEXT],
+        ["good-news badge (.badge-ok)", p.a700, mix(p.a600, p.s50, 0.14), TEXT],
+        ["bad-news badge (.badge-bad)", p.d600, mix(p.d600, p.s50, 0.1), TEXT],
+        ["plain badge", p.t900, p.s200, TEXT],
+        ["menu link on hover", p.t900, p.s200, TEXT],
+        ["DM note text", p.t900, mix(p.d600, p.s50, 0.05), TEXT],
+        ["muted text in a DM note", p.t500, mix(p.d600, p.s50, 0.05), TEXT],
+        ["not-yet-ready button label", mix(p.t700, p.s200, 0.7), p.s200, UI],
+        ["filled seat", p.a600, p.s50, UI],
         ["focused input border", p.a600, p.s50, UI],
         ["map selection outline", p.d600, p.mapBg, UI],
         ["map coordinates on map", p.t500, p.mapBg, TEXT],

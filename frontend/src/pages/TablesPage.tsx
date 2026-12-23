@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { entriesText, KIND_LABEL, parseEntries, RollResult, useRandomRolls, useRandomTables } from "../components/RandomTables";
-import { Empty, ErrorText } from "../components/ui";
+import { Empty, ErrorText, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction, useHubs, useTiles } from "../lib/queries";
 import { relative } from "../lib/time";
@@ -16,23 +16,26 @@ export default function TablesPage() {
   const rolls = useRandomRolls(c.id).data ?? [];
   const [editing, setEditing] = useState<RandomTable | "new" | null>(null);
   return (
-    <div className="mx-auto grid max-w-6xl gap-4 p-4 lg:grid-cols-[1fr_20rem]">
+    <div className="page grid gap-5 space-y-0 lg:grid-cols-[1fr_20rem]">
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-display text-2xl">Random tables</h1>
-          <button className="btn ml-auto" onClick={() => setEditing("new")}>
-            New table
-          </button>
-        </div>
+        <PageHeader
+          icon="rolling-dices"
+          title="Random tables"
+          actions={
+            <button className="btn btn-primary" onClick={() => setEditing("new")}>
+              New table
+            </button>
+          }
+        />
         <p className="text-sm text-ink-600">
           Only DMs see these. Limit a table to some terrain or to the area round a hub, and “Roll for this hex” on the world map rolls the tables that
           fit. Write <code>{"{2d6}"}</code> in an entry to roll dice, and <code>[[Table name]]</code> to roll on another table.
         </p>
         {editing && <TableEditor c={c} table={editing === "new" ? undefined : editing} onDone={() => setEditing(null)} />}
-        {tables.length === 0 && !editing && <Empty>No tables yet. Start with encounters for your most common terrain.</Empty>}
+        {tables.length === 0 && !editing && <Empty icon="rolling-dices">No tables yet. Start with encounters for your most common terrain.</Empty>}
         {KINDS.filter((k) => tables.some((t) => t.kind === k)).map((k) => (
           <section key={k} className="space-y-2">
-            <h2 className="font-display text-lg">{KIND_LABEL[k]}</h2>
+            <h2 className="text-xl">{KIND_LABEL[k]}</h2>
             {tables
               .filter((t) => t.kind === k)
               .map((t) => (
@@ -42,7 +45,7 @@ export default function TablesPage() {
         ))}
       </div>
       <aside className="card h-fit space-y-2 text-sm">
-        <h2 className="font-display text-lg">Recent rolls</h2>
+        <h2 className="text-xl">Recent rolls</h2>
         {rolls.length === 0 && <p className="text-ink-500">Nothing rolled yet.</p>}
         {rolls.map((x) => (
           <LogRow key={x.id} cid={c.id} x={x} />
@@ -186,7 +189,7 @@ function TableEditor({ c, table, onDone }: { c: Campaign; table?: RandomTable; o
           Cancel
         </button>
         {table && (
-          <button className="btn text-blood-600" onClick={() => window.confirm(`Delete ${table.name}?`) && del.mutate(undefined, { onSuccess: onDone })}>
+          <button className="btn btn-danger" onClick={() => window.confirm(`Delete ${table.name}?`) && del.mutate(undefined, { onSuccess: onDone })}>
             Delete
           </button>
         )}

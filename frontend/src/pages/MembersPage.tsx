@@ -1,3 +1,4 @@
+import { HexEmblem } from "../art/HexScene";
 import { useOutletContext } from "react-router-dom";
 import { AdventureFieldEditor } from "../components/AdventureFields";
 import { ApiKeys } from "../components/ApiKeys";
@@ -6,7 +7,7 @@ import { ImportPanel } from "../components/ImportPanel";
 import { DiscordSettings } from "../components/DiscordSettings";
 import { DeleteCampaign } from "../components/DeleteCampaign";
 import { CurrencyEditor } from "../components/Ledger";
-import { ErrorText, RoleBadge } from "../components/ui";
+import { ErrorText, RoleBadge, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction, useAudit, useMembers } from "../lib/queries";
 import type { Campaign, Role } from "../lib/types";
@@ -25,7 +26,10 @@ export default function MembersPage() {
   const rotate = useAction(() => api.post(`/campaigns/${c.id}/join-code`), [["campaign", c.id]]);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4 p-4">
+    <div className="page">
+      <PageHeader icon="conversation" title={isAdmin ? "Administration" : "Members"}>
+        {isAdmin ? "Who is in the campaign, and how it runs." : "Who is at the table."}
+      </PageHeader>
       {isAdmin && (
         <section className="card flex flex-wrap items-center gap-3">
           <span className="text-sm">
@@ -39,14 +43,14 @@ export default function MembersPage() {
       )}
 
       <section className="card">
-        <h2 className="mb-2 text-lg font-semibold">Members</h2>
+        <h2 className="mb-2 text-xl">Members</h2>
         <ul className="divide-y divide-ink-700/10">
           {members.data?.map((m) => (
             <li key={m.user_id} className="flex items-center gap-3 py-2">
               {m.avatar_url ? (
-                <img src={m.avatar_url} alt="" className="h-7 w-7 rounded-full" />
+                <img src={m.avatar_url} alt="" className="h-8 w-8 rounded-full" />
               ) : (
-                <div className="h-7 w-7 rounded-full bg-parchment-300" />
+                <HexEmblem icon="person" size={32} className="bg-parchment-300 text-ink-700" />
               )}
               <span className="flex-1 font-medium">{m.display_name}</span>
               {isAdmin ? (
@@ -78,7 +82,7 @@ export default function MembersPage() {
 
       {isAdmin && (
         <section className="card">
-          <h2 className="mb-2 text-lg font-semibold">Audit log</h2>
+          <h2 className="mb-2 text-xl">Audit log</h2>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="text-xs text-ink-500 uppercase">

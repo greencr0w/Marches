@@ -1,10 +1,14 @@
 import { Link, useOutletContext } from "react-router-dom";
 import { WorldDateLine } from "./WorldCalendarPage";
 import { MyNotificationSettings } from "../components/DiscordSettings";
-import { CharStatusBadge, Empty, Portrait } from "../components/ui";
+import { GameIconSvg } from "../art/MapArt";
+import { WorldScene } from "../art/HexScene";
+import type { GameIcon } from "../art/gameIcons.generated";
+import { CharStatusBadge, Empty, Portrait, StatusBadge } from "../components/ui";
 import { useAdventures, useCharacters, useJournal, useMe, useMembers } from "../lib/queries";
-import { AdventureCard } from "./AdventuresPage";
+import { AdventureCard } from "../components/AdventureCard";
 import { CatchupTeaser } from "./CatchupPages";
+import { fmtDay } from "../lib/time";
 import type { Campaign } from "../lib/types";
 
 export default function Dashboard() {
@@ -20,119 +24,142 @@ export default function Dashboard() {
   const pendingChars = useCharacters(c.id, { status: "pending" }, isDm);
   const myNotes = mine.data?.filter((e) => e.author_id === me.id) ?? [];
 
+  const waiting = (pending.data?.length ?? 0) + (pendingChars.data?.length ?? 0);
+
   return (
-    <div className="mx-auto grid max-w-5xl gap-4 p-4 md:grid-cols-2">
-      <section className="card md:col-span-2">
-        <h1 className="text-2xl font-bold">Welcome back, {me.display_name}</h1>
-        <WorldDateLine c={c} />
-        {c.description && <p className="mt-1 whitespace-pre-line text-ink-700">{c.description}</p>}
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Link className="btn btn-primary" to={`/c/${c.id}/map`}>
-            Open the world map
-          </Link>
-          <Link className="btn" to={`/c/${c.id}/journal?compose=1`}>
-            Write session notes
-          </Link>
+    <div className="page">
+      <section className="card relative isolate overflow-hidden p-0">
+        <WorldScene cid={c.id} className="hero-fade block h-36 w-full md:absolute md:inset-y-0 md:right-0 md:-z-10 md:h-full md:w-3/5" />
+        <div className="space-y-3 p-5 md:max-w-[52%] md:py-10 md:pl-8">
+          <div>
+            <p className="text-ink-700">Welcome back, {me.display_name}</p>
+            <h1 className="text-4xl leading-tight lg:text-5xl">{c.name}</h1>
+          </div>
+          {c.description && <p className="whitespace-pre-line text-ink-700">{c.description}</p>}
+          <WorldDateLine c={c} />
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Link className="btn btn-primary" to={`/c/${c.id}/map`}>
+              <GameIconSvg name="treasure-map" className="h-4 w-4" />
+              Open the world map
+            </Link>
+            <Link className="btn" to={`/c/${c.id}/journal?compose=1`}>
+              <GameIconSvg name="quill-ink" className="h-4 w-4" />
+              Write session notes
+            </Link>
+          </div>
         </div>
       </section>
 
-      <CatchupTeaser cid={c.id} />
+      <div className="grid items-start gap-x-6 gap-y-7 lg:grid-cols-3">
+        <CatchupTeaser cid={c.id} />
 
-      <section className="card md:col-span-2">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Coming up</h2>
-          <Link className="btn" to={`/c/${c.id}/adventures`}>
-            All adventures
-          </Link>
-        </div>
-        {upcoming.data?.length === 0 && <Empty>No adventures scheduled yet.</Empty>}
-        <div className="mt-2 space-y-2">
+        <section className="space-y-3 lg:col-span-2">
+          <Heading title="Coming up" to={`/c/${c.id}/adventures`} link="All adventures" />
+          {upcoming.data?.length === 0 && (
+            <div className="card">
+              <Empty icon="crossed-swords">{isDm ? "Nothing on the board. Post an adventure and the players will see it here." : "No adventures scheduled yet."}</Empty>
+            </div>
+          )}
           {upcoming.data?.slice(0, 3).map((a) => (
             <AdventureCard key={a.id} a={a} cid={c.id} />
           ))}
-        </div>
-      </section>
-
-      {isDm && (
-        <section className="card">
-          <h2 className="text-lg font-semibold">DM desk</h2>
-          <p className="text-sm text-ink-700">
-            {pending.data?.length ?? 0} player note{pending.data?.length === 1 ? "" : "s"} and{" "}
-            {pendingChars.data?.length ?? 0} character{pendingChars.data?.length === 1 ? "" : "s"} awaiting review.
-          </p>
-          <div className="mt-2 flex gap-2">
-            <Link className="btn" to={`/c/${c.id}/journal?view=review`}>
-              Review notes
-            </Link>
-            <Link className="btn" to={`/c/${c.id}/characters`}>
-              Review characters
-            </Link>
-          </div>
         </section>
-      )}
 
-      {c.my_role === "admin" && (
-        <section className="card">
-          <h2 className="text-lg font-semibold">Administration</h2>
-          <p className="text-sm text-ink-700">
-            {members.data?.length ?? 0} members. Invite code: <code className="font-mono">{c.join_code}</code>
-          </p>
-          <Link className="btn mt-2" to={`/c/${c.id}/members`}>
-            Manage members
-          </Link>
-        </section>
-      )}
+        <div className="space-y-7">
+          {isDm && (
+            <section className="space-y-3">
+              <Heading title="DM desk" />
+              <div className="card space-y-1 p-2">
+                <DeskLink to={`/c/${c.id}/journal?view=review`} icon="quill-ink" text="Player notes to review" n={pending.data?.length ?? 0} />
+                <DeskLink to={`/c/${c.id}/characters`} icon="three-friends" text="Characters to approve" n={pendingChars.data?.length ?? 0} />
+                {waiting === 0 && <p className="px-2 pb-1 text-sm text-ink-500">Nothing is waiting on you.</p>}
+              </div>
+            </section>
+          )}
 
-      <section className="card md:col-span-2">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Your characters</h2>
-          <Link className="btn" to={`/c/${c.id}/characters/new`}>
-            New character
-          </Link>
-        </div>
-        {myChars.data?.length === 0 && <Empty>No characters yet.</Empty>}
-        <div className="mt-2 flex flex-wrap gap-3">
-          {myChars.data?.map((ch) => (
-            <Link key={ch.id} to={`/c/${c.id}/characters/${ch.id}`} className="flex items-center gap-2 rounded border border-ink-700/20 px-3 py-2 hover:border-moss-600">
-              <Portrait id={ch.portrait_id} name={ch.name} size={36} />
-              <span>
-                <span className="block font-medium">{ch.name}</span>
-                <span className="flex items-center gap-1 text-xs text-ink-500">
-                  Lv {ch.level} <CharStatusBadge status={ch.status} />
+          <section className="space-y-3">
+            <Heading title="Your characters" to={`/c/${c.id}/characters/new`} link="New character" />
+            {myChars.data?.length === 0 && (
+              <p className="text-sm text-ink-700">{isDm ? "You aren't playing anyone here." : "Make a character to sign up for adventures."}</p>
+            )}
+            {myChars.data?.map((ch) => (
+              <Link key={ch.id} to={`/c/${c.id}/characters/${ch.id}`} className="card flex items-center gap-3 p-3">
+                <Portrait id={ch.portrait_id} name={ch.name} cls={ch.char_class} size={52} />
+                <span className="min-w-0">
+                  <span className="block truncate font-display text-lg leading-tight">{ch.name}</span>
+                  <span className="flex flex-wrap items-center gap-1.5 text-sm text-ink-700">
+                    Level {ch.level} {ch.char_class}
+                    {ch.status !== "active" && <CharStatusBadge status={ch.status} />}
+                  </span>
                 </span>
-              </span>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      <section className="card">
-        <h2 className="text-lg font-semibold">Latest from the chronicle</h2>
-        {canon.data?.length === 0 && <Empty>No official recaps yet.</Empty>}
-        <ul className="mt-2 space-y-1">
-          {canon.data?.slice(0, 5).map((e) => (
-            <li key={e.id} className="text-sm">
-              <Link to={`/c/${c.id}/journal#${e.id}`} className="font-medium hover:text-moss-700">
-                {e.title}
               </Link>
-              {e.session_date && <span className="text-ink-500"> · {e.session_date}</span>}
-            </li>
-          ))}
-        </ul>
-      </section>
+            ))}
+          </section>
 
-      <section className="card">
-        <h2 className="text-lg font-semibold">Your notes</h2>
-        {myNotes.length === 0 && <Empty>You haven't written any notes yet.</Empty>}
-        <ul className="mt-2 space-y-1 text-sm">
-          {myNotes.slice(0, 5).map((e) => (
-            <li key={e.id}>
-              {e.title} <span className="text-ink-500">· {e.status === "submitted" ? "awaiting review" : e.status}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <MyNotificationSettings cid={c.id} />
+          <section className="space-y-3">
+            <Heading title="Latest from the chronicle" />
+            {canon.data?.length === 0 && <p className="text-sm text-ink-700">No official recaps yet.</p>}
+            <ul className="divide-y divide-ink-700/15">
+              {canon.data?.slice(0, 5).map((e) => (
+                <li key={e.id}>
+                  <Link to={`/c/${c.id}/journal#${e.id}`} className="block py-2 hover:text-moss-700">
+                    <span className="block font-display text-lg leading-tight">{e.title}</span>
+                    {e.session_date && <span className="text-sm text-ink-500">{fmtDay(e.session_date)}</span>}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {myNotes.length > 0 && (
+            <section className="space-y-3">
+              <Heading title="Your notes" to={`/c/${c.id}/journal?view=mine`} link="All notes" />
+              <ul className="divide-y divide-ink-700/15 text-sm">
+                {myNotes.slice(0, 5).map((e) => (
+                  <li key={e.id} className="flex items-center gap-2 py-2">
+                    <span className="min-w-0 flex-1 truncate">{e.title}</span>
+                    <StatusBadge status={e.status} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {c.my_role === "admin" && (
+            <section className="space-y-2">
+              <Heading title="Administration" to={`/c/${c.id}/members`} link="Manage members" />
+              <p className="text-sm text-ink-700">
+                {members.data?.length ?? 0} members. Invite code: <code className="rounded bg-parchment-200 px-1.5 py-0.5 font-mono">{c.join_code}</code>
+              </p>
+            </section>
+          )}
+
+          <MyNotificationSettings cid={c.id} />
+        </div>
+      </div>
     </div>
+  );
+}
+
+function Heading({ title, to, link }: { title: string; to?: string; link?: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <h2 className="text-xl">{title}</h2>
+      {to && (
+        <Link className="shrink-0 text-sm font-medium text-moss-700 underline" to={to}>
+          {link}
+        </Link>
+      )}
+    </div>
+  );
+}
+
+function DeskLink({ to, icon, text, n }: { to: string; icon: GameIcon; text: string; n: number }) {
+  return (
+    <Link to={to} className="nav-link">
+      <GameIconSvg name={icon} className="h-5 w-5 shrink-0" />
+      <span className="flex-1">{text}</span>
+      <span className={`badge tabular-nums ${n ? "badge-warn" : "badge-plain"}`}>{n}</span>
+    </Link>
   );
 }

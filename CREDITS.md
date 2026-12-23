@@ -17,7 +17,10 @@ recoloured at runtime to match the active theme.
   crystal-growth, evil-tree, flower-twirl, desert-skull, crystal-shine, wave-crest,
   stalagtite, mushroom-gills, hanging-spider, broken-skull, burning-embers, ghost, mountains,
   volcano, frozen-block, fountain, beech, meteor-impact, castle, trade, axe-in-stump,
-  wizard-staff, magic-swirl, fizzing-flask, magic-gate, locked-fortress
+  wizard-staff, magic-swirl, fizzing-flask, magic-gate, locked-fortress,
+  cog, open-book, scales, checked-shield, crown, quill-ink, swap-bag, hourglass,
+  black-flag, conversation, hood, holy-symbol, lyre, fist, battle-axe, potion-ball,
+  gem-pendant, breastplate, broadsword, knapsack, ringing-bell, sunrise, anvil
 - **Delapouite** (https://delapouite.com): high-grass, hills, stone-pile, smoking-volcano,
   swamp, reed, cactus, desert, village, tower-flag, castle-ruins, dungeon-gate, position-
   marker, medieval-gate, house, wood-cabin, barn, watchtower, fishing-boat, tipi, camping-
@@ -28,7 +31,9 @@ recoloured at runtime to match the active theme.
   sea-cliff, coral, ice-cubes, underground-cave, waterfall, hole, steam, hill-fort,
   military-fort, camel, gold-mine, spell-book, observatory, crystal-shrine, greek-temple,
   byzantin-temple, viking-church, saint-basil-cathedral, circle-forest, star-altar,
-  grave-flowers, crypt-entrance, orc-head, warlock-hood, spooky-house, broken-wall, air-balloon
+  grave-flowers, crypt-entrance, orc-head, warlock-hood, spooky-house, broken-wall, air-balloon,
+  scroll-quill, oak-leaf, bow-arrow, wizard-face, person, hamburger-menu, rolling-dices,
+  calendar, histogram, three-friends, shaking-hands
 
 To add an icon, list it with its author in `frontend/scripts/build-icons.mjs`, run
 `npm run icons`, and add it here.

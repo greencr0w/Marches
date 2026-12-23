@@ -54,7 +54,7 @@ export function ImportPanel({ cid }: { cid: string }) {
 
   return (
     <section className="card space-y-3">
-      <h2 className="text-lg font-semibold">Import from westmarches.games</h2>
+      <h2 className="text-xl">Import from westmarches.games</h2>
       <p className="text-sm text-ink-500">
         Upload the zip from <em>Settings → Advanced → Export Community</em>, or
         its CSV and Markdown files. Characters, adventures, reward history and
@@ -73,10 +73,10 @@ export function ImportPanel({ cid }: { cid: string }) {
             setReport(null);
           }}
         />
-        <label className="flex items-center gap-1">
+        <label className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
           Pages with no visibility marker
           <select
-            className="input w-auto"
+            className="input w-auto max-w-full"
             value={visibility}
             onChange={(e) => setVisibility(e.target.value as typeof visibility)}
           >

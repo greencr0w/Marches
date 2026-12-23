@@ -65,7 +65,7 @@ export function AdventureFieldEditor({ cid }: { cid: string }) {
 
   return (
     <section className="card space-y-2">
-      <h2 className="text-lg font-semibold">Adventure fields</h2>
+      <h2 className="text-xl">Adventure fields</h2>
       <p className="text-sm text-ink-500">
         Typed details every adventure can carry, such as a danger level from 1
         to 5 or the region it explores. Players can filter the adventure board
@@ -284,7 +284,7 @@ export function AdventureFieldChips({
       {shown.map((d) => (
         <span
           key={d.key}
-          className="badge bg-parchment-200"
+          className="badge badge-plain"
           title={d.dm_only ? "Only DMs see this" : undefined}
         >
           {d.kind === "boolean"
