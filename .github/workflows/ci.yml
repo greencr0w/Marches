@@ -181,7 +181,10 @@ jobs:
       - name: Python (backend, bot)
         run: |
           pip install ./backend -r discord_bot/requirements.txt
-          pip-audit --skip-editable
+          # CVE-2026-137940: a crash in Pillow's ImageMath, which Marches never uses. No fixed
+          # release as of 2026-12-23. When there is one, require it in backend/pyproject.toml
+          # and drop this exception.
+          pip-audit --skip-editable --ignore-vuln CVE-2026-137940
       - name: npm (production dependencies)
         working-directory: frontend
         run: npm audit --omit=dev --audit-level=high
