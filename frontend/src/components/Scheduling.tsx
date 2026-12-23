@@ -42,7 +42,7 @@ export function CalendarPanel({ c }: { c: Campaign }) {
   const webcal = (u: string) => u.replace(/^https?:/, "webcal:");
   return (
     <section className="card space-y-3">
-      <h2 className="font-semibold">Add adventures to your calendar</h2>
+      <h2 className="text-xl">Add adventures to your calendar</h2>
       <p className="text-sm text-ink-700">
         Paste one of these addresses into Google Calendar (Other calendars → From URL), Apple Calendar (File → New Calendar
         Subscription) or Outlook (Add calendar → Subscribe from web). Calendars check for changes every hour or so, so new times
@@ -119,8 +119,8 @@ function PollCard({ p }: { p: TimePoll }) {
     <section className="card space-y-2">
       <div className="flex flex-wrap items-baseline gap-2">
         <h3 className="text-lg font-semibold">{p.title}</h3>
-        {p.status === "closed" && <span className="badge bg-moss-600 text-parchment-50">Decided</span>}
-        {p.status === "open" && !p.voting_open && <span className="badge bg-warn-bg text-warn-text">Voting closed</span>}
+        {p.status === "closed" && <span className="badge badge-ok">Decided</span>}
+        {p.status === "open" && !p.voting_open && <span className="badge badge-warn">Voting closed</span>}
         <span className="ml-auto text-sm text-ink-500">
           {p.respondents} answered{p.closes_at && p.voting_open ? ` · closes ${fmtDateTime(p.closes_at)}` : ""}
         </span>
@@ -356,7 +356,7 @@ function SeriesCard({ s }: { s: AdventureSeries }) {
         <h3 className="text-lg font-semibold">
           {s.latest_adventure_id ? <Link to={`/c/${s.campaign_id}/adventures/${s.latest_adventure_id}`}>{s.title}</Link> : s.title}
         </h3>
-        {s.paused && <span className="badge bg-warn-bg text-warn-text">Paused</span>}
+        {s.paused && <span className="badge badge-warn">Paused</span>}
         <span className="ml-auto text-sm text-ink-700">
           {everyLabel(s.every_weeks)}, {WEEKDAYS[s.weekday]} {s.time_local} · signups open {s.post_days_before} days ahead
         </span>
@@ -368,7 +368,7 @@ function SeriesCard({ s }: { s: AdventureSeries }) {
         </div>
         <div className="mt-1 flex flex-wrap gap-2">
           {s.next_local.map((d) => (
-            <span key={d} className="badge bg-parchment-200">
+            <span key={d} className="badge badge-plain">
               {localLabel(d)}
               {s.can_manage && (
                 <button className="ml-1 underline" title="Don't run this date" onClick={() => skip(d.slice(0, 10))}>

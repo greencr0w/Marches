@@ -59,7 +59,7 @@ export function Downtime({ c, isDm }: { c: Campaign; isDm: boolean }) {
       {isDm && <TradesmenAdmin c={c} />}
       {isDm && pending.length > 0 && (
         <section className="card space-y-2">
-          <h2 className="font-display text-lg">Waiting for you ({pending.length})</h2>
+          <h2 className="text-xl">Waiting for you ({pending.length})</h2>
           {pending.map((r) => (
             <Decide key={r.id} c={c} r={r} act={acts.find((a) => a.id === r.activity_id)} curs={curs} />
           ))}
@@ -67,7 +67,7 @@ export function Downtime({ c, isDm }: { c: Campaign; isDm: boolean }) {
       )}
       <section className="space-y-2">
         <div className="flex items-center gap-2">
-          <h2 className="font-display text-lg">Things to do</h2>
+          <h2 className="text-xl">Things to do</h2>
           {isDm && (
             <button className="btn ml-auto" onClick={() => setEditing("new")}>
               New activity or recipe
@@ -124,7 +124,7 @@ export function Downtime({ c, isDm }: { c: Campaign; isDm: boolean }) {
         )}
       </section>
       <section className="card space-y-2 text-sm">
-        <h2 className="font-display text-lg">{isDm ? "All requests" : "Your requests"}</h2>
+        <h2 className="text-xl">{isDm ? "All requests" : "Your requests"}</h2>
         {reqs.length === 0 && <Empty>Nothing yet.</Empty>}
         {reqs.map((r) => (
           <RequestRow key={r.id} r={r} isDm={isDm} />
@@ -263,7 +263,7 @@ function Decide({ c, r, act, curs }: { c: Campaign; r: DowntimeRequest; act?: Do
         <button className="btn btn-primary" disabled={decide.isPending} onClick={() => decide.mutate("approve")}>
           Approve
         </button>
-        <button className="btn text-blood-600" disabled={decide.isPending} onClick={() => decide.mutate("reject")}>
+        <button className="btn btn-danger" disabled={decide.isPending} onClick={() => decide.mutate("reject")}>
           Turn down
         </button>
       </div>
@@ -451,7 +451,7 @@ function ActivityEditor({ c, act, onDone }: { c: Campaign; act?: DowntimeActivit
           Cancel
         </button>
         {act && (
-          <button className="btn text-blood-600" onClick={() => window.confirm(`Delete ${act.name}? Past requests keep its name.`) && del.mutate(undefined, { onSuccess: onDone })}>
+          <button className="btn btn-danger" onClick={() => window.confirm(`Delete ${act.name}? Past requests keep its name.`) && del.mutate(undefined, { onSuccess: onDone })}>
             Delete
           </button>
         )}
@@ -499,7 +499,7 @@ function Staying({ c }: { c: Campaign }) {
   if (chars.length === 0) return null;
   return (
     <section className="card space-y-1">
-      <h2 className="font-display text-lg">Where you're staying</h2>
+      <h2 className="text-xl">Where you're staying</h2>
       <p className="text-xs text-ink-500">Set the town you ended your last session in. You can work with the tradesmen there.</p>
       {chars.map((x) => (
         <LocationPicker key={x.id} c={c} ch={x} />
@@ -527,7 +527,7 @@ function TradesmenAdmin({ c }: { c: Campaign }) {
   return (
     <section className="card space-y-2 text-sm">
       <div className="flex items-center gap-2">
-        <h2 className="font-display text-lg">Tradesmen</h2>
+        <h2 className="text-xl">Tradesmen</h2>
         <button className="btn ml-auto" onClick={() => setOpen(!open)}>
           {open ? "Close" : "Add a tradesman"}
         </button>

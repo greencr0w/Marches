@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ErrorText } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuthConfig } from "../lib/queries";
+import { HexEmblem, InventedScene } from "../art/HexScene";
 import ThemePicker from "../theme/ThemePicker";
 
 export default function Login() {
@@ -41,12 +42,14 @@ export default function Login() {
   };
 
   return (
-    <div className="relative flex min-h-full items-center justify-center p-6">
+    <div className="relative isolate flex min-h-full items-center justify-center overflow-hidden p-6">
+      <InventedScene seed="the marches" frontier className="absolute inset-0 -z-10 h-full w-full" />
       <ThemePicker className="absolute top-4 right-4" />
-      <div className="card w-full max-w-sm space-y-5 text-center">
-        <div>
-          <h1 className="text-4xl font-bold tracking-wide">Marches</h1>
-          <p className="mt-1 text-sm text-ink-500">The shared world awaits its cartographers.</p>
+      <div className="card w-full max-w-sm space-y-5 p-6 text-center shadow-xl">
+        <div className="flex flex-col items-center">
+          <HexEmblem icon="compass" size={72} className="bg-moss-600 text-parchment-50" />
+          <h1 className="mt-3 text-5xl">Marches</h1>
+          <p className="mt-1 text-ink-700">The shared world awaits its cartographers.</p>
         </div>
         {discordError && (
           <p role="alert" className="rounded border border-blood-600/40 p-2 text-sm text-blood-600">

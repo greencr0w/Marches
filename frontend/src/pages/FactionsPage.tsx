@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
-import { Empty, ErrorText } from "../components/ui";
+import { Empty, ErrorText, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction, useCharacters } from "../lib/queries";
 import { fmtDateTime } from "../lib/time";
@@ -18,6 +18,22 @@ const DEFAULT_RANKS: FactionRank[] = [
   { name: "Honoured", min: 25, price_percent: 90 },
   { name: "Exalted", min: 50, price_percent: 80 },
 ];
+
+/** Where a score sits between the faction's lowest and highest rank, measured from zero. */
+function StandingBar({ score, ranks }: { score: number; ranks: FactionRank[] }) {
+  const lo = Math.min(0, score, ...ranks.map((r) => r.min));
+  const hi = Math.max(1, score, ...ranks.map((r) => r.min));
+  const at = (v: number) => ((v - lo) / (hi - lo)) * 100;
+  const [from, to] = score < 0 ? [at(score), at(0)] : [at(0), at(score)];
+  return (
+    <span aria-hidden className="relative block h-2.5 rounded-full bg-parchment-200">
+      {ranks.map((r) => (
+        <span key={r.name + r.min} className="absolute inset-y-0 w-px bg-ink-700/25" style={{ left: `${at(r.min)}%` }} />
+      ))}
+      <span className={`absolute inset-y-0 rounded-full ${score < 0 ? "bg-blood-600" : "bg-moss-600"}`} style={{ left: `${from}%`, width: `max(4px, ${to - from}%)` }} />
+    </span>
+  );
+}
 
 function FactionForm({ c, f, onDone }: { c: Campaign; f?: Faction; onDone: () => void }) {
   const [d, setD] = useState({ name: f?.name ?? "", summary: f?.summary ?? "", visible: f?.visible ?? true, ranks: f?.ranks ?? DEFAULT_RANKS });
@@ -154,7 +170,7 @@ export function AdventureReputationPanel({ c, a }: { c: Campaign; a: Adventure }
   if (factions.length === 0) return null;
   return (
     <section className="card space-y-2">
-      <h2 className="font-semibold">Reputation from this session</h2>
+      <h2 className="text-xl">Reputation from this session</h2>
       <ReputationChange c={c} factions={factions} adventure={a} />
     </section>
   );
@@ -166,10 +182,10 @@ export function CharacterReputationPanel({ chId }: { chId: string }) {
   if (!q.data || q.data.standings.length === 0) return null;
   return (
     <section className="card space-y-2 text-sm">
-      <h2 className="font-semibold">Standing</h2>
+      <h2 className="text-xl">Standing</h2>
       <ul className="flex flex-wrap gap-2">
         {q.data.standings.map((s) => (
-          <li key={s.faction_id} className="badge bg-parchment-200" title={`${s.score} · shop prices ${s.price_percent}%`}>
+          <li key={s.faction_id} className="badge badge-plain" title={`${s.score} · shop prices ${s.price_percent}%`}>
             {s.faction_name}: {s.rank} ({s.score > 0 ? "+" : ""}
             {s.score}){s.visible ? "" : " · hidden"}
           </li>
@@ -202,30 +218,33 @@ export default function FactionsPage() {
   const [editing, setEditing] = useState<string | null>(null);
   const factions = q.data ?? [];
   return (
-    <div className="mx-auto max-w-4xl space-y-4 p-4">
-      <div className="flex items-center gap-2">
-        <h1 className="flex-1 text-2xl font-bold">Factions</h1>
-        {isDm && editing === null && (
-          <button className="btn btn-primary" onClick={() => setEditing("new")}>
-            New faction
-          </button>
-        )}
-      </div>
-      <p className="text-sm text-ink-700">
+    <div className="page">
+      <PageHeader
+        icon="black-flag"
+        title="Factions"
+        actions={
+          isDm &&
+          editing === null && (
+            <button className="btn btn-primary" onClick={() => setEditing("new")}>
+              New faction
+            </button>
+          )
+        }
+      >
         {isDm
           ? "Guilds, temples and houses that remember what characters do. Standing can unlock adventures and change shop prices."
           : "Who in the world thinks what of your characters. Some adventures need a good name with a faction, and some shops charge by it."}
-      </p>
+      </PageHeader>
       {editing === "new" && <FactionForm c={c} onDone={() => setEditing(null)} />}
-      {q.isSuccess && factions.length === 0 && editing !== "new" && <Empty>No factions yet.</Empty>}
+      {q.isSuccess && factions.length === 0 && editing !== "new" && <Empty icon="black-flag">No factions yet.</Empty>}
       {factions.map((f) =>
         editing === f.id ? (
           <FactionForm key={f.id} c={c} f={f} onDone={() => setEditing(null)} />
         ) : (
           <section key={f.id} className="card space-y-2">
             <div className="flex flex-wrap items-baseline gap-2">
-              <h2 className="text-lg font-semibold">{f.name}</h2>
-              {!f.visible && <span className="badge bg-ink-900 text-parchment-50">Hidden from players</span>}
+              <h2 className="text-2xl leading-tight">{f.name}</h2>
+              {!f.visible && <span className="badge badge-secret">Hidden from players</span>}
               {f.wiki_page_id && (
                 <Link className="text-sm underline" to={`/c/${c.id}/wiki/${f.wiki_page_id}`}>
                   Wiki page
@@ -238,35 +257,38 @@ export default function FactionsPage() {
               )}
             </div>
             {f.summary && <p className="text-sm whitespace-pre-wrap">{f.summary}</p>}
-            <p className="text-xs text-ink-500">
-              {f.ranks.map((r) => `${r.name} from ${r.min}`).join(" · ")}
-            </p>
             {f.standings.length > 0 ? (
-              <table className="text-sm">
-                <tbody>
-                  {f.standings.map((s) => (
-                    <tr key={s.character_id}>
-                      <td className="pr-3">
-                        <Link className="underline" to={`/c/${c.id}/characters/${s.character_id}`}>
-                          {s.character_name}
-                        </Link>
-                        {isDm && s.owner_name && <span className="text-ink-500"> ({s.owner_name})</span>}
-                      </td>
-                      <td className="pr-3">{s.rank}</td>
-                      <td className="text-ink-500">{s.score}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <ul className="divide-y divide-ink-700/10 text-sm">
+                {f.standings.map((s) => (
+                  <li key={s.character_id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_9rem]">
+                    <span className="truncate">
+                      <Link className="font-medium hover:underline" to={`/c/${c.id}/characters/${s.character_id}`}>
+                        {s.character_name}
+                      </Link>
+                      {isDm && s.owner_name && <span className="text-ink-500"> ({s.owner_name})</span>}
+                    </span>
+                    <span className="order-last col-span-2 sm:order-none sm:col-span-1">
+                      <StandingBar score={s.score} ranks={f.ranks} />
+                    </span>
+                    <span className="text-right">
+                      <span className="font-medium">{s.rank}</span> <span className="text-ink-500 tabular-nums">{s.score > 0 ? `+${s.score}` : s.score}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
             ) : (
-              <p className="text-xs text-ink-500 italic">No standings recorded yet.</p>
+              <p className="text-sm text-ink-500">No standings recorded yet.</p>
             )}
+            <details className="text-xs text-ink-500">
+              <summary className="cursor-pointer">Ranks</summary>
+              {f.ranks.map((r) => `${r.name} from ${r.min}`).join(" · ")}
+            </details>
           </section>
         ),
       )}
       {isDm && factions.length > 0 && (
         <section className="card space-y-2">
-          <h2 className="font-semibold">Change standing</h2>
+          <h2 className="text-xl">Change standing</h2>
           <ReputationChange c={c} factions={factions} />
         </section>
       )}

@@ -9,6 +9,8 @@ import { useWorldCalendar } from "./WorldCalendarPage";
 import { AdventureReputationPanel, useFactions } from "./FactionsPage";
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { AdventureStateBadge, Empty, ErrorText, Portrait, SignupBadge } from "../components/ui";
+import { Seats } from "../components/AdventureCard";
+import { WorldScene } from "../art/HexScene";
 import { api } from "../lib/api";
 import { useAction, useAdventure, useAdventureFields, useCharacters, useHubs, useLeads, useMapView, useMaps, useMe, useMembers } from "../lib/queries";
 import { relative, sessionTime } from "../lib/time";
@@ -26,73 +28,76 @@ function AdventureView({ campaign, id }: { campaign: Campaign; id: string }) {
   const q = useAdventure(id);
   const fields = useAdventureFields(campaign.id).data ?? [];
   const [editing, setEditing] = useState(false);
+  const hubHex = useHubs(campaign.id).data?.find((h) => h.id === q.data?.hub_id)?.hex_id;
   if (q.isError) return <div className="p-8">Adventure not found.</div>;
   if (!q.data) return <div className="p-8 text-ink-500">Loading…</div>;
   const a = q.data;
   if (editing) return <AdventureForm campaign={campaign} existing={a} onDone={() => setEditing(false)} />;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4 p-4">
+    <div className="page">
       <Link to={`/c/${campaign.id}/adventures`} className="text-sm text-ink-500 hover:underline">
         ← All adventures
       </Link>
-      <section className="card space-y-2">
-        <div className="flex flex-wrap items-baseline gap-2">
-          <h1 className="text-3xl font-bold">{a.title}</h1>
-          <AdventureStateBadge state={a.state} />
-          {a.signup_mode === "approval" && <span className="badge bg-parchment-200">DM approves signups</span>}
-        </div>
-        <p className="text-ink-700">
-          {sessionTime(a.starts_at, a.timezone)}
-          {a.starts_at && a.state !== "completed" && ` · ${relative(a.starts_at)}`} · {Math.round(a.duration_minutes / 6) / 10} h
-        </p>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-700">
-          <span>DM {a.dm_name ?? "—"}</span>
-          <span>
-            Levels {a.level_min}–{a.level_max}
-          </span>
-          <span>
-            {a.min_players}–{a.max_players} players
-          </span>
-          {a.hub_id && a.hub_name && (
-            <Link className="underline" to={`/c/${campaign.id}/hubs/${a.hub_id}`}>
-              From {a.hub_name}
-            </Link>
-          )}
-          {a.start_hex_label && <span>Starts at {a.start_hex_label}</span>}
-          {a.destination && <span>Heading for {a.destination}</span>}
-          <AdventureFieldChips defs={fields} values={a.attributes ?? {}} />
-          {a.tags.map((t) => (
-            <span key={t} className="badge bg-parchment-200">
-              {t}
+      <section className="card overflow-hidden p-0">
+        <WorldScene cid={campaign.id} hexId={a.start_hex_id ?? hubHex} className="block h-32 w-full border-b border-ink-700/15 sm:h-40" />
+        <div className="space-y-2.5 p-5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 className="text-4xl leading-tight">{a.title}</h1>
+            <AdventureStateBadge state={a.state} />
+            {a.signup_mode === "approval" && <span className="badge badge-plain">DM approves signups</span>}
+          </div>
+          <p className="text-ink-700">
+            {sessionTime(a.starts_at, a.timezone)}
+            {a.starts_at && a.state !== "completed" && ` · ${relative(a.starts_at)}`} · {Math.round(a.duration_minutes / 6) / 10} h
+          </p>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-700">
+            <Seats taken={a.confirmed} max={a.max_players} />
+            <span>needs {a.min_players} to run</span>
+            <span>
+              Levels {a.level_min}–{a.level_max}
             </span>
-          ))}
+            <span>DM {a.dm_name ?? "not set"}</span>
+            {a.hub_id && a.hub_name && (
+              <Link className="underline" to={`/c/${campaign.id}/hubs/${a.hub_id}`}>
+                From {a.hub_name}
+              </Link>
+            )}
+            {a.start_hex_label && <span>Starts at {a.start_hex_label}</span>}
+            {a.destination && <span>Heading for {a.destination}</span>}
+            <AdventureFieldChips defs={fields} values={a.attributes ?? {}} />
+            {a.tags.map((t) => (
+              <span key={t} className="badge badge-plain">
+                {t}
+              </span>
+            ))}
+          </div>
+          {(a.rep_requirements ?? []).length > 0 && (
+            <p className="text-sm text-ink-700">
+              <span className="font-semibold">Needs:</span> {a.rep_requirements!.map((r) => r.label).join(", ")}
+            </p>
+          )}
+          {a.world_date && <p className="text-sm text-ink-700">In the world: {a.world_date}</p>}
+          {a.content_notes.length > 0 && (
+            <p className="text-sm text-ink-700">
+              <span className="font-semibold">Content notes:</span> {a.content_notes.join(", ")}
+            </p>
+          )}
+          {a.my_line_matches.length > 0 && (
+            <p className="rounded bg-warn-bg p-2 text-sm text-warn-text">
+              Heads up: this adventure includes {a.my_line_matches.join(", ")}, which you listed as a line.
+            </p>
+          )}
+          {a.state === "scheduled" && a.publish_at && <p className="text-sm text-ink-500">Opens for signups {sessionTime(a.publish_at, a.timezone)}.</p>}
+          {a.cancelled_reason && <p className="text-sm text-blood-600">Cancelled: {a.cancelled_reason}</p>}
+          {campaign.my_role !== "player" && <GateSummary a={a} />}
+          {a.summary && <div className="pt-2 font-serif whitespace-pre-wrap">{a.summary}</div>}
+          {a.vtt_url && (
+            <a href={a.vtt_url} target="_blank" rel="noopener noreferrer" className="inline-block text-sm text-moss-700 underline">
+              Join the game table ↗
+            </a>
+          )}
         </div>
-        {(a.rep_requirements ?? []).length > 0 && (
-          <p className="text-sm text-ink-700">
-            <span className="font-semibold">Needs:</span> {a.rep_requirements!.map((r) => r.label).join(", ")}
-          </p>
-        )}
-        {a.world_date && <p className="text-sm text-ink-700">In the world: {a.world_date}</p>}
-        {a.content_notes.length > 0 && (
-          <p className="text-sm text-ink-700">
-            <span className="font-semibold">Content notes:</span> {a.content_notes.join(", ")}
-          </p>
-        )}
-        {a.my_line_matches.length > 0 && (
-          <p className="rounded bg-warn-bg p-2 text-sm text-warn-text">
-            Heads up: this adventure includes {a.my_line_matches.join(", ")}, which you listed as a line.
-          </p>
-        )}
-        {a.state === "scheduled" && a.publish_at && <p className="text-sm text-ink-500">Opens for signups {sessionTime(a.publish_at, a.timezone)}.</p>}
-        {a.cancelled_reason && <p className="text-sm text-blood-600">Cancelled: {a.cancelled_reason}</p>}
-        {campaign.my_role !== "player" && <GateSummary a={a} />}
-        {a.summary && <div className="pt-2 font-serif whitespace-pre-wrap">{a.summary}</div>}
-        {a.vtt_url && (
-          <a href={a.vtt_url} target="_blank" rel="noopener noreferrer" className="inline-block text-sm text-moss-700 underline">
-            Join the game table ↗
-          </a>
-        )}
       </section>
 
       <MySignup a={a} campaign={campaign} />
@@ -119,7 +124,7 @@ const PREREQ_LABEL: Record<PrereqKind, string> = {
 function GateSummary({ a }: { a: Adventure }) {
   if (a.prerequisites.length === 0 && !a.gate_override) return null;
   return (
-    <div className="rounded bg-parchment-200 p-2 text-sm">
+    <div className="dm-only text-sm">
       <p className="font-semibold">
         {a.visible_to_players
           ? a.gate_override && a.prerequisites.some((p) => !p.met)
@@ -170,7 +175,7 @@ function MySignup({ a, campaign }: { a: Adventure; campaign: Campaign }) {
   if (a.state !== "open" && a.state !== "full") return null;
   return (
     <section className="card space-y-2">
-      <h2 className="font-semibold">{a.state === "full" ? "Join the waitlist" : "Sign up"}</h2>
+      <h2 className="text-xl">{a.state === "full" ? "Join the waitlist" : "Sign up"}</h2>
       {chars.isSuccess && eligible.length === 0 ? (
         <p className="text-sm text-ink-500">
           You have no active characters of level {a.level_min}–{a.level_max}.{" "}
@@ -219,9 +224,10 @@ function SignupList({ a }: { a: Adventure }) {
   return (
     <section className="card space-y-2">
       <div className="flex items-center gap-2">
-        <h2 className="font-semibold">
-          Party ({a.confirmed}/{a.max_players})
-        </h2>
+        <h2 className="text-xl">Party</h2>
+        <span className="text-sm text-ink-700">
+          <Seats taken={a.confirmed} max={a.max_players} />
+        </span>
         {showFair && (
           <label className="ml-auto flex items-center gap-1 text-sm">
             <input type="checkbox" checked={sortFair} onChange={(e) => setSortFair(e.target.checked)} /> Fewest recent sessions first
@@ -243,7 +249,7 @@ function SignupRow({ s, onDecide, onRemove, manage }: { s: Signup; onDecide: (d:
   const f = s.fairness;
   return (
     <li className="flex flex-wrap items-center gap-3 py-2">
-      <Portrait id={s.portrait_id} name={s.character_name} size={36} />
+      <Portrait id={s.portrait_id} name={s.character_name} size={44} />
       <div className="min-w-0 flex-1">
         <div className="font-medium">
           {s.character_name} <span className="text-sm text-ink-500">Lv {s.character_level}</span>
@@ -255,11 +261,11 @@ function SignupRow({ s, onDecide, onRemove, manage }: { s: Signup; onDecide: (d:
       </div>
       {f && (
         <div className="flex gap-1 text-xs">
-          {f.new_player && <span className="badge bg-moss-600 text-parchment-50">New player</span>}
-          <span className="badge bg-parchment-200" title="Sessions in the last 30 days">
+          {f.new_player && <span className="badge badge-ok">New player</span>}
+          <span className="badge badge-plain" title="Sessions in the last 30 days">
             {f.sessions_30d} in 30d
           </span>
-          <span className="badge bg-parchment-200">{f.last_played ? `last ${new Date(f.last_played).toLocaleDateString()}` : "never played"}</span>
+          <span className="badge badge-plain">{f.last_played ? `last ${new Date(f.last_played).toLocaleDateString()}` : "never played"}</span>
         </div>
       )}
       <SignupBadge status={s.status} position={s.waitlist_position} />
@@ -294,7 +300,7 @@ function DmActions({ a, campaign, onEdit }: { a: Adventure; campaign: Campaign; 
 
   return (
     <section className="card space-y-2">
-      <h2 className="font-semibold">DM tools</h2>
+      <h2 className="text-xl">DM tools</h2>
       <div className="flex flex-wrap gap-2">
         {live && (
           <button className="btn" onClick={onEdit}>
@@ -457,8 +463,8 @@ function AdventureForm({ campaign, existing, log = false, onDone }: { campaign: 
   const field = "space-y-1 text-sm";
   const lbl = "text-xs font-semibold text-ink-500 uppercase";
   return (
-    <div className="mx-auto max-w-2xl space-y-3 p-4">
-      <h1 className="text-2xl font-bold">{existing ? `Edit ${existing.title}` : log ? "Log a past session" : "New adventure"}</h1>
+    <div className="page-narrow">
+      <h1 className="text-3xl">{existing ? `Edit ${existing.title}` : log ? "Log a past session" : "New adventure"}</h1>
       <div className="card space-y-3">
         <label className={`block ${field}`}>
           <span className={lbl}>Title</span>

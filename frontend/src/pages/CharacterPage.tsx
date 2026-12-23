@@ -31,17 +31,17 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
   const isDm = campaign.my_role !== "player";
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-4">
+    <div className="page">
       <Link to={`/c/${campaign.id}/characters`} className="text-sm text-ink-500 hover:underline">
         ← All characters
       </Link>
-      <section className="card flex flex-col gap-4 sm:flex-row">
-        <Portrait id={x.portrait_id} name={x.name} size={112} />
-        <div className="flex-1 space-y-1">
+      <section className="card flex flex-wrap items-center gap-5 p-5">
+        <Portrait id={x.portrait_id} name={x.name} cls={x.char_class} size={128} />
+        <div className="min-w-0 flex-1 basis-40 space-y-1">
           <div className="flex flex-wrap items-baseline gap-2">
-            <h1 className="text-3xl font-bold">{x.name}</h1>
+            <h1 className="text-4xl leading-tight">{x.name}</h1>
             <CharStatusBadge status={x.status} />
-            {x.is_placeholder && <span className="badge bg-parchment-200">Placeholder</span>}
+            {x.is_placeholder && <span className="badge badge-plain">Placeholder</span>}
           </div>
           <p className="text-ink-700">{[x.ancestry, x.char_class, x.background].filter(Boolean).join(" · ")}</p>
           <p className="text-sm">
@@ -79,50 +79,55 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
 
       {x.sheet && <SheetBlock sheet={x.sheet} syncedAt={x.sheet_synced_at} marchesLevel={x.can_edit ? x.level : undefined} />}
 
-      {x.can_edit && !["retired", "deceased"].includes(x.status) && (
-        <section className="card space-y-2">
-          <SheetRefresh ch={x} />
-          {x.sheet_provider && <SheetHistory ch={x} />}
-        </section>
-      )}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]">
+        <div className="min-w-0 space-y-5">
+          {x.biography && (
+            <section className="card space-y-2 p-5">
+              <h2 className="text-xl">Story</h2>
+              <p className="max-w-prose font-serif whitespace-pre-wrap">{x.biography}</p>
+            </section>
+          )}
+          {x.status !== "pending" && x.status !== "rejected" && (
+            <InventoryPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />
+          )}
+          {x.balances && <LedgerPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />}
+          {(isDm || x.owner_id === me.id) && x.status !== "pending" && <HandoutsPanel c={campaign} characterId={x.id} isDm={false} />}
+          {x.status !== "retired" && x.status !== "deceased" && <RollsPanel ch={x} />}
+        </div>
 
-      {x.can_edit && <SectionPrivacy ch={x} />}
-
-      {defs.data && defs.data.length > 0 && (
-        <section className="card">
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
-            {defs.data.map((d) => (
-              <div key={d.id}>
-                <dt className="text-xs text-ink-500 uppercase">{d.label}</dt>
-                <dd>{formatAttr(x.attributes[d.key])}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
-
-      {x.biography && (
-        <section className="card font-serif whitespace-pre-wrap">{x.biography}</section>
-      )}
-
-      <section className="card text-sm text-ink-700">
-        Started with {x.starting_xp.toLocaleString()} XP and {x.starting_gold.toLocaleString()} gp
-        {x.approved_at && `, approved ${new Date(x.approved_at).toLocaleDateString()}`}.
-      </section>
-
-      {x.status !== "retired" && x.status !== "deceased" && <RollsPanel ch={x} />}
-      {(isDm || x.owner_id === me.id) && x.status === "active" && (
-        <section className="card">
-          <LocationPicker c={campaign} ch={x} />
-        </section>
-      )}
-      {!(isDm || x.owner_id === me.id) && x.location_hub_name && <p className="text-sm text-ink-500">Staying in {x.location_hub_name}.</p>}
-      {(isDm || x.owner_id === me.id) && x.status !== "pending" && <CharacterReputationPanel chId={x.id} />}
-      {(isDm || x.owner_id === me.id) && x.status !== "pending" && <HandoutsPanel c={campaign} characterId={x.id} isDm={false} />}
-      {x.balances && <LedgerPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />}
-      {x.status !== "pending" && x.status !== "rejected" && (
-        <InventoryPanel campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} />
-      )}
+        <div className="min-w-0 space-y-5">
+          {defs.data && defs.data.length > 0 && (
+            <section className="card">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                {defs.data.map((d) => (
+                  <div key={d.id}>
+                    <dt className="text-xs text-ink-500">{d.label}</dt>
+                    <dd>{formatAttr(x.attributes[d.key])}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+          {(isDm || x.owner_id === me.id) && x.status === "active" && (
+            <section className="card">
+              <LocationPicker c={campaign} ch={x} />
+            </section>
+          )}
+          {!(isDm || x.owner_id === me.id) && x.location_hub_name && <p className="text-sm text-ink-700">Staying in {x.location_hub_name}.</p>}
+          {(isDm || x.owner_id === me.id) && x.status !== "pending" && <CharacterReputationPanel chId={x.id} />}
+          {x.can_edit && !["retired", "deceased"].includes(x.status) && (
+            <section className="card space-y-2">
+              <SheetRefresh ch={x} />
+              {x.sheet_provider && <SheetHistory ch={x} />}
+            </section>
+          )}
+          {x.can_edit && <SectionPrivacy ch={x} />}
+          <p className="px-1 text-sm text-ink-500">
+            Started with {x.starting_xp.toLocaleString()} XP and {x.starting_gold.toLocaleString()} gp
+            {x.approved_at && `, approved ${new Date(x.approved_at).toLocaleDateString()}`}.
+          </p>
+        </div>
+      </div>
 
       {x.can_edit && <Actions campaign={campaign} ch={x} isDm={isDm} isOwner={x.owner_id === me.id} onEdit={() => setEditing(true)} />}
     </div>
@@ -137,7 +142,7 @@ function XpBar({ campaign, xp, level }: { campaign: Campaign; xp: number; level:
   const pct = Math.max(0, Math.min(100, ((xp - lo) / (hi - lo)) * 100));
   return (
     <span className="mt-1 block">
-      <span className="block h-1.5 w-full max-w-xs overflow-hidden rounded bg-parchment-200">
+      <span className="block h-2 w-full max-w-sm overflow-hidden rounded-full bg-parchment-300">
         <span className="block h-full bg-moss-600" style={{ width: `${pct}%` }} />
       </span>
       <span className="text-xs text-ink-500">
@@ -168,7 +173,7 @@ function ReviewPanel({ campaign, ch }: { campaign: Campaign; ch: Character }) {
   );
   return (
     <section className="card space-y-2 border-warn-text/60">
-      <h2 className="font-semibold">Approve this character?</h2>
+      <h2 className="text-xl">Approve this character?</h2>
       <div className="flex flex-wrap gap-3 text-sm">
         <label>
           Starting XP <input className="input w-28" type="number" min={0} value={xp} onChange={(e) => setXp(+e.target.value)} />
@@ -300,15 +305,15 @@ function CharacterForm({ campaign, existing, onDone }: { campaign: Campaign; exi
     });
 
   return (
-    <div className="mx-auto max-w-2xl space-y-3 p-4">
-      <h1 className="text-2xl font-bold">{existing ? `Edit ${existing.name}` : "New character"}</h1>
+    <div className="page-narrow">
+      <h1 className="text-3xl">{existing ? `Edit ${existing.name}` : "New character"}</h1>
       {!existing && !isDm && !campaign.char_auto_approve && (
         <p className="text-sm text-ink-500">A DM will review your character before it can join adventures.</p>
       )}
       {!existing && <SheetImportBox campaign={campaign} onImported={onImported} />}
       <div className="card space-y-3">
         <div className="flex items-center gap-3">
-          <Portrait id={portrait} name={f.name || "?"} size={72} />
+          <Portrait id={portrait} name={f.name || "?"} cls={f.char_class} size={72} />
           <label className="btn cursor-pointer">
             {upload.isPending ? "Uploading…" : "Upload portrait"}
             <input

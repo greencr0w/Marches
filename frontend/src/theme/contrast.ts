@@ -14,3 +14,9 @@ export function contrast(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
+
+/** `top` at `share` (0..1) over `under`, as CSS color-mix(in srgb) paints it. */
+export function mix(top: string, under: string, share: number): string {
+  const at = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  return `#${[0, 1, 2].map((i) => Math.round(at(top, i) * share + at(under, i) * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+}

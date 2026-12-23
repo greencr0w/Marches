@@ -79,7 +79,7 @@ export function MarketImport({
   return (
     <div className="space-y-4">
       <section className="card space-y-3">
-        <h2 className="text-lg font-semibold">Import market content</h2>
+        <h2 className="text-xl">Import market content</h2>
         <p className="text-sm text-ink-500">
           Load items, shops, what they stock, loot tables and extra currencies
           in bulk. Upload CSV files, an Excel workbook (one sheet per kind), a

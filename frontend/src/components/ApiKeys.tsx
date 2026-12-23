@@ -41,7 +41,7 @@ export function ApiKeys({ c }: { c: Campaign }) {
 
   return (
     <section className="card space-y-3">
-      <h2 className="text-lg font-semibold">API keys</h2>
+      <h2 className="text-xl">API keys</h2>
       <p className="text-sm text-ink-500">
         For outside tools such as a spreadsheet, a stats page or a script. A key acts as you, in this campaign only, and sees
         exactly what you see. It can only read{isDm ? ", unless you let it award XP and currency" : ""}. Send it as{" "}

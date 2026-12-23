@@ -29,7 +29,7 @@ export function SheetBlock({ sheet, syncedAt, marchesLevel }: { sheet: SheetSnap
   return (
     <section className="card space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-semibold">Sheet</h2>
+        <h2 className="text-xl">Sheet</h2>
         <span className="text-xs text-ink-500">
           From {sheet.provider === "dndbeyond" ? "D&D Beyond" : sheet.provider}
           {syncedAt && `, read ${new Date(syncedAt).toLocaleDateString()}`}
@@ -194,7 +194,7 @@ export function SheetReportPanel({ report }: { report: SheetReport }) {
   report.warnings.forEach((w) => flags.push({ text: w, warn: false }));
   return (
     <section className="card space-y-1 text-sm">
-      <h2 className="font-semibold">Import report</h2>
+      <h2 className="text-xl">Import report</h2>
       <ul className="space-y-0.5">
         {flags.map((f, i) => (
           <li key={i} className={f.warn ? "text-warn-text" : "text-ink-700"}>
@@ -248,7 +248,7 @@ export function SheetImportBox({ campaign, onImported }: { campaign: Campaign; o
 
   return (
     <div className="card space-y-2">
-      <h2 className="font-semibold">Import from D&D Beyond</h2>
+      <h2 className="text-xl">Import from D&D Beyond</h2>
       {!showPaste ? (
         <>
           <p className="text-xs text-ink-500">
@@ -418,7 +418,7 @@ export function SheetReviewPanel({ ch, isDm }: { ch: Character; isDm: boolean })
   if (!r) return null;
   return (
     <section className="card space-y-2 border-warn-text/60">
-      <h2 className="font-semibold">Sheet changes waiting for a DM</h2>
+      <h2 className="text-xl">Sheet changes waiting for a DM</h2>
       <p className="text-xs text-ink-500">
         Read by {r.by} on {new Date(r.requested_at).toLocaleDateString()}
         {r.player_supplied && ", pasted rather than read from D&D Beyond"}. Other changes (HP, scores, spells) are already

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useOutletContext, useSearchParams } from "react-router-dom";
 import { Composer, EntryCard } from "../components/Journal";
-import { Empty } from "../components/ui";
+import { Empty, PageHeader, Tabs } from "../components/ui";
 import { useJournal, useMe } from "../lib/queries";
 import type { Campaign, JournalEntry } from "../lib/types";
 
@@ -47,23 +47,25 @@ export default function JournalPage() {
   ];
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {tabs.map(([v, label]) => (
-          <button
-            key={v}
-            className={`btn ${view === v ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`}
-            onClick={() => set("view", v)}
-          >
-            {label}
-          </button>
-        ))}
-        <input className="input ml-auto w-48" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
-        {!composing && (
-          <button className="btn btn-primary" onClick={() => set("compose", "1")}>
-            New entry
-          </button>
-        )}
+    <div className="page-narrow">
+      <PageHeader
+        icon="quill-ink"
+        title="Chronicle"
+        actions={
+          !composing && (
+            <button className="btn btn-primary" onClick={() => set("compose", "1")}>
+              New entry
+            </button>
+          )
+        }
+      >
+        What happened, as the DMs record it and as the players remember it.
+      </PageHeader>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-1 basis-72">
+          <Tabs label="Chronicle" value={view} onChange={(v) => set("view", v)} tabs={tabs} />
+        </div>
+        <input className="input sm:w-52" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
       {hex && (
@@ -86,11 +88,17 @@ export default function JournalPage() {
       )}
 
       {entries.isSuccess && list.length === 0 && (
-        <Empty>{view === "review" ? "Nothing waiting for review." : "No entries here yet."}</Empty>
+        <Empty icon="quill-ink">{view === "review" ? "Nothing waiting for review." : "No entries here yet."}</Empty>
       )}
-      {list.map((e) => (
-        <EntryCard key={e.id} e={e} cid={c.id} isDm={isDm} isAdmin={c.my_role === "admin"} myId={me.id} />
-      ))}
+      {/* A line down the page with a mark per entry, so it reads as one story in order. */}
+      <ol className="space-y-4 sm:border-l-2 sm:border-ink-700/20 sm:pl-7">
+        {list.map((e) => (
+          <li key={e.id} className="relative">
+            <span aria-hidden className={`hex absolute top-5 -left-[2.32rem] hidden h-4 w-3.5 sm:block ${e.kind === "official" ? "bg-moss-600" : "bg-ink-500"}`} />
+            <EntryCard e={e} cid={c.id} isDm={isDm} isAdmin={c.my_role === "admin"} myId={me.id} />
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

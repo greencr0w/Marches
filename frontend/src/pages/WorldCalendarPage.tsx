@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
-import { ErrorText } from "../components/ui";
+import { ErrorText, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction } from "../lib/queries";
 import type { Campaign, WorldCalendar } from "../lib/types";
@@ -69,7 +69,7 @@ function Advance({ c, cal }: { c: Campaign; cal: WorldCalendar }) {
   const [target, setTarget] = useState<number | null>(null);
   return (
     <section className="card space-y-2 text-sm">
-      <h2 className="font-semibold">Move the date on</h2>
+      <h2 className="text-xl">Move the date on</h2>
       <p className="text-ink-700">
         {cal.pace === "real"
           ? "This world moves one day for every real day. You can still jump it forward or back."
@@ -133,7 +133,7 @@ function Editor({ c, cal, onDone }: { c: Campaign; cal: WorldCalendar; onDone: (
   const lbl = "text-xs font-semibold text-ink-500 uppercase";
   return (
     <section className="card space-y-3 text-sm">
-      <h2 className="font-semibold">Set up the calendar</h2>
+      <h2 className="text-xl">Set up the calendar</h2>
       <div className="flex flex-wrap items-center gap-2">
         <span>Start from</span>
         {Object.entries(cal.presets).map(([k, p]) => (
@@ -202,8 +202,10 @@ export default function WorldCalendarPage() {
   if (!q.data) return <ErrorText error={q.error} />;
   const cal = q.data;
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-4">
-      <h1 className="text-2xl font-bold">World calendar</h1>
+    <div className="page-narrow">
+      <PageHeader icon="calendar" title="World calendar">
+        The date inside the story.
+      </PageHeader>
       {cal.configured ? (
         <section className="card space-y-1">
           <p className="text-ink-500">Today in the world</p>

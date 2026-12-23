@@ -32,3 +32,7 @@ export function relative(iso: string) {
 }
 
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** A date-only value ("2026-12-11") in the reader's own style; noon keeps it on the right day everywhere. */
+export const fmtDay = (d: string) =>
+  new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "long", year: "numeric" });

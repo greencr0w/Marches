@@ -338,7 +338,7 @@ export default function MapPage() {
           />
           {isDm && (
             <div className="absolute top-2 left-2 flex gap-2 text-xs">
-              <label className="flex items-center gap-1 rounded bg-parchment-50/90 px-2 py-1 shadow">
+              <label className="flex items-center gap-1 rounded-md border border-ink-700/20 bg-parchment-50/95 px-2.5 py-1.5 shadow-sm">
                 <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> See what players see
               </label>
             </div>
@@ -397,12 +397,12 @@ export default function MapPage() {
           draft={drawing ?? (tripRoute.route ? { kind: "route", points: tripRoute.route.hexes } : null)}
           closeUps={closeUpHexes}
         />
-        <div className="absolute top-2 left-2 flex flex-wrap gap-2 text-xs">
-          <label className="flex items-center gap-1 rounded bg-parchment-50/90 px-2 py-1 shadow">
+        <div className="absolute top-2 left-2 flex flex-wrap items-center gap-2 text-xs">
+          <label className="flex items-center gap-1 rounded-md border border-ink-700/20 bg-parchment-50/95 px-2.5 py-1.5 shadow-sm">
             <input type="checkbox" checked={showCoords} onChange={(e) => setShowCoords(e.target.checked)} /> Coordinates
           </label>
           {isDm && (
-            <label className="flex items-center gap-1 rounded bg-parchment-50/90 px-2 py-1 shadow">
+            <label className="flex items-center gap-1 rounded-md border border-ink-700/20 bg-parchment-50/95 px-2.5 py-1.5 shadow-sm">
               <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> See what players see
             </label>
           )}
@@ -415,7 +415,7 @@ export default function MapPage() {
           />
           <SavePicture controls={mapControls} dmView={dmView} />
           {dmView && (
-            <button className="rounded bg-parchment-50/90 px-2 py-1 shadow disabled:opacity-50" disabled={!undo.length} onClick={undoLast} title="Undo (Ctrl+Z)">
+            <button className="rounded-md border border-ink-700/20 bg-parchment-50/95 px-2.5 py-1.5 shadow-sm disabled:opacity-50" disabled={!undo.length} onClick={undoLast} title="Undo (Ctrl+Z)">
               ↶ Undo
             </button>
           )}
@@ -470,7 +470,7 @@ export default function MapPage() {
                 <button
                   key={m}
                   aria-pressed={mode === m}
-                  className={`btn justify-center ${mode === m ? "bg-ink-700 text-parchment-50 hover:bg-ink-700" : ""}`}
+                  className={`btn justify-center ${mode === m ? "is-on" : ""}`}
                   onClick={() => setMode(m)}
                 >
                   {{ paint: "Paint", fill: "Fill", place: "Places", select: "Reveal" }[m]}
@@ -754,7 +754,7 @@ function GoToHex({ orientation, onGo }: { orientation: MapSummary["orientation"]
   const parsed = parseHexLabel(text);
   return (
     <form
-      className="flex items-center gap-1 rounded bg-parchment-50/90 px-2 py-0.5 shadow"
+      className="flex items-center gap-1 rounded-md border border-ink-700/20 bg-parchment-50/95 px-2.5 py-1 shadow-sm"
       onSubmit={(e) => {
         e.preventDefault();
         if (parsed) onGo(offsetToAxial(parsed[0], parsed[1], orientation));
@@ -858,7 +858,7 @@ function MapPicker(props: { maps: MapSummary[]; current: MapSummary; isDm: boole
         {isDm && (
           <>
             <button className="btn px-2" onClick={() => (setEditing(!editing), setCreating(false))} aria-expanded={editing} title="Map settings">
-              ⚙
+              <GameIconSvg name="cog" className="h-4 w-4" />
             </button>
             <button className="btn px-2" onClick={() => (setCreating(!creating), setEditing(false))} aria-expanded={creating} title="New map">
               +

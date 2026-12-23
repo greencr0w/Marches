@@ -1,3 +1,4 @@
+import { GameIconSvg } from "../art/MapArt";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../lib/api";
@@ -79,7 +80,7 @@ function VoidButton({ r, inv }: { r: Roll; inv: unknown[][] }) {
 function Voided({ r }: { r: Roll }) {
   if (!r.voided_at) return null;
   return (
-    <span className="badge bg-parchment-200 text-ink-500" title={r.void_reason || undefined}>
+    <span className="badge badge-plain" title={r.void_reason || undefined}>
       Voided{r.void_reason ? `: ${r.void_reason}` : ""}
     </span>
   );
@@ -113,7 +114,7 @@ export function RollsPanel({ ch }: { ch: Character }) {
 
   return (
     <section className="card space-y-3">
-      <h2 className="text-lg font-semibold">Rolls</h2>
+      <h2 className="text-xl">Rolls</h2>
       <p className="text-xs text-ink-500">
         Rolled here so the whole table can trust them. Each roll is kept on record and posted to Discord when the campaign is
         linked. A DM can void a roll to let the player roll again.
@@ -146,7 +147,8 @@ export function RollsPanel({ ch }: { ch: Character }) {
               disabled={stats.isPending}
               onClick={() => confirm("Roll ability scores now? You get one roll, and the table will see it.") && stats.mutate(undefined)}
             >
-              🎲 Roll ability scores
+              <GameIconSvg name="rolling-dices" className="h-4 w-4" />
+              Roll ability scores
             </button>
           )}
           <ErrorText error={stats.error} />
@@ -191,8 +193,8 @@ export function RollsPanel({ ch }: { ch: Character }) {
           {d.can_roll && d.hp_rolls && nextLevel && (
             <div className="flex flex-wrap items-end gap-2 text-sm">
               {d.classes.length > 1 && (
-                <label>
-                  Class
+                <label className="space-y-1">
+                  <span className="block">Class</span>
                   <select className="input w-auto" value={cls} onChange={(e) => setCls(e.target.value)}>
                     <option value="">Pick one…</option>
                     {d.classes.map((c) => (
@@ -205,8 +207,8 @@ export function RollsPanel({ ch }: { ch: Character }) {
                 </label>
               )}
               {needsDie && (d.classes.length <= 1 || cls) && (
-                <label>
-                  Hit die
+                <label className="space-y-1">
+                  <span className="block">Hit die</span>
                   <select className="input w-auto" value={die} onChange={(e) => setDie(+e.target.value)}>
                     {[6, 8, 10, 12].map((x) => (
                       <option key={x} value={x}>
@@ -216,8 +218,8 @@ export function RollsPanel({ ch }: { ch: Character }) {
                   </select>
                 </label>
               )}
-              <label>
-                Bonus (Con modifier)
+              <label className="space-y-1">
+                <span className="block">Bonus (Con modifier)</span>
                 <input className="input w-20" type="number" min={-5} max={20} value={bonus} onChange={(e) => setBonus(+e.target.value)} />
               </label>
               <button
@@ -225,7 +227,8 @@ export function RollsPanel({ ch }: { ch: Character }) {
                 disabled={hp.isPending || (d.classes.length > 1 && !cls)}
                 onClick={() => hp.mutate(nextLevel)}
               >
-                ❤️ Roll HP for level {nextLevel}
+                <GameIconSvg name="rolling-dices" className="h-4 w-4" />
+                Roll HP for level {nextLevel}
                 {chosen?.die ? ` (d${chosen.die})` : ""}
               </button>
             </div>

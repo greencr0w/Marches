@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useOutletContext } from "react-router-dom";
-import { Empty } from "../components/ui";
+import { Empty, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import type { Campaign } from "../lib/types";
 
@@ -39,8 +39,8 @@ interface Stats {
 function Tile({ label, value, note }: { label: string; value: string | number; note?: string }) {
   return (
     <div className="card">
-      <div className="text-xs font-semibold tracking-wide text-ink-500 uppercase">{label}</div>
-      <div className="font-display text-3xl font-bold">{typeof value === "number" ? value.toLocaleString() : value}</div>
+      <div className="text-sm text-ink-700">{label}</div>
+      <div className="text-3xl font-semibold tabular-nums">{typeof value === "number" ? value.toLocaleString() : value}</div>
       {note && <div className="text-xs text-ink-500">{note}</div>}
     </div>
   );
@@ -54,7 +54,7 @@ function MonthChart({ bars }: { bars: Bar[] }) {
   const max = Math.max(1, ...bars.map((b) => b.value));
   return (
     <figure className="card">
-      <figcaption className="mb-2 font-semibold">Sessions per month</figcaption>
+      <figcaption className="mb-3 font-display text-xl">Sessions per month</figcaption>
       <ol className="flex h-40 items-end gap-1" aria-label="Sessions per month">
         {bars.map((b) => (
           <li key={b.label} className="group flex h-full flex-1 flex-col items-center justify-end gap-1" title={`${b.label}: ${b.value} sessions`}>
@@ -76,7 +76,7 @@ function BarList({ title, bars, unit, link }: { title: string; bars: Bar[]; unit
   const max = Math.max(1, ...bars.map((b) => b.value));
   return (
     <section className="card space-y-1">
-      <h2 className="font-semibold">{title}</h2>
+      <h2 className="text-xl">{title}</h2>
       {bars.length === 0 ? (
         <p className="text-sm text-ink-500 italic">Nothing yet.</p>
       ) : (
@@ -114,14 +114,11 @@ export default function StatsPage() {
   const s = q.data;
   const t = s.totals;
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-4">
-      <header>
-        <h1 className="text-2xl font-bold">Statistics</h1>
-        <p className="text-sm text-ink-500">
+    <div className="page">
+      <PageHeader icon="histogram" title="Statistics">
           {s.first_session ? `Since the first session on ${new Date(s.first_session).toLocaleDateString()}. ` : ""}
           Counts only what players can see{c.my_role !== "player" ? ", except where marked" : ""}.
-        </p>
-      </header>
+      </PageHeader>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Tile label="Sessions played" value={t.sessions} note={`${t.sessions_last_30_days} in the last 30 days`} />
         <Tile label="Open adventures" value={t.upcoming} />
@@ -145,7 +142,7 @@ export default function StatsPage() {
         <BarList title="Active characters by level" bars={s.levels.map((b) => ({ ...b, label: `Level ${b.label}` }))} unit="characters" />
         <BarList title="Classes of active characters" bars={s.classes} unit="characters" />
         <section className="card space-y-1">
-          <h2 className="font-semibold">Rewards handed out after sessions</h2>
+          <h2 className="text-xl">Rewards handed out after sessions</h2>
           {s.rewards.length === 0 ? (
             <p className="text-sm text-ink-500 italic">Nothing yet.</p>
           ) : (

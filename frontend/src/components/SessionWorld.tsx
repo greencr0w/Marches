@@ -63,7 +63,7 @@ export function SessionWorldPanel({ a, campaign }: { a: Adventure; campaign: Cam
   return (
     <section className="card space-y-2">
       <div className="flex items-center gap-2">
-        <h2 className="text-xl font-semibold">What changed in the world</h2>
+        <h2 className="text-xl">What changed in the world</h2>
         <span className="flex-1" />
         {a.can_manage && !open && (
           <button className="btn" onClick={() => setOpen(true)}>

@@ -27,7 +27,7 @@ export function CampaignSettings({ c }: { c: Campaign }) {
 
   return (
     <section className="card space-y-3">
-      <h2 className="text-lg font-semibold">Campaign settings</h2>
+      <h2 className="text-xl">Campaign settings</h2>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm">
           <span className="text-xs font-semibold text-ink-500 uppercase">Name</span>
@@ -154,7 +154,7 @@ export function AttributeEditor({ cid }: { cid: string }) {
 
   return (
     <section className="card space-y-2">
-      <h2 className="text-lg font-semibold">Custom character fields</h2>
+      <h2 className="text-xl">Custom character fields</h2>
       <p className="text-sm text-ink-500">Extra fields every character sheet in Marches will have, such as faction or renown.</p>
       <ul className="divide-y divide-ink-700/10 text-sm">
         {defs.map((d) => (

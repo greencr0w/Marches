@@ -4,7 +4,9 @@
 players who come and go. DMs map the frontier hex by hex as it is explored. Players write up what
 happened, and DMs decide what becomes canon. Everyone can catch up on what they missed.
 
-![The DM's view of the world map: placed tiles, fogged hexes, a DM-only dungeon and the hex inspector](docs/screenshots/dm-map.png)
+![The campaign dashboard: the explored land, what changed since the last visit, and the next sessions](docs/screenshots/dashboard.png)
+
+![The DM's view of the world map: placed tiles, fogged hexes and the hex inspector](docs/screenshots/dm-map.png)
 
 <table>
   <tr>
@@ -21,7 +23,7 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
 |---|---|
 | ![Placing terrain tiles from the tile library](docs/screenshots/dm-tiles.png) | ![A DM reviewing player notes](docs/screenshots/dm-review.png) |
 | *DMs place and rotate tiles from a library, with custom art.* | *Player notes stay private until a DM approves them.* |
-| ![Members, roles and the audit log](docs/screenshots/admin.png) | ![A character's purse and ledger history](docs/screenshots/character-ledger.png) |
+| ![Members, roles and campaign settings](docs/screenshots/admin.png) | ![A character's purse and ledger history](docs/screenshots/character-ledger.png) |
 | *A site admin manages roles; every change is in the audit log.* | *Every XP and gold change has a reason and an author.* |
 | ![Handing out rewards after a session](docs/screenshots/dm-rewards.png) | ![Linking a campaign to a Discord server](docs/screenshots/discord-settings.png) |
 | *After a session the DM rewards everyone who attended in one go.* | *Admins link a Discord server: forums, channels and roles to sync.* |

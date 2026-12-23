@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { ErrorText } from "../components/ui";
+import { ErrorText, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import { useAction, useAvailability } from "../lib/queries";
 import { WEEKDAYS } from "../lib/time";
@@ -30,8 +30,8 @@ export default function AvailabilityPage() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-3 p-4" onPointerUp={() => setPainting(null)}>
-      <h1 className="text-2xl font-bold">When can people play?</h1>
+    <div className="page" onPointerUp={() => setPainting(null)}>
+      <PageHeader icon="hourglass" title="When can people play?" />
       <p className="text-sm text-ink-700">
         Mark the hours you're usually free ({c.timezone} time). Darker cells mean more of the {q.data.respondents} people who answered are free then;
         your own hours have a green outline. Click and drag to paint.
