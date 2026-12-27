@@ -21,11 +21,13 @@ class CharacterStatus(enum.StrEnum):
 # Parts of a character a player can hide from other players, and the sheet keys each one covers.
 HIDEABLE: dict[str, tuple[str, ...]] = {
     "abilities": ("abilities",),
-    "combat": ("ac", "ac_estimated", "hp_max", "speed"),
+    "combat": ("ac", "ac_estimated", "hp_max", "speed", "initiative"),
+    "skills": ("proficiency_bonus", "saves", "save_proficient", "skills", "skill_prof", "passives", "senses",
+               "languages", "proficiencies"),
     "coin": ("currencies",),
-    "magic_items": ("magic_items", "item_count"),
-    "spells": ("spells",),
-    "feats": ("feats",),
+    "magic_items": ("magic_items", "item_count", "gear"),  # all the gear on the sheet, magic or not
+    "spells": ("spells", "spell_slots", "pact_slots"),
+    "feats": ("feats", "features"),
     "biography": (),  # the character's biography text, not part of the sheet
     "inventory": (),  # what the character carries in Marches (items from DMs, shops and trades)
 }

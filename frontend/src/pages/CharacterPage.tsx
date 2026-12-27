@@ -77,7 +77,15 @@ function CharacterView({ campaign, id }: { campaign: Campaign; id: string }) {
 
       {x.sheet_review && <SheetReviewPanel ch={x} isDm={isDm} />}
 
-      {x.sheet && <SheetBlock sheet={x.sheet} syncedAt={x.sheet_synced_at} marchesLevel={x.can_edit ? x.level : undefined} />}
+      {x.sheet && (
+        <SheetBlock
+          sheet={x.sheet}
+          syncedAt={x.sheet_synced_at}
+          marchesLevel={x.can_edit ? x.level : undefined}
+          charId={x.id}
+          gearCheck={(isDm || x.owner_id === me.id) && x.status !== "pending" && x.status !== "rejected"}
+        />
+      )}
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="min-w-0 space-y-5">

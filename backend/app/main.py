@@ -24,6 +24,7 @@ from app.modules.discord.router import bot as bot_router
 from app.modules.discord.router import router as discord_router
 from app.modules.downtime.router import router as downtime_router
 from app.modules.economy.router import router as economy_router
+from app.modules.economy.sheet_gear import router as sheet_gear_router
 from app.modules.economy.shops import router as shops_router
 from app.modules.economy.trades import router as trades_router
 from app.modules.export.router import router as export_router
@@ -112,7 +113,8 @@ def rulesets() -> list[dict]:
 for r in (
     auth_router, campaigns_router, characters_router, rolls_router, sheets_router, adventures_router, adventure_fields_router,
     maps_router, sketches_router,
-    journal_router, media_router, notifications_router, ledger_router, economy_router, shops_router, trades_router,
+    journal_router, media_router, notifications_router, ledger_router, economy_router, sheet_gear_router, shops_router,
+    trades_router,
     discord_router, bot_router, hubs_router, proposals_router, apikeys_router, outcomes_router, wiki_router, catchup_router, export_router,
     import_router, stats_router, scheduling_router, safety_router, worldcal_router, factions_router, downtime_router, tables_router, handouts_router, wiki_templates_router,
 ):

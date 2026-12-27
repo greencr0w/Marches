@@ -32,6 +32,35 @@ class MagicItem(BaseModel):
 class Spell(BaseModel):
     name: str
     level: int = Field(ge=0, le=9)
+    source: str = ""  # the class that knows it, or "Species", "Feat", "Item"
+    prepared: bool = False  # prepared (or always prepared); known casters' spells count as prepared
+    always: bool = False  # always prepared, from a subclass or feature
+    school: str = ""
+    ritual: bool = False
+    concentration: bool = False
+
+
+class GearItem(BaseModel):
+    """One line of the sheet's inventory, mundane or magic."""
+
+    name: str
+    quantity: int = 1
+    category: str = ""  # the sheet's own grouping: Armor, Weapon, Potion, Wondrous item, Other Gear...
+    equipped: bool = False
+    attuned: bool = False
+    can_attune: bool = False
+    magic: bool = False
+    rarity: str = ""
+    container: str = ""  # the item it sits in (a backpack), empty when carried directly
+    weight: float = 0
+    cost_gp: float = 0  # list price of one, in gold
+    homebrew: bool = False
+
+
+class Feature(BaseModel):
+    name: str
+    source: str = ""  # class (or subclass) name, or "Species"
+    level: int = 0  # the class level it arrives at; 0 for species traits
 
 
 class HomebrewEntry(BaseModel):
@@ -63,6 +92,21 @@ class SheetSnapshot(BaseModel):
     item_count: int = 0
     spells: list[Spell] = Field(default_factory=list)
     feats: list[str] = Field(default_factory=list)
+    # Added 2026-12: fuller sheet. Older snapshots lack these and read as empty.
+    gear: list[GearItem] = Field(default_factory=list)
+    initiative: int | None = None
+    proficiency_bonus: int | None = None
+    saves: dict[str, int] = Field(default_factory=dict)  # str..cha -> bonus
+    save_proficient: list[str] = Field(default_factory=list)
+    skills: dict[str, int] = Field(default_factory=dict)  # "Perception" -> bonus
+    skill_prof: dict[str, str] = Field(default_factory=dict)  # "Stealth" -> half | proficient | expertise
+    passives: dict[str, int] = Field(default_factory=dict)  # perception, investigation, insight
+    senses: dict[str, int] = Field(default_factory=dict)  # "darkvision" -> 60 (feet)
+    languages: list[str] = Field(default_factory=list)
+    proficiencies: dict[str, list[str]] = Field(default_factory=dict)  # armor, weapons, tools
+    spell_slots: dict[str, int] = Field(default_factory=dict)  # spell level "1".."9" -> slots
+    pact_slots: dict[str, int] = Field(default_factory=dict)  # {"level": 3, "count": 2}
+    features: list[Feature] = Field(default_factory=list)
     homebrew: list[HomebrewEntry] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 

@@ -50,8 +50,12 @@ happened, and DMs decide what becomes canon. Everyone can catch up on what they 
   New characters can **roll ability scores and hit points** in the app (4d6 drop lowest by default,
   formula set per campaign); every roll is kept, DMs can void one, and rolls are posted to Discord.
   **D&D Beyond import**: paste a public sheet link (or the sheet's JSON) to fill in a new character;
-  refreshing later shows a diff, and changes to level, class or magic items wait for a DM. Players
-  can hide parts of their sheet (abilities, spells, coin, inventory...) from other players, never from DMs.
+  refreshing later shows a diff, and changes to level, class, magic items or feats wait for a DM. The
+  character page shows the sheet's saves, skills, senses, languages, proficiencies, full gear list
+  (with containers), spells (prepared, source, slots) and feats and features; rules text stays on
+  D&D Beyond behind a link. A DM can copy the sheet's gear into the Marches inventory in one click
+  (only what Marches is short of, creating catalogue items as needed). Players can hide parts of
+  their sheet (abilities, skills, spells, coin, gear...) from other players, never from DMs.
 - **Adventures and signups**: DMs post adventures with a time (entered in the campaign's time
   zone, shown to each player in theirs too), length, seats, level range, starting hex, destination,
   tags and a game-table link that only the party sees. Publish now, at a set time, or keep as a

@@ -251,8 +251,8 @@ def _change(field: str, label: str, old: Any, new: Any, review: bool = False) ->
 
 def diff_sheets(old: dict[str, Any], new: SheetSnapshot) -> list[dict[str, Any]]:
     """What changed between the stored snapshot and a fresh one. `review` marks changes a DM must
-    accept: who the character is (name, ancestry), how far they've come (level, classes) and new magic
-    items. Everything else (HP, AC, ability scores, spells, coin...) just updates."""
+    accept: who the character is (name, ancestry), how far they've come (level, classes), new magic
+    items and new feats. Everything else (HP, AC, ability scores, spells, gear, coin...) just updates."""
     o = SheetSnapshot.model_validate(old) if old else None
     n = new
     out: list[dict[str, Any]] = []
@@ -286,13 +286,23 @@ def diff_sheets(old: dict[str, Any], new: SheetSnapshot) -> list[dict[str, Any]]
         before = {x.name if hasattr(x, "name") else x for x in getattr(o, f)}
         after = {x.name if hasattr(x, "name") else x for x in getattr(n, f)}
         if after - before:
-            out.append(_change(f"{f}.added", f"New {label}", None, sorted(after - before)))
+            out.append(_change(f"{f}.added", f"New {label}", None, sorted(after - before), review=f == "feats"))
         if before - after:
             out.append(_change(f"{f}.removed", f"{label.capitalize()} gone", sorted(before - after), None))
     old_hb = {(h.kind, h.name) for h in o.homebrew}
     new_hb = [f"{name} ({kind})" for kind, name in sorted({(h.kind, h.name) for h in n.homebrew} - old_hb)]
     if new_hb:
         out.append(_change("homebrew.added", "New homebrew", None, new_hb, review=True))
+    old_gear = {(g.name, g.quantity) for g in o.gear}
+    new_gear = {(g.name, g.quantity) for g in n.gear}
+    if old_gear != new_gear and o.gear:
+        gained = sorted(f"{q} × {name}" for name, q in new_gear - old_gear)
+        lost = sorted(f"{q} × {name}" for name, q in old_gear - new_gear)
+        out.append(_change("gear", "Gear", lost or None, gained or None))
+    skip = {"fetched_at", "warnings"}
+    if not out and o.model_dump(exclude=skip) != n.model_dump(exclude=skip):
+        # Something not listed above (a prepared spell, a skill, an equipped item...): still worth saving.
+        out.append(_change("details", "Other sheet details", None, "updated"))
     return out
 
 
@@ -303,6 +313,8 @@ def _held_back(old: dict[str, Any], new: SheetSnapshot) -> dict[str, Any]:
     merged.name, merged.ancestry, merged.level, merged.classes = o.name, o.ancestry, o.level, o.classes
     old_names = {m.name for m in o.magic_items}
     merged.magic_items = [m for m in new.magic_items if m.name in old_names]
+    merged.gear = [g for g in new.gear if not g.magic or g.name in old_names]
+    merged.feats = [f for f in new.feats if f in o.feats]
     old_hb = {(h.kind, h.name) for h in o.homebrew}
     merged.homebrew = [h for h in new.homebrew if (h.kind, h.name) in old_hb]
     return merged.model_dump(mode="json")
