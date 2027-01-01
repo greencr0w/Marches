@@ -51,7 +51,7 @@ jobs:
 
       - name: Sign in to ghcr (the packages may be private)
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
