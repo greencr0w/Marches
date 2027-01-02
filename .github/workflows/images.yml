@@ -67,7 +67,7 @@ jobs:
           ver="${GITHUB_REF_NAME#v}"
           sed -i "s/^MARCHES_VERSION=.*/MARCHES_VERSION=$ver/" deploy/.env.example
           tar -czf "marches-deploy-$ver.tar.gz" --transform "s,^deploy,marches," deploy
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: marches-deploy-*.tar.gz
           generate_release_notes: true
