@@ -236,7 +236,7 @@ export interface SheetHistoryEntry {
   error: string;
 }
 
-export type SheetSection = "abilities" | "combat" | "coin" | "magic_items" | "spells" | "feats" | "biography" | "inventory";
+export type SheetSection = "abilities" | "combat" | "skills" | "coin" | "magic_items" | "spells" | "feats" | "biography" | "inventory";
 
 /** An imported sheet. Other players get it without the sections its owner hid, so most parts can be missing. */
 export interface SheetSnapshot {
@@ -258,10 +258,68 @@ export interface SheetSnapshot {
   currencies?: Record<string, number>;
   magic_items?: { name: string; rarity: string; attuned: boolean; equipped: boolean; homebrew: boolean }[];
   item_count?: number;
-  spells?: { name: string; level: number }[];
+  spells?: SheetSpell[];
   feats?: string[];
   homebrew?: { kind: string; name: string }[];
   warnings?: string[];
+  // Fuller sheet (December 2026). Sheets read before then lack these.
+  gear?: SheetGear[];
+  initiative?: number | null;
+  proficiency_bonus?: number | null;
+  saves?: Partial<Record<"str" | "dex" | "con" | "int" | "wis" | "cha", number>>;
+  save_proficient?: string[];
+  skills?: Record<string, number>;
+  skill_prof?: Record<string, "half" | "proficient" | "expertise">;
+  passives?: Partial<Record<"perception" | "investigation" | "insight", number>>;
+  senses?: Record<string, number>;
+  languages?: string[];
+  proficiencies?: Partial<Record<"armor" | "weapons" | "tools", string[]>>;
+  spell_slots?: Record<string, number>;
+  pact_slots?: { level?: number; count?: number };
+  features?: { name: string; source: string; level: number }[];
+}
+
+export interface SheetSpell {
+  name: string;
+  level: number;
+  source?: string;
+  prepared?: boolean;
+  always?: boolean;
+  school?: string;
+  ritual?: boolean;
+  concentration?: boolean;
+}
+
+export interface SheetGear {
+  name: string;
+  quantity: number;
+  category: string;
+  equipped: boolean;
+  attuned: boolean;
+  can_attune: boolean;
+  magic: boolean;
+  rarity: string;
+  container: string;
+  weight: number;
+  cost_gp: number;
+  homebrew: boolean;
+}
+
+/** The sheet's gear beside the Marches inventory (owner and DMs). */
+export interface SheetGearView {
+  lines: {
+    name: string;
+    sheet_quantity: number;
+    category: string;
+    magic: boolean;
+    rarity: string;
+    homebrew: boolean;
+    item_id: string | null;
+    held: number;
+    short: number;
+  }[];
+  copied_at: string | null;
+  can_copy: boolean;
 }
 
 export interface SheetReport {

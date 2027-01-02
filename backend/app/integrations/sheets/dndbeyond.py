@@ -23,6 +23,8 @@ import httpx
 from app.core.config import get_settings
 from app.integrations.sheets.base import (
     ClassLevel,
+    Feature,
+    GearItem,
     HomebrewEntry,
     MagicItem,
     ParsedSheet,
@@ -45,6 +47,30 @@ ABILITY_SUBTYPES = {
 }
 ARMOR_LIGHT, ARMOR_MEDIUM, ARMOR_HEAVY, ARMOR_SHIELD = 1, 2, 3, 4
 AC_OVERRIDE_TYPE = 1  # characterValues typeId for a manual AC override
+MAX_GEAR = 500
+
+SKILLS: dict[str, tuple[str, str]] = {
+    "acrobatics": ("Acrobatics", "dex"), "animal-handling": ("Animal Handling", "wis"),
+    "arcana": ("Arcana", "int"), "athletics": ("Athletics", "str"), "deception": ("Deception", "cha"),
+    "history": ("History", "int"), "insight": ("Insight", "wis"), "intimidation": ("Intimidation", "cha"),
+    "investigation": ("Investigation", "int"), "medicine": ("Medicine", "wis"), "nature": ("Nature", "int"),
+    "perception": ("Perception", "wis"), "performance": ("Performance", "cha"), "persuasion": ("Persuasion", "cha"),
+    "religion": ("Religion", "int"), "sleight-of-hand": ("Sleight of Hand", "dex"), "stealth": ("Stealth", "dex"),
+    "survival": ("Survival", "wis"),
+}
+ABILITY_NAMES = {"str": "strength", "dex": "dexterity", "con": "constitution", "int": "intelligence",
+                 "wis": "wisdom", "cha": "charisma"}
+SENSES = ("darkvision", "blindsight", "tremorsense", "truesight")
+# Spell slots by caster level (PHB multiclass table, which is also the full caster's own table).
+FULL_CASTER_SLOTS = [
+    [], [2], [3], [4, 2], [4, 3], [4, 3, 2], [4, 3, 3], [4, 3, 3, 1], [4, 3, 3, 2], [4, 3, 3, 3, 1],
+    [4, 3, 3, 3, 2], [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1],
+    [4, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1, 1], [4, 3, 3, 3, 3, 1, 1, 1, 1],
+    [4, 3, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 3, 2, 2, 1, 1],
+]
+# Feature rows every class has that say nothing a DM needs (they're covered elsewhere on the sheet).
+_DULL_FEATURES = {"hit points", "proficiencies", "equipment", "ability score improvement", "languages",
+                  "ability score increases", "size", "speed", "age", "alignment", "creature type"}
 
 _LINK = re.compile(
     r"^(?:https?://)?(?:www\.)?(?:dndbeyond\.com|ddb\.ac)/(?:profile/[^/?#]+/)?characters/(\d{1,12})(?:[/?#].*)?$",
@@ -386,18 +412,42 @@ class DndBeyond(SheetProvider):
 
         items = section("inventory", magic_items, [])
 
+        class_names = {_num(_d(c).get("id")): _s(_d(_d(c).get("definition")).get("name"), 80)
+                       for c in _l(raw.get("classes")) if _num(_d(c).get("id"))}
+
         def spells() -> list[Spell]:
             seen: dict[str, Spell] = {}
-            groups = [_l(_d(cs).get("spells")) for cs in _l(raw.get("classSpells"))]
-            groups += [_l(v) for v in _d(raw.get("spells")).values()]
-            for group in groups:
-                for sp in map(_d, group):
-                    d = _d(sp.get("definition"))
-                    name = _s(d.get("name"), 120)
-                    if not name:
-                        continue
-                    hb("spell", d)
-                    seen.setdefault(name.lower(), Spell(name=name, level=max(0, min(9, _num(d.get("level"))))))
+
+            def add(sp: dict[str, Any], source: str, prepared: bool) -> None:
+                d = _d(sp.get("definition"))
+                name = _s(d.get("name"), 120)
+                if not name:
+                    return
+                hb("spell", d)
+                level = max(0, min(9, _num(d.get("level"))))
+                always = bool(sp.get("alwaysPrepared"))
+                new = Spell(name=name, level=level, source=source[:40], prepared=prepared or always or level == 0,
+                            always=always, school=_s(d.get("school"), 30), ritual=bool(d.get("ritual")),
+                            concentration=bool(d.get("concentration")))
+                had = seen.get(name.lower())
+                if had is None:
+                    seen[name.lower()] = new
+                else:  # the same spell from two places: prepared if either is
+                    had.prepared = had.prepared or new.prepared
+                    had.always = had.always or new.always
+                    had.source = had.source or new.source
+
+            for cs in map(_d, _l(raw.get("classSpells"))):
+                group = [_d(x) for x in _l(cs.get("spells"))]
+                source = class_names.get(_num(cs.get("characterClassId")), "")
+                # A class that never marks anything prepared is a "known" caster: all of its spells count.
+                marks = any(x.get("prepared") for x in group)
+                for sp in group:
+                    add(sp, source, bool(sp.get("prepared")) or not marks)
+            labels = {"race": "Species", "class": "Class", "feat": "Feat", "item": "Item", "background": "Background"}
+            for key, group in _d(raw.get("spells")).items():
+                for sp in map(_d, _l(group)):
+                    add(sp, labels.get(key, ""), True)
             return sorted(seen.values(), key=lambda s: (s.level, s.name))
 
         spell_list = section("spells", spells, [])
@@ -413,6 +463,156 @@ class DndBeyond(SheetProvider):
 
         feat_list = section("feats", feats, [])
 
+        pb = 2 + (max(level, 1) - 1) // 4 if level else None
+
+        def checks() -> dict[str, Any]:
+            """Saves, skills, initiative and passives, worked out the way the sheet does from its
+            modifiers. Like AC, D&D Beyond doesn't store these numbers, so they're an estimate."""
+            if len(ab) != 6 or pb is None:
+                raise ValueError("needs ability scores and a level")
+            prof: dict[str, str] = {}  # subType -> half | proficient | expertise
+            rank = {"half": 1, "proficient": 2, "expertise": 3}
+            bonus: dict[str, int] = {}
+            for m in modifiers:
+                t, sub = _s(m.get("type")), _s(m.get("subType"))
+                kind = {"proficiency": "proficient", "expertise": "expertise", "half-proficiency": "half",
+                        "half-proficiency-round-up": "half"}.get(t)
+                if kind and rank[kind] > rank.get(prof.get(sub, ""), 0):
+                    prof[sub] = kind
+                elif t == "bonus":
+                    bonus[sub] = bonus.get(sub, 0) + _num(m.get("value"))
+            jack = prof.get("ability-checks") == "half"
+
+            def add_prof(kind: str | None) -> int:
+                return {"half": pb // 2, "proficient": pb, "expertise": 2 * pb}.get(kind or "", 0)
+
+            saves, save_prof = {}, []
+            for k, full in ABILITY_NAMES.items():
+                sub = f"{full}-saving-throws"
+                saves[k] = mod(ab[k]) + add_prof(prof.get(sub)) + bonus.get(sub, 0) + bonus.get("saving-throws", 0)
+                if prof.get(sub) in ("proficient", "expertise"):
+                    save_prof.append(k)
+            skills, skill_prof = {}, {}
+            for sub, (label, abil) in SKILLS.items():
+                kind = prof.get(sub) or ("half" if jack else None)
+                skills[label] = mod(ab[abil]) + add_prof(kind) + bonus.get(sub, 0) + bonus.get("ability-checks", 0)
+                if kind:
+                    skill_prof[label] = kind
+            init_kind = prof.get("initiative") or ("half" if jack else None)
+            init = mod(ab["dex"]) + add_prof(init_kind) + bonus.get("initiative", 0)
+            passives = {
+                "perception": 10 + skills["Perception"] + bonus.get("passive-perception", 0),
+                "investigation": 10 + skills["Investigation"] + bonus.get("passive-investigation", 0),
+                "insight": 10 + skills["Insight"] + bonus.get("passive-insight", 0),
+            }
+            return {"saves": saves, "save_proficient": save_prof, "skills": skills, "skill_prof": skill_prof,
+                    "initiative": init, "passives": passives}
+
+        chk = section("saving throws and skills", checks, {})
+
+        def senses_languages_profs() -> tuple[dict[str, int], list[str], dict[str, list[str]]]:
+            senses: dict[str, int] = {}
+            langs: set[str] = set()
+            profs: dict[str, set[str]] = {"armor": set(), "weapons": set(), "tools": set()}
+            skip = set(SKILLS) | {f"{a}-saving-throws" for a in ABILITY_NAMES.values()} | {
+                "initiative", "ability-checks", "saving-throws"}
+            for m in modifiers:
+                t, sub = _s(m.get("type")), _s(m.get("subType"))
+                label = _s(m.get("friendlySubtypeName"), 80) or sub.replace("-", " ").title()
+                if sub in SENSES and t in ("set-base", "sense", "bonus"):
+                    senses[sub] = max(senses.get(sub, 0), _num(m.get("value")))
+                elif t == "language" and label:
+                    langs.add(label)
+                elif t == "proficiency" and sub and sub not in skip:
+                    group = "armor" if ("armor" in sub or sub == "shields") else "weapons" if "weapon" in sub \
+                        else "tools"
+                    profs[group].add(label)
+            return ({k: v for k, v in senses.items() if v > 0}, sorted(langs),
+                    {k: sorted(v) for k, v in profs.items() if v})
+
+        senses, languages, proficiencies = section(
+            "senses, languages and proficiencies", senses_languages_profs, ({}, [], {}))
+
+        def gear() -> list[GearItem]:
+            names = {_num(i.get("id")): _s(_d(i.get("definition")).get("name"), 120) for i in inventory}
+            out = []
+            for i in inventory[:MAX_GEAR]:
+                d = _d(i.get("definition"))
+                name = _s(d.get("name"), 120)
+                if not name:
+                    continue
+                cost = d.get("cost")
+                out.append(GearItem(
+                    name=name, quantity=max(1, _num(i.get("quantity"), 1)),
+                    category=_s(d.get("filterType"), 40) or _s(d.get("type"), 40),
+                    equipped=bool(i.get("equipped")), attuned=bool(i.get("isAttuned")),
+                    can_attune=bool(d.get("canAttune")), magic=bool(d.get("magic")),
+                    rarity=_s(d.get("rarity"), 30), container=names.get(_num(i.get("containerEntityId")), ""),
+                    weight=float(d.get("weight")) if isinstance(d.get("weight"), int | float) else 0,
+                    cost_gp=float(cost) if isinstance(cost, int | float) and not isinstance(cost, bool) else 0,
+                    homebrew=bool(d.get("isHomebrew")),
+                ))
+            return out
+
+        gear_list = section("inventory", gear, [])
+
+        def slots() -> tuple[dict[str, int], dict[str, int]]:
+            """Spell slots from each class's own slot table; several casting classes use the
+            multiclass table. Warlock pact slots are kept apart."""
+            casters: list[tuple[list[int], int, int]] = []  # (own row, level, divisor)
+            pact: dict[str, int] = {}
+            for cl in map(_d, _l(raw.get("classes"))):
+                lvl = max(0, min(20, _num(cl.get("level"))))
+                for d in (_d(cl.get("definition")), _d(cl.get("subclassDefinition"))):
+                    rules = _d(d.get("spellRules"))
+                    table = _l(rules.get("levelSpellSlots"))
+                    row = [_num(x) for x in _l(table[lvl])] if lvl < len(table) else []
+                    if not any(row):
+                        continue
+                    if _s(d.get("name")).lower() == "warlock":
+                        top = max(i for i, n in enumerate(row) if n)
+                        pact = {"level": top + 1, "count": row[top]}
+                    else:
+                        casters.append((row, lvl, max(1, _num(rules.get("multiClassSpellSlotDivisor"), 1))))
+                    break
+            if not casters:
+                return {}, pact
+            if len(casters) == 1:
+                row = casters[0][0]
+            else:
+                row = FULL_CASTER_SLOTS[min(20, sum(lv // div for _, lv, div in casters))]
+            return {str(i + 1): n for i, n in enumerate(row[:9]) if n}, pact
+
+        spell_slots, pact_slots = section("spell slots", slots, ({}, {}))
+
+        def features() -> list[Feature]:
+            out, seen = [], set()
+
+            def keep(name: str, source: str, lvl: int) -> None:
+                low = name.lower()
+                if not name or low in _DULL_FEATURES or (low.startswith("core ") and low.endswith(" traits")):
+                    return
+                if (low, source) not in seen:
+                    seen.add((low, source))
+                    out.append(Feature(name=name, source=source[:40], level=lvl))
+
+            for cl in map(_d, _l(raw.get("classes"))):
+                lvl = _num(cl.get("level"))
+                cname = _s(_d(cl.get("definition")).get("name"), 80)
+                for f in map(_d, _l(cl.get("classFeatures"))):
+                    d = _d(f.get("definition")) or f
+                    req = _num(d.get("requiredLevel"), 1)
+                    if req <= lvl and not d.get("hideInSheet"):
+                        keep(_s(d.get("name"), 120), cname, req)
+            for t in map(_d, _l(race.get("racialTraits"))):
+                d = _d(t.get("definition")) or t
+                if not d.get("hideInSheet"):
+                    keep(_s(d.get("name"), 120), "Species", 0)
+            out.sort(key=lambda f: (f.source == "Species", f.source, f.level, f.name))
+            return out
+
+        feature_list = section("features", features, [])
+
         if ac is not None and ac_est:
             warnings.append("AC is worked out from equipped armour and bonuses; check it against the sheet.")
 
@@ -423,6 +623,8 @@ class DndBeyond(SheetProvider):
             abilities=ab, hp_max=hp_max, ac=ac, ac_estimated=ac_est and ac is not None, speed=spd,
             currencies=currencies, magic_items=items, item_count=len(inventory), spells=spell_list,
             feats=feat_list, homebrew=_dedupe(homebrew), warnings=warnings,
+            gear=gear_list, proficiency_bonus=pb, senses=senses, languages=languages, proficiencies=proficiencies,
+            spell_slots=spell_slots, pact_slots=pact_slots, features=feature_list, **chk,
         )
         notes = _d(raw.get("notes"))
         avatar = _s(_d(raw.get("decorations")).get("avatarUrl"), 500) or _s(raw.get("avatarUrl"), 500)
